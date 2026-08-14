@@ -3,7 +3,7 @@
 
 #include "Arduino.h"
 #include <ArduinoJson.h>
-#include "SamplePlayerAudioConnections.h"
+#include "AudioConnections.h"
 #include "main_utils.h"
 #include <NervousSuperMother.h>
 

@@ -31,9 +31,8 @@ static void fxDisplayRefresh() {
   memset(line1, ' ', 20);
   line1[20] = '\0';
 
-  char en = (fxEnabled[fxCurrentEffect]) ? 'O' : 'F';
-  char ff = (fxEnabled[fxCurrentEffect]) ? 'N' : 'F';
-  snprintf(line1, 21, ">%-12s %c%c ", fxDefs[fxCurrentEffect].name, en, ff);
+  const char *status = (fxEnabled[fxCurrentEffect]) ? "ON" : "OFF";
+  snprintf(line1, 21, ">%-12s %3s ", fxDefs[fxCurrentEffect].name, status);
   fxDevice->updateLine(1, line1);
 
   // Line 2: param info

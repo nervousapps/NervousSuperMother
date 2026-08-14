@@ -233,7 +233,7 @@ FLASHMEM NervousSuperMother::NervousSuperMother()
 /**
  * Singleton instance
  */
-FLASHMEM inline NervousSuperMother *NervousSuperMother::getInstance()
+inline NervousSuperMother *NervousSuperMother::getInstance()
 {
   if (!instance)
     instance = new NervousSuperMother;

@@ -15,6 +15,21 @@ NervousSuperMother *device = NervousSuperMother::getInstance();
 MIDI_CREATE_DEFAULT_INSTANCE();
 
 #include "SamplePlayer.h"
+#include "EffectsMenu.h"
+
+// SW3 mode handler (declared at file scope so it can be used as a callback)
+void sw3ModeHandler(byte inputIndex, bool value) {
+  // value == true -> Effects mode, false -> SamplePlayer mode
+  // Swap registered handlers accordingly
+  fxMode = value ? 1 : 0;
+  device->resetHandlers();
+  if (fxMode == 1) {
+    initEffectsHandlers();
+  } else {
+    initSpHandlers();
+  }
+  device->refreshDisplay(true);
+}
 
 elapsedMillis volumeTimeout;
 
@@ -58,7 +73,7 @@ void setup()
   sgtl5000_1.enable();
   sgtl5000_1.volume(0.32);
   sgtl5000_1.lineOutLevel(0.32);
-  sgtl5000_1.dacVolume(1.0);
+  sgtl5000_1.dacVolume(0.1);
   sgtl5000_1.muteHeadphone();
   sgtl5000_1.inputSelect(AUDIO_INPUT_LINEIN);
   sgtl5000_1.audioPreProcessorEnable();
@@ -88,6 +103,14 @@ void setup()
   }
 
   setupSampleplayer();
+
+  // Initialize effects audio/core but keep sampleplayer handlers active by default
+  setupEffectsProcessor();
+  // Register initial handlers for sample player
+  initSpHandlers();
+
+  // SW3 (index 2) toggles between SamplePlayer (off) and Effects (on)
+  device->setHandleSwitchChange(2, sw3ModeHandler);
 }
 
 void loop()
@@ -96,6 +119,7 @@ void loop()
   device->update();
   if (volumeTimeout > 1000)
   {
+    volumeTimeout = 0;
     device->refreshDisplay(true);
   }
 }

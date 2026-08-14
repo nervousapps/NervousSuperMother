@@ -356,6 +356,8 @@ static void setFxEnabled(int fxIndex, bool enabled) {
   if (fxIndex < 0 || fxIndex >= FX_COUNT)
     return;
   if (fxEnabled[fxIndex] == enabled)
+    return;
+
   fxEnabled[fxIndex] = enabled;
 
   if (enabled) {
@@ -473,10 +475,12 @@ static void initFxAudioObjects() {
   }
 
   // Initialize master mixers — sample player on channel 0, effects on channel 1
+  // The effect chain connects its final output to channel 1, so this must be enabled
+  // or the I2S2/reverb path is completely muted even when the chain is valid.
   masterMixL.gain(0, 1.0f);
-  masterMixL.gain(1, 0.0f);
+  masterMixL.gain(1, 1.0f);
   masterMixR.gain(0, 1.0f);
-  masterMixR.gain(1, 0.0f);
+  masterMixR.gain(1, 1.0f);
 
   AudioInterrupts();
 }

@@ -176,8 +176,10 @@ AudioConnection spExtraToMasterL(samplemixExtraL, 0, masterMixL, 2);
 AudioConnection spExtraToMasterR(samplemixExtraR, 0, masterMixR, 2);
 
 // Master mixers -> I2S1 output
-AudioConnection masterToOutL(masterMixL, 0, i2s1, 0);
-AudioConnection masterToOutR(masterMixR, 0, i2s1, 1);
+// AudioConnection masterToOutL(masterMixL, 0, i2s1, 0);
+// AudioConnection masterToOutR(masterMixR, 0, i2s1, 1);
+AudioConnection masterToOutL(i2s2, 0, i2s1, 0);
+AudioConnection masterToOutR(i2s2, 1, i2s1, 1);
 
 // Sample player -> PT8211
 AudioConnection outputpatchCord4(samplemixPTL, 0, main_amplifier_PL, 0);

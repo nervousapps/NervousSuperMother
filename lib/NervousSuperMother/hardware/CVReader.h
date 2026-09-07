@@ -15,6 +15,17 @@ private:
   byte count;
 
 public:
+  CVReader() : count(1) {
+    values = new unsigned int[1];
+    valuesPrevious = new unsigned int[1];
+    callbacks = new CVChangeCallback[1];
+    for (byte i = 0; i < 1; i++) {
+      values[i] = 0;
+      valuesPrevious[i] = 0;
+      callbacks[i] = nullptr;
+    }
+  }
+
   CVReader(byte cvCount) : count(cvCount) {
     values = new unsigned int[cvCount];
     valuesPrevious = new unsigned int[cvCount];

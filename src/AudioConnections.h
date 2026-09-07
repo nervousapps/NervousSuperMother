@@ -23,13 +23,9 @@ AudioAmplifier *amplifiers = new AudioAmplifier[NB_PLAYERS];
 
 AudioAmplifier main_amplifier_L;
 AudioAmplifier main_amplifier_R;
-AudioAmplifier main_amplifier_PL;
-AudioAmplifier main_amplifier_PR;
 
 AudioMixer4 samplemixL;
 AudioMixer4 samplemixR;
-AudioMixer4 samplemixPTL;
-AudioMixer4 samplemixPTR;
 
 // Extra mixers for players not routed through samplemixL/R
 // (players 3, 5, 6, 7 — slots whose amplifiers aren't in the primary mix)
@@ -81,6 +77,18 @@ AudioEffectFlange fxFlange[2];
 AudioEffectFreeverb fxFreeverb[2];
 AudioEffectReverb fxReverb[2];
 AudioEffectFade fxFade[2];
+
+// Aggregation mixers and final mixer for effects output -> PT8211
+// We aggregate up to 12 effect outputs into three 4-input mixers per channel,
+// then feed those into a final 4-input mixer together with the passthrough.
+AudioMixer4 fxAggA_L;
+AudioMixer4 fxAggB_L;
+AudioMixer4 fxAggC_L;
+AudioMixer4 fxAggA_R;
+AudioMixer4 fxAggB_R;
+AudioMixer4 fxAggC_R;
+AudioMixer4 fxOutMixL;
+AudioMixer4 fxOutMixR;
 
 // Effect index constants
 #define FX_BITCRUSHER  0
@@ -143,49 +151,83 @@ AudioConnection amppatchCord4(amplifiers[2], 0, samplemixL, 2);
 AudioConnection amppatchCord5(amplifiers[2], 0, samplemixR, 2);
 AudioConnection amppatchCord6(amplifiers[4], 0, samplemixL, 3);
 AudioConnection amppatchCord7(amplifiers[4], 0, samplemixR, 3);
+// Extra players (slots 3,5,6,7) -> extra mixers -> final stereo output
+AudioConnection extraAmpPatchCord0(amplifiers[3], 0, samplemixExtraL, 0);
+AudioConnection extraAmpPatchCord1(amplifiers[3], 0, samplemixExtraR, 0);
+AudioConnection extraAmpPatchCord2(amplifiers[5], 0, samplemixExtraL, 1);
+AudioConnection extraAmpPatchCord3(amplifiers[5], 0, samplemixExtraR, 1);
+AudioConnection extraAmpPatchCord4(amplifiers[6], 0, samplemixExtraL, 2);
+AudioConnection extraAmpPatchCord5(amplifiers[6], 0, samplemixExtraR, 2);
+AudioConnection extraAmpPatchCord6(amplifiers[7], 0, samplemixExtraL, 3);
+AudioConnection extraAmpPatchCord7(amplifiers[7], 0, samplemixExtraR, 3);
 
-AudioConnection amppatchCord8(amplifiers[0], 0, samplemixPTL, 0);
-AudioConnection amppatchCord9(amplifiers[0], 0, samplemixPTR, 0);
-AudioConnection amppatchCord10(amplifiers[1], 0, samplemixPTL, 1);
-AudioConnection amppatchCord11(amplifiers[1], 0, samplemixPTR, 1);
-AudioConnection amppatchCord12(amplifiers[2], 0, samplemixPTL, 2);
-AudioConnection amppatchCord13(amplifiers[2], 0, samplemixPTR, 2);
-AudioConnection amppatchCord14(amplifiers[4], 0, samplemixPTL, 3);
-AudioConnection amppatchCord15(amplifiers[4], 0, samplemixPTR, 3);
 
 // ============================================================
 // SECTION 5: OUTPUT ROUTING CONNECTIONS
 // ============================================================
 
-// Sample player -> main amplifiers -> master mixers (channel 0)
+// Primary sample player bus -> final stereo output
 AudioConnection outputpatchCord0(samplemixL, 0, main_amplifier_L, 0);
-AudioConnection outputpatchCord1(samplemixR, 0, main_amplifier_R, 0);  // was input 1 (bug: dropped signal)
-AudioConnection spToMasterL(main_amplifier_L, 0, masterMixL, 0);
-AudioConnection spToMasterR(main_amplifier_R, 0, masterMixR, 0);
+AudioConnection outputpatchCord1(samplemixR, 0, main_amplifier_R, 0);
+AudioConnection spExtraToMasterL(samplemixExtraL, 0, main_amplifier_L, 1);
+AudioConnection spExtraToMasterR(samplemixExtraR, 0, main_amplifier_R, 1);
 
-// Extra players (slots 3,5,6,7) -> extra mixers -> master mixers (channel 2)
-AudioConnection extraAmpPatchCord0(amplifiers[3], samplemixExtraL);
-AudioConnection extraAmpPatchCord1(amplifiers[3], samplemixExtraR);
-AudioConnection extraAmpPatchCord2(amplifiers[5], samplemixExtraL);
-AudioConnection extraAmpPatchCord3(amplifiers[5], samplemixExtraR);
-AudioConnection extraAmpPatchCord4(amplifiers[6], samplemixExtraL);
-AudioConnection extraAmpPatchCord5(amplifiers[6], samplemixExtraR);
-AudioConnection extraAmpPatchCord6(amplifiers[7], samplemixExtraL);
-AudioConnection extraAmpPatchCord7(amplifiers[7], samplemixExtraR);
-AudioConnection spExtraToMasterL(samplemixExtraL, 0, masterMixL, 2);
-AudioConnection spExtraToMasterR(samplemixExtraR, 0, masterMixR, 2);
+// Effect processor output -> PT8211 DAC output
+// The final effect chain is connected directly in EffectsProcessor::rebuildChain()
+// to pt8211_2_1 instead of routing through masterMix.
 
-// Master mixers -> I2S1 output
-// AudioConnection masterToOutL(masterMixL, 0, i2s1, 0);
-// AudioConnection masterToOutR(masterMixR, 0, i2s1, 1);
-AudioConnection masterToOutL(i2s2, 0, i2s1, 0);
-AudioConnection masterToOutR(i2s2, 1, i2s1, 1);
+// Sample player -> I2S1 output only
+AudioConnection outputpatchCord4(main_amplifier_L, 0, pt8211_2_1, 0);
+AudioConnection outputpatchCord5(main_amplifier_R, 0, pt8211_2_1, 1);
 
-// Sample player -> PT8211
-AudioConnection outputpatchCord4(samplemixPTL, 0, main_amplifier_PL, 0);
-AudioConnection outputpatchCord5(samplemixPTR, 0, main_amplifier_PR, 0);  // was input 1 (bug: dropped signal)
-AudioConnection outputpatchCord6(main_amplifier_PL, 0, pt8211_2_1, 0);
-AudioConnection outputpatchCord7(main_amplifier_PR, 0, pt8211_2_1, 1);
+// PT8211 is reserved for the effects processor only
+
+// Permanent routing: connect all effect outputs into aggregation mixers,
+// provide passthrough into final mixer, and route final mixer to PT8211.
+
+// Connect effect outputs (left channel) into aggregation mixers (A: idx0-3, B:4-7, C:8-11)
+AudioConnection fxOutToAgg_L0(fxBitcrusher[0], 0, fxAggA_L, 0);
+AudioConnection fxOutToAgg_L1(fxRectifier[0], 0, fxAggA_L, 1);
+AudioConnection fxOutToAgg_L2(fxWaveFolder[0], 0, fxAggA_L, 2);
+AudioConnection fxOutToAgg_L3(fxWaveshaper[0], 0, fxAggA_L, 3);
+AudioConnection fxOutToAgg_L4(fxBiquad[0], 0, fxAggB_L, 0);
+AudioConnection fxOutToAgg_L5(fxEnvelope[0], 0, fxAggB_L, 1);
+AudioConnection fxOutToAgg_L6(fxDelayMix[0], 0, fxAggB_L, 2);
+AudioConnection fxOutToAgg_L7(fxChorus[0], 0, fxAggB_L, 3);
+AudioConnection fxOutToAgg_L8(fxFlange[0], 0, fxAggC_L, 0);
+AudioConnection fxOutToAgg_L9(fxFreeverb[0], 0, fxAggC_L, 1);
+AudioConnection fxOutToAgg_L10(fxReverb[0], 0, fxAggC_L, 2);
+AudioConnection fxOutToAgg_L11(fxFade[0], 0, fxAggC_L, 3);
+
+// Connect effect outputs (right channel) into aggregation mixers
+AudioConnection fxOutToAgg_R0(fxBitcrusher[1], 0, fxAggA_R, 0);
+AudioConnection fxOutToAgg_R1(fxRectifier[1], 0, fxAggA_R, 1);
+AudioConnection fxOutToAgg_R2(fxWaveFolder[1], 0, fxAggA_R, 2);
+AudioConnection fxOutToAgg_R3(fxWaveshaper[1], 0, fxAggA_R, 3);
+AudioConnection fxOutToAgg_R4(fxBiquad[1], 0, fxAggB_R, 0);
+AudioConnection fxOutToAgg_R5(fxEnvelope[1], 0, fxAggB_R, 1);
+AudioConnection fxOutToAgg_R6(fxDelayMix[1], 0, fxAggB_R, 2);
+AudioConnection fxOutToAgg_R7(fxChorus[1], 0, fxAggB_R, 3);
+AudioConnection fxOutToAgg_R8(fxFlange[1], 0, fxAggC_R, 0);
+AudioConnection fxOutToAgg_R9(fxFreeverb[1], 0, fxAggC_R, 1);
+AudioConnection fxOutToAgg_R10(fxReverb[1], 0, fxAggC_R, 2);
+AudioConnection fxOutToAgg_R11(fxFade[1], 0, fxAggC_R, 3);
+
+// Connect aggregation mixers into final output mixer inputs (inputs 1..3)
+AudioConnection aggAtoOut_L(fxAggA_L, 0, fxOutMixL, 1);
+AudioConnection aggBtoOut_L(fxAggB_L, 0, fxOutMixL, 2);
+AudioConnection aggCtoOut_L(fxAggC_L, 0, fxOutMixL, 3);
+AudioConnection aggAtoOut_R(fxAggA_R, 0, fxOutMixR, 1);
+AudioConnection aggBtoOut_R(fxAggB_R, 0, fxOutMixR, 2);
+AudioConnection aggCtoOut_R(fxAggC_R, 0, fxOutMixR, 3);
+
+// Passthrough: line input -> final mixer input 0
+// AudioConnection i2s2_to_fxOutMix_L(i2s2, 0, pt8211_2_1, 0);
+// AudioConnection i2s2_to_fxOutMix_R(i2s2, 1, pt8211_2_1, 1);
+
+// Final mixer -> PT8211 DAC
+// AudioConnection fxOutMixToPt_L(fxOutMixL, 0, pt8211_2_1, 0);
+// AudioConnection fxOutMixToPt_R(fxOutMixR, 0, pt8211_2_1, 1);
 
 // SD input recording connections
 AudioConnection inputpatchCord0(inputwavs[0], recordclips[0]);
@@ -200,6 +242,8 @@ AudioConnection inputpatchCord3(inputwavs[3], recordclips[3]);
 // ============================================================
 
 // Chain input connections: source -> effect (one per effect per channel)
+
+// Preallocated connector arrays: used to (dis)connect sources to effect inputs
 AudioConnection fxConnIn_L[FX_COUNT];
 AudioConnection fxConnIn_R[FX_COUNT];
 
@@ -222,5 +266,11 @@ AudioConnection fxDelWetMix_R;
 // Final output: last enabled effect -> masterMix (channel 1)
 AudioConnection fxConnFinal_L;
 AudioConnection fxConnFinal_R;
+
+// Audio card
+AudioInputUSB         usbIn;      // Receive from computer
+AudioConnection usb_to_i2s_L(usbIn, 0, i2s1, 0);
+AudioConnection usb_to_i2s_R(usbIn, 1, i2s1, 1);
+
 
 #endif

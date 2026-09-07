@@ -522,8 +522,8 @@ void initSpAudioObjects()
   {
     samplemixL.gain(i, 0.25);
     samplemixR.gain(i, 0.25);
-    samplemixPTL.gain(i, 0.25);
-    samplemixPTR.gain(i, 0.25);
+    samplemixExtraL.gain(i, 0.25);
+    samplemixExtraR.gain(i, 0.25);
   }
 
   for (int i = 0; i < 8; i++)

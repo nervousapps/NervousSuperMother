@@ -31,8 +31,9 @@ static void fxDisplayRefresh() {
   memset(line1, ' ', 20);
   line1[20] = '\0';
 
-  const char *status = (fxEnabled[fxCurrentEffect]) ? "ON" : "OFF";
-  snprintf(line1, 21, ">%-12s %3s ", fxDefs[fxCurrentEffect].name, status);
+  char en = (fxEnabled[fxCurrentEffect]) ? 'O' : 'F';
+  char ff = (fxEnabled[fxCurrentEffect]) ? 'N' : 'F';
+  snprintf(line1, 21, ">%-12s %c%c ", fxDefs[fxCurrentEffect].name, en, ff);
   fxDevice->updateLine(1, line1);
 
   // Line 2: param info
@@ -153,31 +154,7 @@ static void fxSwitchHandler0(byte inputIndex, bool value) {
   // SW1 (index 0): toggle input mode (mono/stereo)
   if (fxMode != 1)
     return;
-  setFxInputMode(value);
   fxDisplayRefresh();
-}
-
-// UI state for deferred long-press refresh
-static elapsedMillis fxLongPressTimer;
-static bool fxAwaitLongPressRefresh = false;
-
-static void fxLongPress0Handler(byte inputIndex) {
-  // Encoder 1 long press: toggle input mode
-  if (fxMode != 1)
-    return;
-  setFxInputMode(!fxInputStereo);
-  char buf[21];
-  snprintf(buf, 21, "INPUT:%-6s      ", fxInputStereo ? "STEREO" : "MONO");
-  fxDevice->updateLine(1, buf);
-  fxLongPressTimer = 0;
-  fxAwaitLongPressRefresh = true;
-}
-
-static void fxCheckLongPressRefresh() {
-  if (fxAwaitLongPressRefresh && fxLongPressTimer >= 500) {
-    fxAwaitLongPressRefresh = false;
-    fxDisplayRefresh();
-  }
 }
 
 // ============================================================
@@ -192,7 +169,6 @@ static void initEffectsHandlers() {
   // Register button handlers
   fxDevice->setHandlePress(0, fxPress0Handler);
   fxDevice->setHandleDoublePress(0, fxDoublePress0Handler);
-  fxDevice->setHandleLongPress(0, fxLongPress0Handler);
   fxDevice->setHandlePress(1, fxPress1Handler);
 
   // Register mux/slider handlers (SLIDE1-3)

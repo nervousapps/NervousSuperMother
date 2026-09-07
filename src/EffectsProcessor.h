@@ -16,6 +16,8 @@
 // NervousSuperMother singleton (shared with rest of app, but obtained independently)
 NervousSuperMother *const fxDevice = NervousSuperMother::getInstance();
 
+// Final output routing is done via the mixers defined in AudioConnections.h
+
 // ============================================================
 // CONSTANTS
 // ============================================================
@@ -116,7 +118,6 @@ static float fxWaveshape[WAVESHAPE_LEN];
 // ============================================================
 
 bool fxEnabled[FX_COUNT] = {}; // all disabled initially
-bool fxInputStereo = false;    // false = mono input (i2s2.0 -> both channels)
 
 // ============================================================
 // HELPER
@@ -264,11 +265,18 @@ static void setFxParam(int fxIndex, int paramIdx, float rawValue) {
 void rebuildChain(int chan) {
   AudioNoInterrupts();
 
+  // The effect chain is permanently wired via the `chain_*` connections in
+  // AudioConnections.h. We don't connect/disconnect audio patch cords at
+  // runtime; instead `rebuildChain()` updates mixer gains to select passthrough
+  // or the enabled effect output.
+
+  // Use preallocated connectors to wire the chain per-effect. Disconnect all
+  // connectors first, then reconnect only the links needed to implement
+  // per-effect bypass (no dynamic new/delete).
   AudioStream *const *fxObj = (chan == 0) ? fxEffect_L : fxEffect_R;
   AudioStream *const *fxOut = (chan == 0) ? fxOutSrc_L : fxOutSrc_R;
   AudioConnection *connIn = (chan == 0) ? fxConnIn_L : fxConnIn_R;
   AudioConnection *connFinal = (chan == 0) ? &fxConnFinal_L : &fxConnFinal_R;
-  AudioMixer4 *masterMix = (chan == 0) ? &masterMixL : &masterMixR;
 
   // Disconnect ALL effect connections for this channel
   for (int i = 0; i < FX_COUNT; i++) {
@@ -293,24 +301,21 @@ void rebuildChain(int chan) {
     fxDelWetMix_R.disconnect();
   }
 
-  // Determine source port for i2s2 (0 for L, 0 for R mono, 1 for R stereo)
-  uint8_t i2sPort = (chan == 0 || !fxInputStereo) ? 0 : 1;
+  // Effects are always stereo: L channel from i2s2 port 0, R channel from i2s2 port 1
   AudioStream *src = &i2s2;
-
-  bool anyEnabled = false;
 
   for (int i = 0; i < FX_COUNT; i++) {
     if (!fxEnabled[i])
       continue;
-    anyEnabled = true;
+    
 
-    // Connect source -> effect input
+    // Connect source -> effect input using the preallocated connector
     if (i == FX_WAVEFOLDER) {
       // WaveFolder: connect both inputs from same source
       if (chan == 0) {
-         fxConnIn1_L.connect(*src, 0, fxWaveFolder[0], 1);
+        fxConnIn1_L.connect(*src, 0, fxWaveFolder[0], 1);
       } else {
-         fxConnIn1_R.connect(*src, 0, fxWaveFolder[1], 1);
+        fxConnIn1_R.connect(*src, 0, fxWaveFolder[1], 1);
       }
       connIn[i].connect(*src, 0, *fxObj[i], 0);
     } else if (i == FX_DELAY) {
@@ -337,12 +342,64 @@ void rebuildChain(int chan) {
     src = fxOut[i];
   }
 
-  // Connect final source to masterMix (channel 1)
-  if (anyEnabled) {
-    connFinal->connect(*src, 0, *masterMix, 1);
+  // Final routing: use mixers to select passthrough vs effects output.
+  // Determine the last enabled effect index (the chain's final output).
+  int lastEnabledIdx = -1;
+  for (int i = FX_COUNT - 1; i >= 0; i--) {
+    if (fxEnabled[i]) {
+      lastEnabledIdx = i;
+      break;
+    }
+  }
+
+  if (lastEnabledIdx < 0) {
+    // No effects enabled: passthrough active
+    if (chan == 0) {
+      fxOutMixL.gain(0, 1.0f);
+      fxOutMixL.gain(1, 0.0f);
+      fxOutMixL.gain(2, 0.0f);
+      fxOutMixL.gain(3, 0.0f);
+      for (int g = 0; g < 4; g++) {
+        fxAggA_L.gain(g, 0.0f);
+        fxAggB_L.gain(g, 0.0f);
+        fxAggC_L.gain(g, 0.0f);
+      }
+    } else {
+      fxOutMixR.gain(0, 1.0f);
+      fxOutMixR.gain(1, 0.0f);
+      fxOutMixR.gain(2, 0.0f);
+      fxOutMixR.gain(3, 0.0f);
+      for (int g = 0; g < 4; g++) {
+        fxAggA_R.gain(g, 0.0f);
+        fxAggB_R.gain(g, 0.0f);
+        fxAggC_R.gain(g, 0.0f);
+      }
+    }
   } else {
-    // All disabled: i2s2 -> masterMix directly
-    connFinal->connect(i2s2, i2sPort, *masterMix, 1);
+    // Effects enabled: route final enabled effect into final mixer
+    int agg = lastEnabledIdx / 4;
+    int inIdx = lastEnabledIdx % 4;
+    if (chan == 0) {
+      fxOutMixL.gain(0, 0.0f);
+      fxOutMixL.gain(1, agg == 0 ? 1.0f : 0.0f);
+      fxOutMixL.gain(2, agg == 1 ? 1.0f : 0.0f);
+      fxOutMixL.gain(3, agg == 2 ? 1.0f : 0.0f);
+      for (int g = 0; g < 4; g++) {
+        fxAggA_L.gain(g, (agg == 0 && g == inIdx) ? 1.0f : 0.0f);
+        fxAggB_L.gain(g, (agg == 1 && g == inIdx) ? 1.0f : 0.0f);
+        fxAggC_L.gain(g, (agg == 2 && g == inIdx) ? 1.0f : 0.0f);
+      }
+    } else {
+      fxOutMixR.gain(0, 0.0f);
+      fxOutMixR.gain(1, agg == 0 ? 1.0f : 0.0f);
+      fxOutMixR.gain(2, agg == 1 ? 1.0f : 0.0f);
+      fxOutMixR.gain(3, agg == 2 ? 1.0f : 0.0f);
+      for (int g = 0; g < 4; g++) {
+        fxAggA_R.gain(g, (agg == 0 && g == inIdx) ? 1.0f : 0.0f);
+        fxAggB_R.gain(g, (agg == 1 && g == inIdx) ? 1.0f : 0.0f);
+        fxAggC_R.gain(g, (agg == 2 && g == inIdx) ? 1.0f : 0.0f);
+      }
+    }
   }
 
   AudioInterrupts();
@@ -392,14 +449,6 @@ static void setFxEnabled(int fxIndex, bool enabled) {
   }
 
   // Rebuild chain for both channels
-  rebuildChain(0);
-  rebuildChain(1);
-}
-
-static void setFxInputMode(bool stereo) {
-  if (fxInputStereo == stereo)
-    return;
-  fxInputStereo = stereo;
   rebuildChain(0);
   rebuildChain(1);
 }
@@ -481,6 +530,26 @@ static void initFxAudioObjects() {
   masterMixL.gain(1, 1.0f);
   masterMixR.gain(0, 1.0f);
   masterMixR.gain(1, 1.0f);
+
+  // Initialize effect output mixers: default to passthrough (input 0)
+  fxOutMixL.gain(0, 1.0f);
+  fxOutMixL.gain(1, 0.0f);
+  fxOutMixL.gain(2, 0.0f);
+  fxOutMixL.gain(3, 0.0f);
+  fxOutMixR.gain(0, 1.0f);
+  fxOutMixR.gain(1, 0.0f);
+  fxOutMixR.gain(2, 0.0f);
+  fxOutMixR.gain(3, 0.0f);
+
+  // Ensure aggregation inputs are initially silent
+  for (int g = 0; g < 4; g++) {
+    fxAggA_L.gain(g, 0.0f);
+    fxAggB_L.gain(g, 0.0f);
+    fxAggC_L.gain(g, 0.0f);
+    fxAggA_R.gain(g, 0.0f);
+    fxAggB_R.gain(g, 0.0f);
+    fxAggC_R.gain(g, 0.0f);
+  }
 
   AudioInterrupts();
 }

@@ -47,6 +47,19 @@ private:
   }
 
 public:
+  MuxReader() : muxInput(0), clockMux(0), count(1) {
+    values = new unsigned int[1];
+    valuesPrevious = new unsigned int[1];
+    rawValues = new int[1]();
+    callbacks = new MuxControlChangeCallback[1];
+    for (byte i = 0; i < 1; i++) {
+      values[i] = 0;
+      valuesPrevious[i] = 0;
+      callbacks[i] = nullptr;
+    }
+    selectChannel(0);
+  }
+
   MuxReader(byte muxCount) : muxInput(0), clockMux(0), count(muxCount) {
     values = new unsigned int[muxCount];
     valuesPrevious = new unsigned int[muxCount];

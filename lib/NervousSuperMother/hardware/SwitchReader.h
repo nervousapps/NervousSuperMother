@@ -15,6 +15,17 @@ private:
   byte count;
 
 public:
+  SwitchReader() : count(1) {
+    states = new bool[1];
+    statesPrevious = new bool[1];
+    callbacks = new SwitchChangeCallback[1];
+    for (byte i = 0; i < 1; i++) {
+      states[i] = false;
+      statesPrevious[i] = false;
+      callbacks[i] = nullptr;
+    }
+  }
+
   SwitchReader(byte switchCount) : count(switchCount) {
     states = new bool[switchCount];
     statesPrevious = new bool[switchCount];

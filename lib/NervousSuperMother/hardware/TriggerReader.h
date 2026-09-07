@@ -12,6 +12,15 @@ private:
   byte count;
 
 public:
+  TriggerReader() : count(1) {
+    fallingCallbacks = new FallingTriggerCallback[1];
+    risingCallbacks = new RisingTriggerCallback[1];
+    for (byte i = 0; i < 1; i++) {
+      fallingCallbacks[i] = nullptr;
+      risingCallbacks[i] = nullptr;
+    }
+  }
+
   TriggerReader(byte triggerCount) : count(triggerCount) {
     fallingCallbacks = new FallingTriggerCallback[triggerCount];
     risingCallbacks = new RisingTriggerCallback[triggerCount];

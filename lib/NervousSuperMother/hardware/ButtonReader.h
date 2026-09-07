@@ -22,6 +22,23 @@ private:
   byte count;
 
 public:
+  ButtonReader() : count(1) {
+    buttons = new bool[1];
+    pushed = new bool[1];
+    pressCallbacks = new PressCallback[1];
+    longPressCallbacks = new LongPressCallback[1];
+    doublePressCallbacks = new DoublePressCallback[1];
+    pressTime = new elapsedMillis[1];
+    for (byte i = 0; i < 1; i++) {
+      buttons[i] = true;
+      pushed[i] = false;
+      pressCallbacks[i] = nullptr;
+      longPressCallbacks[i] = nullptr;
+      doublePressCallbacks[i] = nullptr;
+      pressTime[i] = 0;
+    }
+  }
+
   ButtonReader(byte buttonCount) : count(buttonCount) {
     buttons = new bool[buttonCount];
     pushed = new bool[buttonCount];

@@ -39,13 +39,13 @@ void onVolChange(float value)
   String line = "       VOLUME       ";
   Serial.println(line);
   device->updateLine(1, line);
-  AudioNoInterrupts();
-  main_amplifier_L.gain(value / 400.0);
-  main_amplifier_R.gain(value / 400.0);
-  main_amplifier_PL.gain(value / 400.0);
-  main_amplifier_PR.gain(value / 400.0);
-  AudioInterrupts();
-  draw_progressbar(map(value, 0, 1024, 0, 100));
+  device->updateLine(2, value/1024.0 + 0.1);
+  // AudioNoInterrupts();
+  // main_amplifier_L.gain(value / 400.0);
+  // main_amplifier_R.gain(value / 400.0);
+  sgtl5000_1.volume(value/1024.0 + 0.1);
+  // AudioInterrupts();
+  // draw_progressbar(map(value, 0, 1024, 0, 100));
 }
 
 void setup()
@@ -71,9 +71,9 @@ void setup()
   AudioNoInterrupts();
 
   sgtl5000_1.enable();
-  sgtl5000_1.volume(0.32);
-  sgtl5000_1.lineOutLevel(0.32);
-  sgtl5000_1.dacVolume(0.1);
+  sgtl5000_1.volume(0.8);
+  // sgtl5000_1.lineOutLevel(29);
+  // sgtl5000_1.dacVolume(1.0);
   sgtl5000_1.muteHeadphone();
   sgtl5000_1.inputSelect(AUDIO_INPUT_LINEIN);
   sgtl5000_1.audioPreProcessorEnable();

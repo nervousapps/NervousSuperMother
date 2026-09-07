@@ -16,6 +16,19 @@ private:
   byte count;
 
 public:
+  EncoderReader() : count(1) {
+    values = new long[1];
+    valuesPrevious = new long[1];
+    callbacks = new EncoderChangeCallback[1];
+    maxValues = new long[1];
+    for (byte i = 0; i < 1; i++) {
+      values[i] = 0;
+      valuesPrevious[i] = -999;
+      callbacks[i] = nullptr;
+      maxValues[i] = 0;
+    }
+  }
+
   EncoderReader(byte encoderCount) : count(encoderCount) {
     values = new long[encoderCount];
     valuesPrevious = new long[encoderCount];

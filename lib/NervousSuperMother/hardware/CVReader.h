@@ -48,35 +48,31 @@ public:
     if (cv_controls[typeIndex].hasChanged()) {
       int value = cv_controls[typeIndex].getValue();
       if (value < DEADZONE_THRESHOLD) {
-        values[typeIndex] = value;
+        values[0] = value;
       }
-      if (values[typeIndex] != valuesPrevious[typeIndex]) {
-        if (callbacks[typeIndex] != nullptr) {
-          callbacks[typeIndex](typeIndex, values[typeIndex],
-                               values[typeIndex] - valuesPrevious[typeIndex]);
+      if (values[0] != valuesPrevious[0]) {
+        if (callbacks[0] != nullptr) {
+          callbacks[0](typeIndex, values[0],
+                       values[0] - valuesPrevious[0]);
         }
       }
-      valuesPrevious[typeIndex] = values[typeIndex];
+      valuesPrevious[0] = values[0];
     }
   }
 
   void setHandler(byte typeIndex, CVChangeCallback fptr) {
-    if (typeIndex >= count)
-      return;
-    callbacks[typeIndex] = fptr;
+    (void)typeIndex;
+    callbacks[0] = fptr;
   }
 
   void reset() override {
-    for (byte i = 0; i < count; i++) {
-      values[i] = 0;
-      valuesPrevious[i] = 0;
-    }
+    values[0] = 0;
+    valuesPrevious[0] = 0;
   }
 
   int getValue(byte typeIndex) override {
-    if (typeIndex >= count)
-      return 0;
-    return values[typeIndex];
+    (void)typeIndex;
+    return values[0];
   }
 };
 

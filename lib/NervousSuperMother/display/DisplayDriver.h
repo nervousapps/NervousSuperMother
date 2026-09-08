@@ -4,7 +4,10 @@
 #include <LiquidCrystal.h>
 #include <string.h>
 
-// Custom character definitions for progress bar
+// Custom character definitions for progress bar.
+// Guarded: Display.h already defines these when both headers are included together.
+#ifndef PROGRESSBAR_CHARS_DEFINED
+#define PROGRESSBAR_CHARS_DEFINED
 byte START_DIV_0_OF_1[8] = {B01111, B11000, B10000, B10000,
                             B10000, B10000, B11000, B01111};
 byte START_DIV_1_OF_1[8] = {B01111, B11000, B10011, B10111,
@@ -19,6 +22,7 @@ byte END_DIV_0_OF_1[8] = {B11110, B00011, B00001, B00001,
                           B00001, B00001, B00011, B11110};
 byte END_DIV_1_OF_1[8] = {B11110, B00011, B11001, B11101,
                           B11101, B11001, B00011, B11110};
+#endif
 
 // Setup progress bar characters on an LCD instance
 inline void setup_progressbar(LiquidCrystal &lcdRef) {

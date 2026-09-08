@@ -38,34 +38,30 @@ public:
   void read(byte typeIndex) override {
     digital_trigger[typeIndex].update();
     if (digital_trigger[typeIndex].fallingEdge()) {
-      if (fallingCallbacks[typeIndex] != nullptr) {
-        fallingCallbacks[typeIndex](typeIndex);
+      if (fallingCallbacks[0] != nullptr) {
+        fallingCallbacks[0](typeIndex);
       }
     }
     if (digital_trigger[typeIndex].risingEdge()) {
-      if (risingCallbacks[typeIndex] != nullptr) {
-        risingCallbacks[typeIndex](typeIndex);
+      if (risingCallbacks[0] != nullptr) {
+        risingCallbacks[0](typeIndex);
       }
     }
   }
 
   void setFallingHandler(byte typeIndex, FallingTriggerCallback fptr) {
-    if (typeIndex >= count)
-      return;
-    fallingCallbacks[typeIndex] = fptr;
+    (void)typeIndex;
+    fallingCallbacks[0] = fptr;
   }
 
   void setRisingHandler(byte typeIndex, RisingTriggerCallback fptr) {
-    if (typeIndex >= count)
-      return;
-    risingCallbacks[typeIndex] = fptr;
+    (void)typeIndex;
+    risingCallbacks[0] = fptr;
   }
 
   void reset() override {
-    for (byte i = 0; i < count; i++) {
-      fallingCallbacks[i] = nullptr;
-      risingCallbacks[i] = nullptr;
-    }
+    fallingCallbacks[0] = nullptr;
+    risingCallbacks[0] = nullptr;
   }
 };
 

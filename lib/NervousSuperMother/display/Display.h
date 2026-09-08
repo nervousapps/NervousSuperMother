@@ -131,6 +131,7 @@ byte SCROLLBAR_BOTTOM[8] = {
     B11111,
     B11111 // scrollbar bottom
 };
+#define PROGRESSBAR_CHARS_DEFINED
 
 /**
  * Fonction de configuration de l'écran LCD pour la barre de progression.

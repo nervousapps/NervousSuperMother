@@ -48,36 +48,32 @@ public:
     if (analog_controls[typeIndex].hasChanged()) {
       int val = analog_controls[typeIndex].getValue();
       if (val > DEADZONE) {
-        states[typeIndex] = true;
+        states[0] = true;
       } else {
-        states[typeIndex] = false;
+        states[0] = false;
       }
-      if (states[typeIndex] != statesPrevious[typeIndex]) {
-        if (callbacks[typeIndex] != nullptr) {
-          callbacks[typeIndex](typeIndex, states[typeIndex]);
+      if (states[0] != statesPrevious[0]) {
+        if (callbacks[0] != nullptr) {
+          callbacks[0](typeIndex, states[0]);
         }
       }
-      statesPrevious[typeIndex] = states[typeIndex];
+      statesPrevious[0] = states[0];
     }
   }
 
   void setHandler(byte typeIndex, SwitchChangeCallback fptr) {
-    if (typeIndex >= count)
-      return;
-    callbacks[typeIndex] = fptr;
+    (void)typeIndex;
+    callbacks[0] = fptr;
   }
 
   void reset() override {
-    for (byte i = 0; i < count; i++) {
-      states[i] = false;
-      statesPrevious[i] = false;
-    }
+    states[0] = false;
+    statesPrevious[0] = false;
   }
 
   int getValue(byte typeIndex) override {
-    if (typeIndex >= count)
-      return 0;
-    return states[typeIndex];
+    (void)typeIndex;
+    return states[0];
   }
 };
 

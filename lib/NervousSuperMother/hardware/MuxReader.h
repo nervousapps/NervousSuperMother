@@ -47,12 +47,12 @@ private:
   }
 
 public:
-  MuxReader() : muxInput(0), clockMux(0), count(1) {
-    values = new unsigned int[1];
-    valuesPrevious = new unsigned int[1];
-    rawValues = new int[1]();
-    callbacks = new MuxControlChangeCallback[1];
-    for (byte i = 0; i < 1; i++) {
+  MuxReader() : muxInput(0), clockMux(0), count(MnumControls) {
+    values = new unsigned int[MnumControls];
+    valuesPrevious = new unsigned int[MnumControls];
+    rawValues = new int[MnumControls]();
+    callbacks = new MuxControlChangeCallback[MnumControls];
+    for (byte i = 0; i < MnumControls; i++) {
       values[i] = 0;
       valuesPrevious[i] = 0;
       callbacks[i] = nullptr;

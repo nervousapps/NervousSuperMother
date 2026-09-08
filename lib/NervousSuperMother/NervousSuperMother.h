@@ -54,7 +54,7 @@ private:
 
   // Reader instances
   SwitchReader  switchReaders[ANALOG_CONTROL_PINS];
-  MuxReader     muxReaders[MnumControls];
+  MuxReader     muxReader;
   ButtonReader  buttonReaders[BUTTON_PINS];
   EncoderReader encoderReaders[NB_ENCODER];
   TriggerReader triggerReaders[TRIGGER_PINS];
@@ -241,7 +241,7 @@ FLASHMEM NervousSuperMother::NervousSuperMother()
   }
 
   // Instantiate per-type readers (stack-allocated, default constructors)
-  // switchReaders, muxReaders, buttonReaders, encoderReaders, triggerReaders, cvReaders initialized via default ctors
+  // switchReaders, muxReader, buttonReaders, encoderReaders, triggerReaders, cvReaders initialized via default ctors
   // volumeReader initialized via default ctor
 
   // Display
@@ -251,8 +251,7 @@ FLASHMEM NervousSuperMother::NervousSuperMother()
   this->previous_display_line_2 = "";
   this->customDisplayRefresh = nullptr;
   this->displayDriver = new DisplayDriver(lcd);
-  this->displayDriver = new DisplayDriver(lcd);
-  }
+}
 
 /**
  * Singleton instance
@@ -320,8 +319,7 @@ inline void NervousSuperMother::resetHandlers()
   // Reset reader handlers
   for (byte i = 0; i < ANALOG_CONTROL_PINS; i++)
     this->switchReaders[i].reset();
-  for (byte i = 0; i < MnumControls; i++)
-    this->muxReaders[i].reset();
+  this->muxReader.reset();
   for (byte i = 0; i < BUTTON_PINS; i++)
     this->buttonReaders[i].reset();
   for (byte i = 0; i < NB_ENCODER; i++)
@@ -338,6 +336,9 @@ inline void NervousSuperMother::resetHandlers()
  */
 inline void NervousSuperMother::update()
 {
+  // Scan mux channels (cycled internally with 1ms settling)
+  this->muxReader.scan();
+
   // Main clock
   if (this->clockMain >= this->intervalClockMain)
   {
@@ -530,7 +531,7 @@ inline void NervousSuperMother::setHandleSwitchChange(byte inputIndex, SwitchCha
  */
 inline void NervousSuperMother::setHandleMuxControlChange(byte inputIndex, MuxControlChangeCallback fptr)
 {
-  this->muxReaders[inputIndex].setHandler(inputIndex, fptr);
+  this->muxReader.setHandler(inputIndex, fptr);
 }
 
 /**
@@ -543,7 +544,7 @@ inline void NervousSuperMother::setHandleMuxControlChange(byte inputIndex, MuxCo
  */
 inline void NervousSuperMother::setHandlePress(byte inputIndex, PressCallback fptr)
 {
-  this->inputsPressCallback[inputIndex] = fptr;
+  this->buttonReaders[inputIndex].setPressHandler(inputIndex, fptr);
 }
 
 /**
@@ -551,7 +552,7 @@ inline void NervousSuperMother::setHandlePress(byte inputIndex, PressCallback fp
  */
 inline void NervousSuperMother::setHandleDoublePress(byte inputIndex, DoublePressCallback fptr)
 {
-  this->inputsDoublePressCallback[inputIndex] = fptr;
+  this->buttonReaders[inputIndex].setDoublePressHandler(inputIndex, fptr);
 }
 
 /**
@@ -559,7 +560,7 @@ inline void NervousSuperMother::setHandleDoublePress(byte inputIndex, DoublePres
  */
 inline void NervousSuperMother::setHandleLongPress(byte inputIndex, LongPressCallback fptr)
 {
-  this->inputsLongPressCallback[inputIndex] = fptr;
+  this->buttonReaders[inputIndex].setLongPressHandler(inputIndex, fptr);
 }
 
 /**
@@ -581,7 +582,7 @@ inline void NervousSuperMother::setHandleEncoderChange(byte inputIndex, EncoderC
  */
 inline void NervousSuperMother::updateEncodeursMaxValue(byte inputIndex, long encoderMax)
 {
-  this->encodersMaxValue[inputIndex] = encoderMax * 4;
+  this->encoderReaders[inputIndex].setMaxValue(inputIndex, encoderMax);
 }
 
 /**
@@ -589,14 +590,7 @@ inline void NervousSuperMother::updateEncodeursMaxValue(byte inputIndex, long en
  */
 inline void NervousSuperMother::updateEncodeursValue(byte inputIndex, long encoderValue)
 {
-  if (this->encodersMaxValue[inputIndex] < 0)
-  {
-    encoders_knob[inputIndex].write(-(encoderValue * 4));
-  }
-  else
-  {
-    encoders_knob[inputIndex].write(encoderValue * 4);
-  }
+  this->encoderReaders[inputIndex].setValue(inputIndex, encoderValue);
 }
 
 /**
@@ -638,7 +632,7 @@ inline void NervousSuperMother::setHandleCVChange(byte inputIndex, CVChangeCallb
  */
 inline void NervousSuperMother::setCustomDisplayRefresh(CustomDisplayRefresh fptr)
 {
-  this->displayDriver->setCustomDisplayRefresh(fptr);
+  this->customDisplayRefresh = fptr;
 }
 
 /**

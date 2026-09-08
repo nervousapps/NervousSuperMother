@@ -50,52 +50,50 @@ public:
   }
 
   void read(byte typeIndex) override {
-    values[typeIndex] = encoders_knob[typeIndex].read();
+    long encVal = encoders_knob[typeIndex].read();
+    values[0] = encVal;
 
-    if (maxValues[typeIndex] < 0) {
-      if (values[typeIndex] < maxValues[typeIndex] - DEADZONE) {
-        values[typeIndex] = 0;
+    if (maxValues[0] < 0) {
+      if (values[0] < maxValues[0] - DEADZONE) {
+        values[0] = 0;
         encoders_knob[typeIndex].write(0);
       }
-      if (values[typeIndex] > DEADZONE) {
-        values[typeIndex] = maxValues[typeIndex];
-        encoders_knob[typeIndex].write(maxValues[typeIndex]);
+      if (values[0] > DEADZONE) {
+        values[0] = maxValues[0];
+        encoders_knob[typeIndex].write(maxValues[0]);
       }
     } else {
-      if (values[typeIndex] > maxValues[typeIndex] + DEADZONE) {
-        values[typeIndex] = 0;
+      if (values[0] > maxValues[0] + DEADZONE) {
+        values[0] = 0;
         encoders_knob[typeIndex].write(0);
       }
-      if (values[typeIndex] < -DEADZONE) {
-        values[typeIndex] = maxValues[typeIndex];
-        encoders_knob[typeIndex].write(maxValues[typeIndex]);
+      if (values[0] < -DEADZONE) {
+        values[0] = maxValues[0];
+        encoders_knob[typeIndex].write(maxValues[0]);
       }
     }
 
-    if (values[typeIndex] % 4 == 0 && values[typeIndex] != valuesPrevious[typeIndex]) {
-      valuesPrevious[typeIndex] = values[typeIndex];
-      if (callbacks[typeIndex] != nullptr) {
-        callbacks[typeIndex](typeIndex, abs(values[typeIndex]) / 4);
+    if (values[0] % 4 == 0 && values[0] != valuesPrevious[0]) {
+      valuesPrevious[0] = values[0];
+      if (callbacks[0] != nullptr) {
+        callbacks[0](typeIndex, abs(values[0]) / 4);
       }
     }
   }
 
   void setHandler(byte typeIndex, EncoderChangeCallback fptr) {
-    if (typeIndex >= count)
-      return;
-    callbacks[typeIndex] = fptr;
+    (void)typeIndex;
+    callbacks[0] = fptr;
   }
 
   void setMaxValue(byte typeIndex, long encoderMax) {
-    if (typeIndex >= count)
-      return;
-    maxValues[typeIndex] = encoderMax * 4;
+    (void)typeIndex;
+    maxValues[0] = encoderMax * 4;
   }
 
   void setValue(byte typeIndex, long encoderValue) {
-    if (typeIndex >= count)
-      return;
-    if (maxValues[typeIndex] < 0) {
+    (void)typeIndex;
+    if (maxValues[0] < 0) {
       encoders_knob[typeIndex].write(-(encoderValue * 4));
     } else {
       encoders_knob[typeIndex].write(encoderValue * 4);
@@ -103,19 +101,16 @@ public:
   }
 
   void reset() override {
-    for (byte i = 0; i < count; i++) {
-      values[i] = 0;
-      valuesPrevious[i] = -999;
-      callbacks[i] = nullptr;
-      maxValues[i] = 0;
-    }
+    values[0] = 0;
+    valuesPrevious[0] = -999;
+    callbacks[0] = nullptr;
+    maxValues[0] = 0;
   }
 
   int getValue(byte typeIndex) override {
-    if (typeIndex >= count)
-      return 0;
-    long v = values[typeIndex];
-    values[typeIndex] = 0;
+    (void)typeIndex;
+    long v = values[0];
+    values[0] = 0;
     return v;
   }
 };

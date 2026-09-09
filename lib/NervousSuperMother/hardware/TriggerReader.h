@@ -12,10 +12,10 @@ private:
   byte count;
 
 public:
-  TriggerReader() : count(1) {
-    fallingCallbacks = new FallingTriggerCallback[1];
-    risingCallbacks = new RisingTriggerCallback[1];
-    for (byte i = 0; i < 1; i++) {
+  TriggerReader() : count(TRIGGER_PINS) {
+    fallingCallbacks = new FallingTriggerCallback[TRIGGER_PINS];
+    risingCallbacks = new RisingTriggerCallback[TRIGGER_PINS];
+    for (byte i = 0; i < TRIGGER_PINS; i++) {
       fallingCallbacks[i] = nullptr;
       risingCallbacks[i] = nullptr;
     }
@@ -36,32 +36,38 @@ public:
   }
 
   void read(byte typeIndex) override {
+    if (typeIndex >= count)
+      return;
     digital_trigger[typeIndex].update();
     if (digital_trigger[typeIndex].fallingEdge()) {
-      if (fallingCallbacks[0] != nullptr) {
-        fallingCallbacks[0](typeIndex);
+      if (fallingCallbacks[typeIndex] != nullptr) {
+        fallingCallbacks[typeIndex](typeIndex);
       }
     }
     if (digital_trigger[typeIndex].risingEdge()) {
-      if (risingCallbacks[0] != nullptr) {
-        risingCallbacks[0](typeIndex);
+      if (risingCallbacks[typeIndex] != nullptr) {
+        risingCallbacks[typeIndex](typeIndex);
       }
     }
   }
 
   void setFallingHandler(byte typeIndex, FallingTriggerCallback fptr) {
-    (void)typeIndex;
-    fallingCallbacks[0] = fptr;
+    if (typeIndex >= count)
+      return;
+    fallingCallbacks[typeIndex] = fptr;
   }
 
   void setRisingHandler(byte typeIndex, RisingTriggerCallback fptr) {
-    (void)typeIndex;
-    risingCallbacks[0] = fptr;
+    if (typeIndex >= count)
+      return;
+    risingCallbacks[typeIndex] = fptr;
   }
 
   void reset() override {
-    fallingCallbacks[0] = nullptr;
-    risingCallbacks[0] = nullptr;
+    for (byte i = 0; i < count; i++) {
+      fallingCallbacks[i] = nullptr;
+      risingCallbacks[i] = nullptr;
+    }
   }
 };
 

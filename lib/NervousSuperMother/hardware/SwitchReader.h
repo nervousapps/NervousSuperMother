@@ -15,11 +15,11 @@ private:
   byte count;
 
 public:
-  SwitchReader() : count(1) {
-    states = new bool[1];
-    statesPrevious = new bool[1];
-    callbacks = new SwitchChangeCallback[1];
-    for (byte i = 0; i < 1; i++) {
+  SwitchReader() : count(ANALOG_CONTROL_PINS) {
+    states = new bool[ANALOG_CONTROL_PINS];
+    statesPrevious = new bool[ANALOG_CONTROL_PINS];
+    callbacks = new SwitchChangeCallback[ANALOG_CONTROL_PINS];
+    for (byte i = 0; i < ANALOG_CONTROL_PINS; i++) {
       states[i] = false;
       statesPrevious[i] = false;
       callbacks[i] = nullptr;
@@ -44,36 +44,42 @@ public:
   }
 
   void read(byte typeIndex) override {
+    if (typeIndex >= count)
+      return;
     analog_controls[typeIndex].update();
     if (analog_controls[typeIndex].hasChanged()) {
       int val = analog_controls[typeIndex].getValue();
       if (val > DEADZONE) {
-        states[0] = true;
+        states[typeIndex] = true;
       } else {
-        states[0] = false;
+        states[typeIndex] = false;
       }
-      if (states[0] != statesPrevious[0]) {
-        if (callbacks[0] != nullptr) {
-          callbacks[0](typeIndex, states[0]);
+      if (states[typeIndex] != statesPrevious[typeIndex]) {
+        if (callbacks[typeIndex] != nullptr) {
+          callbacks[typeIndex](typeIndex, states[typeIndex]);
         }
       }
-      statesPrevious[0] = states[0];
+      statesPrevious[typeIndex] = states[typeIndex];
     }
   }
 
   void setHandler(byte typeIndex, SwitchChangeCallback fptr) {
-    (void)typeIndex;
-    callbacks[0] = fptr;
+    if (typeIndex >= count)
+      return;
+    callbacks[typeIndex] = fptr;
   }
 
   void reset() override {
-    states[0] = false;
-    statesPrevious[0] = false;
+    for (byte i = 0; i < count; i++) {
+      states[i] = false;
+      statesPrevious[i] = false;
+    }
   }
 
   int getValue(byte typeIndex) override {
-    (void)typeIndex;
-    return states[0];
+    if (typeIndex >= count)
+      return 0;
+    return states[typeIndex];
   }
 };
 

@@ -177,8 +177,8 @@ AudioConnection spExtraToMasterR(samplemixExtraR, 0, main_amplifier_R, 1);
 // to pt8211_2_1 instead of routing through masterMix.
 
 // Sample player -> I2S1 output only
-AudioConnection outputpatchCord4(main_amplifier_L, 0, pt8211_2_1, 0);
-AudioConnection outputpatchCord5(main_amplifier_R, 0, pt8211_2_1, 1);
+AudioConnection outputpatchCord4(main_amplifier_L, 0, masterMixL, 0);
+AudioConnection outputpatchCord5(main_amplifier_R, 0, masterMixR, 0);
 
 // PT8211 is reserved for the effects processor only
 
@@ -222,8 +222,8 @@ AudioConnection aggBtoOut_R(fxAggB_R, 0, fxOutMixR, 2);
 AudioConnection aggCtoOut_R(fxAggC_R, 0, fxOutMixR, 3);
 
 // Passthrough: line input -> final mixer input 0
-// AudioConnection i2s2_to_fxOutMix_L(i2s2, 0, pt8211_2_1, 0);
-// AudioConnection i2s2_to_fxOutMix_R(i2s2, 1, pt8211_2_1, 1);
+AudioConnection i2s2_to_fxOutMix_L(i2s2, 0, pt8211_2_1, 0);
+AudioConnection i2s2_to_fxOutMix_R(i2s2, 1, pt8211_2_1, 1);
 
 // Final mixer -> PT8211 DAC
 // AudioConnection fxOutMixToPt_L(fxOutMixL, 0, pt8211_2_1, 0);
@@ -269,8 +269,12 @@ AudioConnection fxConnFinal_R;
 
 // Audio card
 AudioInputUSB         usbIn;      // Receive from computer
-AudioConnection usb_to_i2s_L(usbIn, 0, i2s1, 0);
-AudioConnection usb_to_i2s_R(usbIn, 1, i2s1, 1);
+AudioConnection usb_to_i2s_L(usbIn, 0, masterMixL, 1);
+AudioConnection usb_to_i2s_R(usbIn, 1, masterMixR, 1);
+AudioConnection i2s2_to_masterMixL(i2s2, 0, masterMixL, 2);
+AudioConnection i2s2_to_masterMixR(i2s2, 1, masterMixR, 2);
 
+AudioConnection masterMixL_to_i2s1(masterMixL, 0, i2s1, 0);
+AudioConnection masterMixR_to_i2s1(masterMixR, 0, i2s1, 1);
 
 #endif

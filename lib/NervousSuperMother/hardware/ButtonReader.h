@@ -22,14 +22,14 @@ private:
   byte count;
 
 public:
-  ButtonReader() : count(1) {
-    buttons = new bool[1];
-    pushed = new bool[1];
-    pressCallbacks = new PressCallback[1];
-    longPressCallbacks = new LongPressCallback[1];
-    doublePressCallbacks = new DoublePressCallback[1];
-    pressTime = new elapsedMillis[1];
-    for (byte i = 0; i < 1; i++) {
+  ButtonReader() : count(BUTTON_PINS) {
+    buttons = new bool[BUTTON_PINS];
+    pushed = new bool[BUTTON_PINS];
+    pressCallbacks = new PressCallback[BUTTON_PINS];
+    longPressCallbacks = new LongPressCallback[BUTTON_PINS];
+    doublePressCallbacks = new DoublePressCallback[BUTTON_PINS];
+    pressTime = new elapsedMillis[BUTTON_PINS];
+    for (byte i = 0; i < BUTTON_PINS; i++) {
       buttons[i] = true;
       pushed[i] = false;
       pressCallbacks[i] = nullptr;
@@ -66,74 +66,83 @@ public:
   }
 
   void read(byte typeIndex) override {
-    if (pressCallbacks[0] != nullptr || doublePressCallbacks[0] != nullptr ||
-        longPressCallbacks[0] != nullptr) {
+    if (typeIndex >= count)
+      return;
+    if (pressCallbacks[typeIndex] != nullptr || doublePressCallbacks[typeIndex] != nullptr ||
+        longPressCallbacks[typeIndex] != nullptr) {
       digital_button[typeIndex].update();
 
       if (digital_button[typeIndex].fallingEdge()) {
-        pushed[0] = true;
-        if (pressTime[0] <= DOUBLE_PRESS_TIME_MAX) {
-          if (doublePressCallbacks[0] != nullptr) {
-            doublePressCallbacks[0](typeIndex);
+        pushed[typeIndex] = true;
+        if (pressTime[typeIndex] <= DOUBLE_PRESS_TIME_MAX) {
+          if (doublePressCallbacks[typeIndex] != nullptr) {
+            doublePressCallbacks[typeIndex](typeIndex);
           }
         }
-        pressTime[0] = 0;
+        pressTime[typeIndex] = 0;
       }
 
       if (digital_button[typeIndex].risingEdge()) {
-        if (pressTime[0] > SHORT_PRESS_TIME_MIN &&
-            pressTime[0] < SHORT_PRESS_TIME_MAX) {
-          if (pressCallbacks[0] != nullptr) {
-            pressCallbacks[0](typeIndex);
+        if (pressTime[typeIndex] > SHORT_PRESS_TIME_MIN &&
+            pressTime[typeIndex] < SHORT_PRESS_TIME_MAX) {
+          if (pressCallbacks[typeIndex] != nullptr) {
+            pressCallbacks[typeIndex](typeIndex);
           }
         }
-        pushed[0] = false;
+        pushed[typeIndex] = false;
       }
 
-      if (pressTime[0] >= LONG_PRESS_TIME && pushed[0]) {
-        if (longPressCallbacks[0] != nullptr) {
-          longPressCallbacks[0](typeIndex);
+      if (pressTime[typeIndex] >= LONG_PRESS_TIME && pushed[typeIndex]) {
+        if (longPressCallbacks[typeIndex] != nullptr) {
+          longPressCallbacks[typeIndex](typeIndex);
         }
-        pushed[0] = false;
+        pushed[typeIndex] = false;
       }
     }
   }
 
   void setHandlers(byte typeIndex, PressCallback press, DoublePressCallback dblPress,
                    LongPressCallback longPress) {
-    (void)typeIndex;
-    pressCallbacks[0] = press;
-    doublePressCallbacks[0] = dblPress;
-    longPressCallbacks[0] = longPress;
+    if (typeIndex >= count)
+      return;
+    pressCallbacks[typeIndex] = press;
+    doublePressCallbacks[typeIndex] = dblPress;
+    longPressCallbacks[typeIndex] = longPress;
   }
 
   void setPressHandler(byte typeIndex, PressCallback fptr) {
-    (void)typeIndex;
-    pressCallbacks[0] = fptr;
+    if (typeIndex >= count)
+      return;
+    pressCallbacks[typeIndex] = fptr;
   }
 
   void setDoublePressHandler(byte typeIndex, DoublePressCallback fptr) {
-    (void)typeIndex;
-    doublePressCallbacks[0] = fptr;
+    if (typeIndex >= count)
+      return;
+    doublePressCallbacks[typeIndex] = fptr;
   }
 
   void setLongPressHandler(byte typeIndex, LongPressCallback fptr) {
-    (void)typeIndex;
-    longPressCallbacks[0] = fptr;
+    if (typeIndex >= count)
+      return;
+    longPressCallbacks[typeIndex] = fptr;
   }
 
   void reset() override {
-    buttons[0] = true;
-    pushed[0] = false;
-    pressCallbacks[0] = nullptr;
-    longPressCallbacks[0] = nullptr;
-    doublePressCallbacks[0] = nullptr;
-    pressTime[0] = 0;
+    for (byte i = 0; i < count; i++) {
+      buttons[i] = true;
+      pushed[i] = false;
+      pressCallbacks[i] = nullptr;
+      longPressCallbacks[i] = nullptr;
+      doublePressCallbacks[i] = nullptr;
+      pressTime[i] = 0;
+    }
   }
 
   int getValue(byte typeIndex) override {
-    (void)typeIndex;
-    return !buttons[0];
+    if (typeIndex >= count)
+      return 0;
+    return !buttons[typeIndex];
   }
 };
 

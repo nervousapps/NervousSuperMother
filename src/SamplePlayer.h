@@ -91,8 +91,8 @@ void load_sd_sample(long clipIndex)
     // Wait until the sample ends
     while (inputwavs[clipIndex].isPlaying())
     {
-      // Starting animation
-      draw_starting_animation("!  Loading sample  !", 0.5);
+      // Starting animation - reduced update frequency to avoid CPU load / audio dropouts
+      draw_starting_animation("!  Loading sample  !", 50);
     }
     // Stop recording
     recordclips[clipIndex].stopRecording();
@@ -359,10 +359,11 @@ void simplePressHandler1(byte inputIndex)
     break;
 
   case 2:
-    strcpy(editableBank[player_index], sampleplayerBaseDir);
-    strcat(editableBank[player_index], directoriesList[numDirectory].directory.c_str());
-    strcat(editableBank[player_index], "/");
-    strcat(editableBank[player_index], directoriesList[numDirectory].files[numFile].c_str());
+    snprintf(editableBank[player_index], sizeof(editableBank[player_index]),
+             "%s%s/%s",
+             sampleplayerBaseDir,
+             directoriesList[numDirectory].directory.c_str(),
+             directoriesList[numDirectory].files[numFile].c_str());
     // No need to load sample for playSDwav, only for playClip
     if (player_index < 4)
     {

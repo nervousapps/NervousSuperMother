@@ -16,12 +16,12 @@ private:
   byte count;
 
 public:
-  EncoderReader() : count(1) {
-    values = new long[1];
-    valuesPrevious = new long[1];
-    callbacks = new EncoderChangeCallback[1];
-    maxValues = new long[1];
-    for (byte i = 0; i < 1; i++) {
+  EncoderReader() : count(NB_ENCODER) {
+    values = new long[NB_ENCODER];
+    valuesPrevious = new long[NB_ENCODER];
+    callbacks = new EncoderChangeCallback[NB_ENCODER];
+    maxValues = new long[NB_ENCODER];
+    for (byte i = 0; i < NB_ENCODER; i++) {
       values[i] = 0;
       valuesPrevious[i] = -999;
       callbacks[i] = nullptr;
@@ -50,50 +50,55 @@ public:
   }
 
   void read(byte typeIndex) override {
+    if (typeIndex >= count)
+      return;
     long encVal = encoders_knob[typeIndex].read();
-    values[0] = encVal;
+    values[typeIndex] = encVal;
 
-    if (maxValues[0] < 0) {
-      if (values[0] < maxValues[0] - DEADZONE) {
-        values[0] = 0;
+    if (maxValues[typeIndex] < 0) {
+      if (values[typeIndex] < maxValues[typeIndex] - DEADZONE) {
+        values[typeIndex] = 0;
         encoders_knob[typeIndex].write(0);
       }
-      if (values[0] > DEADZONE) {
-        values[0] = maxValues[0];
-        encoders_knob[typeIndex].write(maxValues[0]);
+      if (values[typeIndex] > DEADZONE) {
+        values[typeIndex] = maxValues[typeIndex];
+        encoders_knob[typeIndex].write(maxValues[typeIndex]);
       }
     } else {
-      if (values[0] > maxValues[0] + DEADZONE) {
-        values[0] = 0;
+      if (values[typeIndex] > maxValues[typeIndex] + DEADZONE) {
+        values[typeIndex] = 0;
         encoders_knob[typeIndex].write(0);
       }
-      if (values[0] < -DEADZONE) {
-        values[0] = maxValues[0];
-        encoders_knob[typeIndex].write(maxValues[0]);
+      if (values[typeIndex] < -DEADZONE) {
+        values[typeIndex] = maxValues[typeIndex];
+        encoders_knob[typeIndex].write(maxValues[typeIndex]);
       }
     }
 
-    if (values[0] % 4 == 0 && values[0] != valuesPrevious[0]) {
-      valuesPrevious[0] = values[0];
-      if (callbacks[0] != nullptr) {
-        callbacks[0](typeIndex, abs(values[0]) / 4);
+    if (values[typeIndex] % 4 == 0 && values[typeIndex] != valuesPrevious[typeIndex]) {
+      valuesPrevious[typeIndex] = values[typeIndex];
+      if (callbacks[typeIndex] != nullptr) {
+        callbacks[typeIndex](typeIndex, abs(values[typeIndex]) / 4);
       }
     }
   }
 
   void setHandler(byte typeIndex, EncoderChangeCallback fptr) {
-    (void)typeIndex;
-    callbacks[0] = fptr;
+    if (typeIndex >= count)
+      return;
+    callbacks[typeIndex] = fptr;
   }
 
   void setMaxValue(byte typeIndex, long encoderMax) {
-    (void)typeIndex;
-    maxValues[0] = encoderMax * 4;
+    if (typeIndex >= count)
+      return;
+    maxValues[typeIndex] = encoderMax * 4;
   }
 
   void setValue(byte typeIndex, long encoderValue) {
-    (void)typeIndex;
-    if (maxValues[0] < 0) {
+    if (typeIndex >= count)
+      return;
+    if (maxValues[typeIndex] < 0) {
       encoders_knob[typeIndex].write(-(encoderValue * 4));
     } else {
       encoders_knob[typeIndex].write(encoderValue * 4);
@@ -101,16 +106,19 @@ public:
   }
 
   void reset() override {
-    values[0] = 0;
-    valuesPrevious[0] = -999;
-    callbacks[0] = nullptr;
-    maxValues[0] = 0;
+    for (byte i = 0; i < count; i++) {
+      values[i] = 0;
+      valuesPrevious[i] = -999;
+      callbacks[i] = nullptr;
+      maxValues[i] = 0;
+    }
   }
 
   int getValue(byte typeIndex) override {
-    (void)typeIndex;
-    long v = values[0];
-    values[0] = 0;
+    if (typeIndex >= count)
+      return 0;
+    long v = values[typeIndex];
+    values[typeIndex] = 0;
     return v;
   }
 };

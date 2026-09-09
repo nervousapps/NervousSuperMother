@@ -15,11 +15,11 @@ private:
   byte count;
 
 public:
-  CVReader() : count(1) {
-    values = new unsigned int[1];
-    valuesPrevious = new unsigned int[1];
-    callbacks = new CVChangeCallback[1];
-    for (byte i = 0; i < 1; i++) {
+  CVReader() : count(CV_PINS) {
+    values = new unsigned int[CV_PINS];
+    valuesPrevious = new unsigned int[CV_PINS];
+    callbacks = new CVChangeCallback[CV_PINS];
+    for (byte i = 0; i < CV_PINS; i++) {
       values[i] = 0;
       valuesPrevious[i] = 0;
       callbacks[i] = nullptr;
@@ -44,35 +44,41 @@ public:
   }
 
   void read(byte typeIndex) override {
+    if (typeIndex >= count)
+      return;
     cv_controls[typeIndex].update();
     if (cv_controls[typeIndex].hasChanged()) {
       int value = cv_controls[typeIndex].getValue();
       if (value < DEADZONE_THRESHOLD) {
-        values[0] = value;
+        values[typeIndex] = value;
       }
-      if (values[0] != valuesPrevious[0]) {
-        if (callbacks[0] != nullptr) {
-          callbacks[0](typeIndex, values[0],
-                       values[0] - valuesPrevious[0]);
+      if (values[typeIndex] != valuesPrevious[typeIndex]) {
+        if (callbacks[typeIndex] != nullptr) {
+          callbacks[typeIndex](typeIndex, values[typeIndex],
+                       values[typeIndex] - valuesPrevious[typeIndex]);
         }
       }
-      valuesPrevious[0] = values[0];
+      valuesPrevious[typeIndex] = values[typeIndex];
     }
   }
 
   void setHandler(byte typeIndex, CVChangeCallback fptr) {
-    (void)typeIndex;
-    callbacks[0] = fptr;
+    if (typeIndex >= count)
+      return;
+    callbacks[typeIndex] = fptr;
   }
 
   void reset() override {
-    values[0] = 0;
-    valuesPrevious[0] = 0;
+    for (byte i = 0; i < count; i++) {
+      values[i] = 0;
+      valuesPrevious[i] = 0;
+    }
   }
 
   int getValue(byte typeIndex) override {
-    (void)typeIndex;
-    return values[0];
+    if (typeIndex >= count)
+      return 0;
+    return values[typeIndex];
   }
 };
 

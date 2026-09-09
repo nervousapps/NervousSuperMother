@@ -453,6 +453,11 @@ inline void NervousSuperMother::readCurrentInput()
  */
 inline int NervousSuperMother::getInput(byte index)
 {
+  if (index >= this->ioNumber)
+  {
+    Serial.println("getInput: index out of range");
+    return 0;
+  }
   switch (this->inputs[index])
   {
   default:
@@ -463,17 +468,23 @@ inline int NervousSuperMother::getInput(byte index)
 
   case 1:
     // Switches
+    if (index >= ANALOG_CONTROL_PINS)
+      return 0;
     return this->switchReaders[index].getValue(index);
     break;
 
   case 2:
     // Buttons
+    if (index >= BUTTON_PINS)
+      return 0;
     return this->buttonReaders[index].getValue(index);
     break;
 
   case 3:
     // Encoder
     // Device is not saving encoders values, only the latest change
+    if (index >= NB_ENCODER)
+      return 0;
     return this->encoderReaders[index].getValue(index);
     break;
 
@@ -484,6 +495,8 @@ inline int NervousSuperMother::getInput(byte index)
 
   case 5:
     // CVs
+    if (index >= CV_PINS)
+      return 0;
     return this->cvReaders[index].getValue(index);
     break;
 
@@ -523,6 +536,11 @@ inline void NervousSuperMother::setHandleVolChange(volChangeCallback fptr)
  */
 inline void NervousSuperMother::setHandleSwitchChange(byte inputIndex, SwitchChangeCallback fptr)
 {
+  if (inputIndex >= ANALOG_CONTROL_PINS)
+  {
+    Serial.println("setHandleSwitchChange: inputIndex out of range");
+    return;
+  }
   this->switchReaders[inputIndex].setHandler(inputIndex, fptr);
 }
 
@@ -531,6 +549,11 @@ inline void NervousSuperMother::setHandleSwitchChange(byte inputIndex, SwitchCha
  */
 inline void NervousSuperMother::setHandleMuxControlChange(byte inputIndex, MuxControlChangeCallback fptr)
 {
+  if (inputIndex >= MnumControls)
+  {
+    Serial.println("setHandleMuxControlChange: inputIndex out of range");
+    return;
+  }
   this->muxReader.setHandler(inputIndex, fptr);
 }
 
@@ -544,6 +567,11 @@ inline void NervousSuperMother::setHandleMuxControlChange(byte inputIndex, MuxCo
  */
 inline void NervousSuperMother::setHandlePress(byte inputIndex, PressCallback fptr)
 {
+  if (inputIndex >= BUTTON_PINS)
+  {
+    Serial.println("setHandlePress: inputIndex out of range");
+    return;
+  }
   this->buttonReaders[inputIndex].setPressHandler(inputIndex, fptr);
 }
 
@@ -552,6 +580,11 @@ inline void NervousSuperMother::setHandlePress(byte inputIndex, PressCallback fp
  */
 inline void NervousSuperMother::setHandleDoublePress(byte inputIndex, DoublePressCallback fptr)
 {
+  if (inputIndex >= BUTTON_PINS)
+  {
+    Serial.println("setHandleDoublePress: inputIndex out of range");
+    return;
+  }
   this->buttonReaders[inputIndex].setDoublePressHandler(inputIndex, fptr);
 }
 
@@ -560,6 +593,11 @@ inline void NervousSuperMother::setHandleDoublePress(byte inputIndex, DoublePres
  */
 inline void NervousSuperMother::setHandleLongPress(byte inputIndex, LongPressCallback fptr)
 {
+  if (inputIndex >= BUTTON_PINS)
+  {
+    Serial.println("setHandleLongPress: inputIndex out of range");
+    return;
+  }
   this->buttonReaders[inputIndex].setLongPressHandler(inputIndex, fptr);
 }
 
@@ -573,6 +611,11 @@ inline void NervousSuperMother::setHandleLongPress(byte inputIndex, LongPressCal
  */
 inline void NervousSuperMother::setHandleEncoderChange(byte inputIndex, EncoderChangeCallback fptr)
 {
+  if (inputIndex >= NB_ENCODER)
+  {
+    Serial.println("setHandleEncoderChange: inputIndex out of range");
+    return;
+  }
   this->encoderReaders[inputIndex].setHandler(inputIndex, fptr);
 }
 
@@ -582,6 +625,11 @@ inline void NervousSuperMother::setHandleEncoderChange(byte inputIndex, EncoderC
  */
 inline void NervousSuperMother::updateEncodeursMaxValue(byte inputIndex, long encoderMax)
 {
+  if (inputIndex >= NB_ENCODER)
+  {
+    Serial.println("updateEncodeursMaxValue: inputIndex out of range");
+    return;
+  }
   this->encoderReaders[inputIndex].setMaxValue(inputIndex, encoderMax);
 }
 
@@ -590,6 +638,11 @@ inline void NervousSuperMother::updateEncodeursMaxValue(byte inputIndex, long en
  */
 inline void NervousSuperMother::updateEncodeursValue(byte inputIndex, long encoderValue)
 {
+  if (inputIndex >= NB_ENCODER)
+  {
+    Serial.println("updateEncodeursValue: inputIndex out of range");
+    return;
+  }
   this->encoderReaders[inputIndex].setValue(inputIndex, encoderValue);
 }
 
@@ -603,6 +656,11 @@ inline void NervousSuperMother::updateEncodeursValue(byte inputIndex, long encod
  */
 inline void NervousSuperMother::setHandleFallingTrigger(byte inputIndex, FallingTriggerCallback fptr)
 {
+  if (inputIndex >= TRIGGER_PINS)
+  {
+    Serial.println("setHandleFallingTrigger: inputIndex out of range");
+    return;
+  }
   this->triggerReaders[inputIndex].setFallingHandler(inputIndex, fptr);
 }
 
@@ -611,6 +669,11 @@ inline void NervousSuperMother::setHandleFallingTrigger(byte inputIndex, Falling
  */
 inline void NervousSuperMother::setHandleRisingTrigger(byte inputIndex, RisingTriggerCallback fptr)
 {
+  if (inputIndex >= TRIGGER_PINS)
+  {
+    Serial.println("setHandleRisingTrigger: inputIndex out of range");
+    return;
+  }
   this->triggerReaders[inputIndex].setRisingHandler(inputIndex, fptr);
 }
 
@@ -624,6 +687,11 @@ inline void NervousSuperMother::setHandleRisingTrigger(byte inputIndex, RisingTr
  */
 inline void NervousSuperMother::setHandleCVChange(byte inputIndex, CVChangeCallback fptr)
 {
+  if (inputIndex >= CV_PINS)
+  {
+    Serial.println("setHandleCVChange: inputIndex out of range");
+    return;
+  }
   this->cvReaders[inputIndex].setHandler(inputIndex, fptr);
 }
 
@@ -633,6 +701,7 @@ inline void NervousSuperMother::setHandleCVChange(byte inputIndex, CVChangeCallb
 inline void NervousSuperMother::setCustomDisplayRefresh(CustomDisplayRefresh fptr)
 {
   this->customDisplayRefresh = fptr;
+  this->displayDriver->setCustomDisplayRefresh(fptr);
 }
 
 /**
@@ -640,91 +709,23 @@ inline void NervousSuperMother::setCustomDisplayRefresh(CustomDisplayRefresh fpt
  */
 inline void NervousSuperMother::updateLine(byte line_nb, String line)
 {
-  if (line_nb == 1)
-    {
-      this->display_line_1 = line;
-      if (this->display_line_1.length() < 20)
-      {
-        for (byte i = this->display_line_1.length(); i < 20; i++)
-        {
-          this->display_line_1 = this->display_line_1 + " ";
-        }
-      }
-      lcd.setCursor(0, 0);
-      lcd.print(this->display_line_1);
-    }
-    else if (line_nb == 2)
-    {
-      this->display_line_2 = line;
-      if (this->display_line_2.length() < 20)
-      {
-        for (byte i = this->display_line_2.length(); i < 20; i++)
-        {
-          this->display_line_2 = this->display_line_2 + " ";
-        }
-      }
-      lcd.setCursor(0, 1);
-      lcd.print(this->display_line_2);
-    }
-    else if (line_nb == -1)
-    {
-      lcd.setCursor(0, 0);
-      lcd.print(this->display_line_1);
-      lcd.setCursor(0, 1);
-      lcd.print(this->display_line_2);
-    }}
+  this->displayDriver->updateLine(line_nb, line.c_str());
+}
 
 /**
  * Update one char in line to display
  */
 inline void NervousSuperMother::updateOneChar(byte line_nb, char one_char, int index)
 {
-  if (index < 20 && index >= 0)
-    {
-      if (line_nb == 1)
-      {
-        this->display_line_1[index] = one_char;
-        lcd.setCursor(0, 0);
-        lcd.print(this->display_line_1);
-      }
-      else if (line_nb == 2)
-      {
-        this->display_line_2[index] = one_char;
-        lcd.setCursor(0, 1);
-        lcd.print(this->display_line_2);
-      }
-    }}
+  this->displayDriver->updateOneChar(line_nb, one_char, index);
+}
 
 /**
  * Refresh the display
  */
 inline void NervousSuperMother::refreshDisplay(bool force)
 {
-  if (force)
-    {
-      lcd.setCursor(0, 0);
-      lcd.print(this->display_line_1);
-      lcd.setCursor(0, 1);
-      lcd.print(this->display_line_2);
-    }
-    else
-    {
-      if (this->display_line_1 != this->previous_display_line_1)
-      {
-        lcd.setCursor(0, 0);
-        lcd.print(this->display_line_1);
-        this->previous_display_line_1 = this->display_line_1;
-      }
-      if (this->display_line_2 != this->previous_display_line_2)
-      {
-        lcd.setCursor(0, 1);
-        lcd.print(this->display_line_2);
-        this->previous_display_line_2 = this->display_line_2;
-      }
-    }
-    if (this->customDisplayRefresh != nullptr)
-    {
-      this->customDisplayRefresh();
-    }}
+  this->displayDriver->refreshDisplay(force);
+}
 
 #endif

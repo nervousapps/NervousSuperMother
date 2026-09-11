@@ -1,7 +1,6 @@
 #include <Arduino.h>
 #include <Wire.h>
 #include <MIDI.h>
-// #include <mtof.h>
 #include <math.h>
 
 #include <NervousSuperMother.h>
@@ -21,9 +20,9 @@ MIDI_CREATE_DEFAULT_INSTANCE();
 void sw3ModeHandler(byte inputIndex, bool value) {
   // value == true -> Effects mode, false -> SamplePlayer mode
   // Swap registered handlers accordingly
-  fxMode = value ? 1 : 0;
+  fxMode = value ? Mode::EFFECTS : Mode::SAMPLE_PLAYER;
   device->resetHandlers();
-  if (fxMode == 1) {
+  if (fxMode == Mode::EFFECTS) {
     initEffectsHandlers();
   } else {
     initSpHandlers();
@@ -40,12 +39,7 @@ void onVolChange(float value)
   Serial.println(line);
   device->updateLine(1, line);
   device->updateLine(2, value/1024.0 + 0.1);
-  // AudioNoInterrupts();
-  // main_amplifier_L.gain(value / 400.0);
-  // main_amplifier_R.gain(value / 400.0);
   sgtl5000_1.volume(value/1024.0 + 0.1);
-  // AudioInterrupts();
-  // draw_progressbar(map(value, 0, 1024, 0, 100));
 }
 
 void setup()
@@ -63,7 +57,6 @@ void setup()
   // Configure the ADCs
   analogReadResolution(10);
   analogReadAveraging(16);
-  // analogReference(EXTERNAL);
 
   // Init audio
   AudioMemory(200);
@@ -72,8 +65,6 @@ void setup()
 
   sgtl5000_1.enable();
   sgtl5000_1.volume(0.8);
-  // sgtl5000_1.lineOutLevel(29);
-  // sgtl5000_1.dacVolume(1.0);
   sgtl5000_1.muteHeadphone();
   sgtl5000_1.inputSelect(AUDIO_INPUT_LINEIN);
   sgtl5000_1.audioPreProcessorEnable();

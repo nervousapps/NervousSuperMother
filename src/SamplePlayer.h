@@ -397,6 +397,7 @@ void onCV(byte inputIndex, unsigned int value, int diffToPrevious)
 void OnNoteOff(byte channel, byte note, byte velocity)
 {
   String line = "MIDI " + String(channel) + " : " + String(note);
+  device->updateLine(2, line);
   Serial.println(line);
 }
 
@@ -432,6 +433,7 @@ void OnNoteOn(byte channel, byte note, byte velocity)
     break;
   }
   String line = "MIDI " + String(channel) + " : " + String(note);
+  device->updateLine(2, line);
   Serial.println(line);
 }
 

@@ -1,6 +1,5 @@
 .pio
 .clang_complete
 .gcc-flags.json
-.DS*
 .vscode
-readmeai
+.omo

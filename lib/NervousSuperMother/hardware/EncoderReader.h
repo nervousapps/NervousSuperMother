@@ -29,19 +29,6 @@ public:
     }
   }
 
-  EncoderReader(byte encoderCount) : count(encoderCount) {
-    values = new long[encoderCount];
-    valuesPrevious = new long[encoderCount];
-    callbacks = new EncoderChangeCallback[encoderCount];
-    maxValues = new long[encoderCount];
-    for (byte i = 0; i < encoderCount; i++) {
-      values[i] = 0;
-      valuesPrevious[i] = -999;
-      callbacks[i] = nullptr;
-      maxValues[i] = 0;
-    }
-  }
-
   ~EncoderReader() {
     delete[] values;
     delete[] valuesPrevious;

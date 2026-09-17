@@ -39,23 +39,6 @@ public:
     }
   }
 
-  ButtonReader(byte buttonCount) : count(buttonCount) {
-    buttons = new bool[buttonCount];
-    pushed = new bool[buttonCount];
-    pressCallbacks = new PressCallback[buttonCount];
-    longPressCallbacks = new LongPressCallback[buttonCount];
-    doublePressCallbacks = new DoublePressCallback[buttonCount];
-    pressTime = new elapsedMillis[buttonCount];
-    for (byte i = 0; i < buttonCount; i++) {
-      buttons[i] = true;
-      pushed[i] = false;
-      pressCallbacks[i] = nullptr;
-      longPressCallbacks[i] = nullptr;
-      doublePressCallbacks[i] = nullptr;
-      pressTime[i] = 0;
-    }
-  }
-
   ~ButtonReader() {
     delete[] buttons;
     delete[] pushed;
@@ -99,15 +82,6 @@ public:
         pushed[typeIndex] = false;
       }
     }
-  }
-
-  void setHandlers(byte typeIndex, PressCallback press, DoublePressCallback dblPress,
-                   LongPressCallback longPress) {
-    if (typeIndex >= count)
-      return;
-    pressCallbacks[typeIndex] = press;
-    doublePressCallbacks[typeIndex] = dblPress;
-    longPressCallbacks[typeIndex] = longPress;
   }
 
   void setPressHandler(byte typeIndex, PressCallback fptr) {

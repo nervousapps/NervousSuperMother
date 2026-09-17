@@ -60,19 +60,6 @@ public:
     selectChannel(0);
   }
 
-  MuxReader(byte muxCount) : muxInput(0), clockMux(0), count(muxCount) {
-    values = new unsigned int[muxCount];
-    valuesPrevious = new unsigned int[muxCount];
-    rawValues = new int[muxCount]();
-    callbacks = new MuxControlChangeCallback[muxCount];
-    for (byte i = 0; i < muxCount; i++) {
-      values[i] = 0;
-      valuesPrevious[i] = 0;
-      callbacks[i] = nullptr;
-    }
-    selectChannel(0);
-  }
-
   ~MuxReader() {
     delete[] values;
     delete[] valuesPrevious;

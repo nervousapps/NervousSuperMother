@@ -21,15 +21,6 @@ public:
     }
   }
 
-  TriggerReader(byte triggerCount) : count(triggerCount) {
-    fallingCallbacks = new FallingTriggerCallback[triggerCount];
-    risingCallbacks = new RisingTriggerCallback[triggerCount];
-    for (byte i = 0; i < triggerCount; i++) {
-      fallingCallbacks[i] = nullptr;
-      risingCallbacks[i] = nullptr;
-    }
-  }
-
   ~TriggerReader() {
     delete[] fallingCallbacks;
     delete[] risingCallbacks;

@@ -26,17 +26,6 @@ public:
     }
   }
 
-  SwitchReader(byte switchCount) : count(switchCount) {
-    states = new bool[switchCount];
-    statesPrevious = new bool[switchCount];
-    callbacks = new SwitchChangeCallback[switchCount];
-    for (byte i = 0; i < switchCount; i++) {
-      states[i] = false;
-      statesPrevious[i] = false;
-      callbacks[i] = nullptr;
-    }
-  }
-
   ~SwitchReader() {
     delete[] states;
     delete[] statesPrevious;

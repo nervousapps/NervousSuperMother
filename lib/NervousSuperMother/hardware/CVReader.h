@@ -26,17 +26,6 @@ public:
     }
   }
 
-  CVReader(byte cvCount) : count(cvCount) {
-    values = new unsigned int[cvCount];
-    valuesPrevious = new unsigned int[cvCount];
-    callbacks = new CVChangeCallback[cvCount];
-    for (byte i = 0; i < cvCount; i++) {
-      values[i] = 0;
-      valuesPrevious[i] = 0;
-      callbacks[i] = nullptr;
-    }
-  }
-
   ~CVReader() {
     delete[] values;
     delete[] valuesPrevious;

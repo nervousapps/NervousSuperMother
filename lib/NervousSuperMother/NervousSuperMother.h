@@ -27,29 +27,17 @@ private:
 
   byte ioNumber = 7;
   byte currentInput = 0;
-  byte analogResolution = ANALOGRESOLUTION;
 
   // Switches
-  bool *switches;
-  bool *switchesPrevious;
   byte switchIndex;
   // Mux Controls
-  unsigned int *muxcontrols;
-  unsigned int *muxcontrolsPrevious;
   // Buttons
-  bool *buttons;
   byte buttonIndex;
-  bool *pushed;
   // Encoders
-  long *encoders;
-  long *encodersPrevious;
   byte encoderIndex;
-  long *encodersMaxValue;
   // Triggers
   byte triggerIndex;
   // CVs
-  unsigned int *cvs;
-  unsigned int *cvsPrevious;
   byte cvIndex;
 
   // Reader instances
@@ -63,39 +51,6 @@ private:
   DisplayDriver *displayDriver;
   
   // Display
-
-
-  // Callbacks
-  using PressCallback = void (*)(byte);
-  PressCallback *inputsPressCallback;
-  using LongPressCallback = void (*)(byte);
-  LongPressCallback *inputsLongPressCallback;
-  using DoublePressCallback = void (*)(byte);
-  DoublePressCallback *inputsDoublePressCallback;
-  elapsedMillis *inputsPressTime;
-  using SwitchChangeCallback = void (*)(byte, bool);
-  SwitchChangeCallback *inputsSwitchesChangeCallback;
-  using MuxControlChangeCallback = void (*)(byte, unsigned int, int);
-  MuxControlChangeCallback *inputsMuxControlsChangeCallback;
-  using EncoderChangeCallback = void (*)(byte, long);
-  EncoderChangeCallback *inputsEncoderChangeCallback;
-  using FallingTriggerCallback = void (*)(byte);
-  FallingTriggerCallback *inputsFallingTriggerCallback;
-  using RisingTriggerCallback = void (*)(byte);
-  RisingTriggerCallback *inputsRisingTriggerCallback;
-  using CVChangeCallback = void (*)(byte, unsigned int, int);
-  CVChangeCallback *inputsCVChangeCallback;
-  using volChangeCallback = void (*)(float);
-  volChangeCallback inputsvolChangeCallback;
-
-  using CustomDisplayRefresh = void (*)();
-  CustomDisplayRefresh customDisplayRefresh;
-  String display_line_1;
-  String display_line_2;
-  String previous_display_line_1;
-  String previous_display_line_2;
-
-// Callbacks
 
 
 
@@ -116,8 +71,6 @@ public:
   void init(byte *inputs);
   void update();
   int getInput(byte index);
-  int getAnalogMaxValue();
-  int getAnalogMinValue();
   void iterateInputs();
   void readCurrentInput();
   void updateEncodeursMaxValue(byte index, long encoderMax);
@@ -137,8 +90,8 @@ public:
   void setHandleFallingTrigger(byte inputIndex, FallingTriggerCallback fptr);
   void setHandleRisingTrigger(byte inputIndex, RisingTriggerCallback fptr);
   void setHandleCVChange(byte inputIndex, CVChangeCallback fptr);
-  void setHandleVolChange(volChangeCallback fptr);
-  void setCustomDisplayRefresh(CustomDisplayRefresh fptr);
+  void setHandleVolChange(VolChangeCallback fptr);
+  void setCustomDisplayRefresh(void (*fptr)());
 };
 
 // Instance pre init
@@ -157,99 +110,26 @@ FLASHMEM NervousSuperMother::NervousSuperMother()
 
   // Switches
   this->switchIndex = 0;
-  this->switches = new bool[ANALOG_CONTROL_PINS];
-  this->switchesPrevious = new bool[ANALOG_CONTROL_PINS];
-  this->inputsSwitchesChangeCallback = new SwitchChangeCallback[ANALOG_CONTROL_PINS];
-
-  for (byte i = 0; i < ANALOG_CONTROL_PINS; i++)
-  {
-    this->switches[i] = 0;
-    this->switchesPrevious[i] = 0;
-    this->inputsSwitchesChangeCallback[i] = nullptr;
-  }
 
   // Mux controls
-  this->muxcontrols = new unsigned int[MnumControls];
-  this->muxcontrolsPrevious = new unsigned int[MnumControls];
-  this->inputsMuxControlsChangeCallback = new MuxControlChangeCallback[MnumControls];
-
-  for (byte i = 0; i < MnumControls; i++)
-  {
-    this->muxcontrols[i] = 0;
-    this->muxcontrolsPrevious[i] = 0;
-    this->inputsMuxControlsChangeCallback[i] = nullptr;
-  }
 
   // Buttons
   this->buttonIndex = 0;
-  this->buttons = new bool[BUTTON_PINS];
-  this->pushed = new bool[BUTTON_PINS];
-  this->inputsPressCallback = new PressCallback[BUTTON_PINS];
-  this->inputsLongPressCallback = new DoublePressCallback[BUTTON_PINS];
-  this->inputsDoublePressCallback = new LongPressCallback[BUTTON_PINS];
-  this->inputsPressTime = new elapsedMillis[BUTTON_PINS];
-
-  for (byte i = 0; i < BUTTON_PINS; i++)
-  {
-    this->buttons[i] = true;
-    this->pushed[i] = false;
-    this->inputsPressCallback[i] = nullptr;
-    this->inputsLongPressCallback[i] = nullptr;
-    this->inputsDoublePressCallback[i] = nullptr;
-    this->inputsPressTime[i] = 0;
-  }
 
   // Encoders
   this->encoderIndex = 0;
-  this->encoders = new long[NB_ENCODER];
-  this->encodersPrevious = new long[NB_ENCODER];
-  this->inputsEncoderChangeCallback = new EncoderChangeCallback[NB_ENCODER];
-  this->encodersMaxValue = new long[NB_ENCODER];
-
-  for (byte i = 0; i < NB_ENCODER; i++)
-  {
-    this->encoders[i] = 0;
-    this->encodersPrevious[i] = -999;
-    this->inputsEncoderChangeCallback[i] = nullptr;
-    this->encodersMaxValue[i] = 0;
-  }
 
   // Triggers
   this->triggerIndex = 0;
-  this->inputsFallingTriggerCallback = new FallingTriggerCallback[TRIGGER_PINS];
-  for (byte i = 0; i < TRIGGER_PINS; i++)
-  {
-    this->inputsFallingTriggerCallback[i] = nullptr;
-  }
-  this->inputsRisingTriggerCallback = new RisingTriggerCallback[TRIGGER_PINS];
-  for (byte i = 0; i < TRIGGER_PINS; i++)
-  {
-    this->inputsRisingTriggerCallback[i] = nullptr;
-  }
 
   // CVs
   this->cvIndex = 0;
-  this->cvs = new unsigned int[CV_PINS];
-  this->cvsPrevious = new unsigned int[CV_PINS];
-  this->inputsCVChangeCallback = new CVChangeCallback[CV_PINS];
-
-  for (byte i = 0; i < CV_PINS; i++)
-  {
-    this->cvs[i] = 0;
-    this->cvsPrevious[i] = 0;
-    this->inputsCVChangeCallback[i] = nullptr;
-  }
 
   // Instantiate per-type readers (stack-allocated, default constructors)
   // switchReaders, muxReader, buttonReaders, encoderReaders, triggerReaders, cvReaders initialized via default ctors
   // volumeReader initialized via default ctor
 
   // Display
-  this->display_line_1 = "";
-  this->display_line_2 = "";
-  this->previous_display_line_1 = "";
-  this->previous_display_line_2 = "";
-  this->customDisplayRefresh = nullptr;
   this->displayDriver = new DisplayDriver(lcd);
 }
 
@@ -281,44 +161,7 @@ FLASHMEM inline void NervousSuperMother::init(byte *inputs)
  */
 inline void NervousSuperMother::resetHandlers()
 {
-  // Reset switch handlers
-  // for(byte i = 0; i < ANALOG_CONTROL_PINS; i++){
-  //   this->switches[i] = 0;
-  //   this->switchesPrevious[i] = 0;
-  //   this->inputsSwitchesChangeCallback[i] = nullptr;
-  // }
-
-  // Reset muxers handlers
-  for (byte i = 0; i < MnumControls; i++)
-  {
-    this->muxcontrols[i] = 0;
-    this->muxcontrolsPrevious[i] = 0;
-    this->inputsMuxControlsChangeCallback[i] = nullptr;
-  }
-
-  // Reset buttons handlers
-  for (byte i = 0; i < BUTTON_PINS; i++)
-  {
-    this->buttons[i] = true;
-    this->pushed[i] = false;
-    this->inputsPressCallback[i] = nullptr;
-    this->inputsLongPressCallback[i] = nullptr;
-    this->inputsDoublePressCallback[i] = nullptr;
-    this->inputsPressTime[i] = 0;
-  }
-
-  // Reset encoders handlers
-  for (byte i = 0; i < NB_ENCODER; i++)
-  {
-    this->encoders[i] = 0;
-    this->encodersPrevious[i] = -999;
-    this->inputsEncoderChangeCallback[i] = nullptr;
-    this->encodersMaxValue[i] = 0;
-  }
-
   // Reset reader handlers
-  // for (byte i = 0; i < ANALOG_CONTROL_PINS; i++)
-  //   this->switchReaders[i].reset();
   this->muxReader.reset();
   for (byte i = 0; i < BUTTON_PINS; i++)
     this->buttonReaders[i].reset();
@@ -328,7 +171,6 @@ inline void NervousSuperMother::resetHandlers()
     this->triggerReaders[i].reset();
   for (byte i = 0; i < CV_PINS; i++)
     this->cvReaders[i].reset();
-  // this->volumeReader.reset();
 }
 
 /**
@@ -508,25 +350,9 @@ inline int NervousSuperMother::getInput(byte index)
 }
 
 /**
- * Get min analog value according to resolution
- */
-inline int NervousSuperMother::getAnalogMinValue()
-{
-  return 0;
-}
-
-/**
- * Get max analog value according to resolution
- */
-inline int NervousSuperMother::getAnalogMaxValue()
-{
-  return (1 << this->analogResolution) - 1;
-}
-
-/**
  * Handle volume pot
  */
-inline void NervousSuperMother::setHandleVolChange(volChangeCallback fptr)
+inline void NervousSuperMother::setHandleVolChange(VolChangeCallback fptr)
 {
   this->volumeReader.setHandler(fptr);
 }
@@ -698,9 +524,8 @@ inline void NervousSuperMother::setHandleCVChange(byte inputIndex, CVChangeCallb
 /**
  * Handle custom display refresh
  */
-inline void NervousSuperMother::setCustomDisplayRefresh(CustomDisplayRefresh fptr)
+inline void NervousSuperMother::setCustomDisplayRefresh(void (*fptr)())
 {
-  this->customDisplayRefresh = fptr;
   this->displayDriver->setCustomDisplayRefresh(fptr);
 }
 

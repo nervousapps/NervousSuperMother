@@ -153,7 +153,7 @@ FLASHMEM inline void NervousSuperMother::init(byte *inputs)
     this->inputs[i] = inputs[i];
   }
   setup_hardware_controls();
-  setup_lcd();
+  this->displayDriver->setupLCD();
 }
 
 /**

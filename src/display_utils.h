@@ -44,7 +44,7 @@ FLASHMEM void inverted_number_set(long sc_index)
   customclear();
   // arrays to form one set of custom characters
 
-  setup_progressbar();
+  setup_progressbar(lcd);
   lcd.createChar(7, inverted_numbers[sc_index]);
 }
 

@@ -43,9 +43,7 @@ public:
         }
     }
 
-    // void setAllocatedBuffer(audio_block_data_t *allocatedClip){
-    //     clip = allocatedClip;
-    // }
+
 
     virtual void update(void)
     {

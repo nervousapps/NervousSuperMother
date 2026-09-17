@@ -14,13 +14,10 @@ NervousSuperMother *device = NervousSuperMother::getInstance();
 #endif
 
 // Root file
-File root;
 // Sample base dir on SD card
 const char *sampleplayerBaseDir = "/SAMPLES/";
 
 /** Menu variables */
-volatile boolean directory = true; // In directory mode
-volatile boolean sample = false;   // In sample mode
 int sampleplayerStateEnc0 = 0;     // Encoder 0 mode
 int sampleplayerStateEnc1 = 1;     // Encoder 1 mode
 long player_index = 0;             // Sample player index
@@ -28,7 +25,6 @@ long enc0_value = 0;               // Encoder 0 value (not selected)
 bool inverted = false;             // Player index selected
 int numDirectory = 0;              // Actual directory number
 int numFile = 0;                   // Actual file number
-const String sampleEditorMenu[2] = {"Volume", "Nothing here..."};
 
 /** SD fs variables */
 struct Directories
@@ -42,35 +38,6 @@ EXTMEM Directories directoriesList[20];
 
 /** Sample player variables */
 char editableBank[NB_PLAYERS][100] = {};
-
-/**
- * Splits a string at a specified separator and returns the substring at the specified index.
- *
- * @param data the string to be split
- * @param separator the character used to split the string
- * @param index the index of the substring to be returned
- *
- * @return the substring at the specified index
- *
- * @throws None
- */
-String splitString(String data, char separator, int index)
-{
-  int found = 0;
-  int strIndex[] = {0, -1};
-  int maxIndex = data.length() - 1;
-
-  for (int i = 0; i <= maxIndex && found <= index; i++)
-  {
-    if (data.charAt(i) == separator || i == maxIndex)
-    {
-      found++;
-      strIndex[0] = strIndex[1] + 1;
-      strIndex[1] = (i == maxIndex) ? i + 1 : i;
-    }
-  }
-  return found > index ? data.substring(strIndex[0], strIndex[1]) : "";
-}
 
 /**
  * Load a sample from the SD card.
@@ -347,10 +314,6 @@ void doublePressHandler1(byte inputIndex)
   }
 }
 
-void longPressHandler(byte inputIndex)
-{
-}
-
 void simplePressHandler1(byte inputIndex)
 {
   switch (sampleplayerStateEnc1)
@@ -576,16 +539,6 @@ void initSpAudioObjects()
   AudioInterrupts();
 }
 
-// void activeHP(byte inputeIndex, bool value){
-//   if(value){
-//     sgtl5000_1.adcHighPassFilterDisable();
-//     device->updateLine(2, "HP OFF");
-//   }else{
-//     sgtl5000_1.adcHighPassFilterEnable();
-//     device->updateLine(2, "HP ON");
-//   }
-// }
-
 /**
  * Initializes the SP handlers for the device.
  *
@@ -632,8 +585,6 @@ void initSpHandlers()
 
   device->setCustomDisplayRefresh(customDisplayRefresh);
   device->updateLine(1, directoriesList[numDirectory].directory);
-
-  // device->setHandleSwitchChange(0, activeHP);
 
   MIDI.setHandleNoteOff(OnNoteOff);
   MIDI.setHandleNoteOn(OnNoteOn);

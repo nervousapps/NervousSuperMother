@@ -41,7 +41,6 @@ const int MUX_CONTROL[MnumControls] = {
 // ******BUTTONS CONSTANT VALUES********
 const int BUTTON_PINS = 2; // number of Digital trigger PINS
 const int BOUNCE_TIME = 5; // 5 ms is usually sufficient
-const boolean toggled = true;
 
 // define the pins and notes for digital events
 const int BUTTONS[BUTTON_PINS] = {

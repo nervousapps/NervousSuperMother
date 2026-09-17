@@ -1,7 +1,7 @@
 #ifndef Main_Utils_h
 #define Main_Utils_h
 
-#define DEBUG true
+// #define DEBUG
 
 #define MIDI_CHANNEL 16
 const int chipSelect = BUILTIN_SDCARD;
@@ -28,13 +28,15 @@ boolean openSDCard()
 
 void init_sd_card()
 {
-  if (DEBUG)
+#ifdef DEBUG
     Serial.println("Initializing SD card...");
+#endif
   hasSD = openSDCard();
   if (!hasSD)
   {
-    if (DEBUG)
+#ifdef DEBUG
       Serial.println("initialization failed!");
+#endif
   }
 }
 

@@ -22,7 +22,7 @@ void sw3ModeHandler(byte inputIndex, bool value) {
   // Swap registered handlers accordingly
   fxMode = value ? Mode::EFFECTS : Mode::SAMPLE_PLAYER;
   device->resetHandlers();
-  if (fxMode == Mode::EFFECTS) {
+  if (value) {
     initEffectsHandlers();
   } else {
     initSpHandlers();
@@ -31,15 +31,21 @@ void sw3ModeHandler(byte inputIndex, bool value) {
 }
 
 elapsedMillis volumeTimeout;
-
+float previousVolume = 0;
 void onVolChange(float value)
 {
+  if (abs(value - previousVolume) < 1.5f) {
+    return; // Ignore small changes
+  }
+  previousVolume = value;
   volumeTimeout = 0;
   String line = "       VOLUME       ";
   Serial.println(line);
   device->updateLine(1, line);
-  device->updateLine(2, value/1024.0 + 0.1);
-  sgtl5000_1.volume(value/1024.0 + 0.1);
+  draw_progressbar(value/7);
+  sgtl5000_1.volume(value/798.0 + 0.1);
+  input_amplifier_L.gain(value/100);
+  input_amplifier_R.gain(value/100);
 }
 
 void setup()
@@ -59,7 +65,7 @@ void setup()
   analogReadAveraging(16);
 
   // Init audio
-  AudioMemory(200);
+  AudioMemory(600);
 
   AudioNoInterrupts();
 
@@ -83,6 +89,7 @@ void setup()
 
   // Init MIDI
   MIDI.begin(MIDI_CHANNEL);
+  usbMIDI.begin();
 
   // Starting animation
   lcd.setCursor(0, 0);
@@ -107,6 +114,7 @@ void setup()
 void loop()
 {
   MIDI.read();
+  usbMIDI.read();
   device->update();
   if (volumeTimeout > 1000)
   {

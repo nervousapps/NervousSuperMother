@@ -13,6 +13,7 @@ NervousSuperMother *device = NervousSuperMother::getInstance();
 #endif
 
 bool previously_inverted = true;
+long last_special_char_value = -1;
 
 byte inverted_numbers[8][8] = {
     {B11111, B11011, B10011, B11011, B11011, B11011, B11011, B11111}, //  [0] 1 OP invers
@@ -49,6 +50,11 @@ FLASHMEM void inverted_number_set(long sc_index)
 
 void write_special_char(long sc_index, bool inverted)
 {
+  if (sc_index == last_special_char_value && inverted == previously_inverted) // skip redundant writes
+  {
+    return;
+  }
+
   if (inverted)
   {
     // Load custom char before setting cursor !!!
@@ -66,6 +72,7 @@ void write_special_char(long sc_index, bool inverted)
     lcd.print(sc_index + 1);
     previously_inverted = false;
   }
+  last_special_char_value = sc_index;
 }
 
 #endif

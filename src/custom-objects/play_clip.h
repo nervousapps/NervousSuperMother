@@ -48,8 +48,15 @@ public:
         if (block == NULL)
             return;
 
+        int totalSamples = (int)clipLength * AUDIO_BLOCK_SAMPLES;
+        int maxIdx = totalSamples - 1;
+        if (maxIdx < 0) maxIdx = 0;
+
         if (speed == 1.0f)
         {
+            int blockIdx = (int)currentBlock;
+            if (blockIdx >= (int)clipLength) blockIdx = (int)clipLength - 1;
+            if (blockIdx < 0) blockIdx = 0;
             if (isLoop && crossFade != 0 && currentBlock >= loopEndPoint - crossFadeLength)
             {
                 // apply crosfade looping
@@ -62,13 +69,17 @@ public:
                 }
                 for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++)
                 {
-                    block->data[i] = ((1.0f - frac) * ((int16_t *)clip)[(int)currentBlock * AUDIO_BLOCK_SAMPLES + i] + frac * ((int16_t *)clip)[(int)currentFade * AUDIO_BLOCK_SAMPLES + i]);
+                    int idx = (int)currentBlock * AUDIO_BLOCK_SAMPLES + i;
+                    int idxFade = (int)currentFade * AUDIO_BLOCK_SAMPLES + i;
+                    if (idx > maxIdx) idx = maxIdx;
+                    if (idxFade > maxIdx) idxFade = maxIdx;
+                    block->data[i] = ((1.0f - frac) * ((int16_t *)clip)[idx] + frac * ((int16_t *)clip)[idxFade]);
                 }
             }
             else
             {
                 // copy data and send to output
-                memcpy(block->data, &clip[(int)currentBlock], sizeof(audio_block_data_t));
+                memcpy(block->data, &clip[blockIdx], sizeof(audio_block_data_t));
             }
             // update playing position
             currentBlock++;
@@ -95,6 +106,12 @@ public:
                     float posFade = currentFade * AUDIO_BLOCK_SAMPLES + (float)i * speed;
                     int posPrevFade = (int)posFade;
                     int posNextFade = posPrevFade + 1;
+                    if (posPrev > maxIdx) posPrev = maxIdx;
+                    if (posPrev < 0) posPrev = 0;
+                    if (posNext > maxIdx) posNext = maxIdx;
+                    if (posPrevFade > maxIdx) posPrevFade = maxIdx;
+                    if (posPrevFade < 0) posPrevFade = 0;
+                    if (posNextFade > maxIdx) posNextFade = maxIdx;
                     int16_t currentSample = ((1.0f - frac) * ((int16_t *)clip)[posPrev] + frac * ((int16_t *)clip)[posNext]);
                     int16_t fadeSample = ((1.0f - frac) * ((int16_t *)clip)[posPrevFade] + frac * ((int16_t *)clip)[posNextFade]);
                     block->data[i] = fadeFrac * currentSample + (1.0f - fadeFrac) * fadeSample;
@@ -107,6 +124,9 @@ public:
                 int posPrev = (int)pos;
                 int posNext = posPrev + 1;
                 float frac = pos - posPrev;
+                if (posPrev > maxIdx) posPrev = maxIdx;
+                if (posPrev < 0) posPrev = 0;
+                if (posNext > maxIdx) posNext = maxIdx;
                 block->data[i] = ((1.0f - frac) * ((int16_t *)clip)[posPrev] + frac * ((int16_t *)clip)[posNext]);
             }
             // update playing position
@@ -137,6 +157,7 @@ public:
         this->clip = clip;
         this->clipLength = length;
         currentBlock = 0;
+        startPoint = 0;
         endPoint = length;
         limit = length;
         __enable_irq();

@@ -155,7 +155,8 @@ void sampleplay(byte inputIndex)
   }
   else
   {
-    playsdwavs[0].play(editableBank[4]);
+    if (editableBank[4][0] != '\0')
+      playsdwavs[0].play(editableBank[4]);
     lcd.setCursor(19, 1);
     lcd.print("!");
   }
@@ -270,7 +271,9 @@ void encoderHandler0(byte inputIndex, long value)
     break;
 
   case 1:
-    // Do nothing, sample number locked
+    // Adjust player volume
+    amplifiers[player_index].gain(value);
+    device->updateLine(1, "VOL player " + String(player_index) + " : " + String(value));
     break;
   }
 }
@@ -280,6 +283,7 @@ void simplePressHandler0(byte inputIndex)
   switch (sampleplayerStateEnc0)
   {
   case 0:
+    device->updateEncodeursMaxValue(0, 128);
     player_index = enc0_value;
     inverted = true;
     write_special_char(player_index, inverted);
@@ -293,6 +297,7 @@ void doublePressHandler0(byte inputIndex)
   switch (sampleplayerStateEnc0)
   {
   case 1:
+    device->updateEncodeursMaxValue(0, 1 - NB_PLAYERS);
     device->updateEncodeursValue(0, player_index);
     inverted = false;
     write_special_char(player_index, inverted);
@@ -364,11 +369,26 @@ void simplePressHandler1(byte inputIndex)
              sampleplayerBaseDir,
              directoriesList[numDirectory].directory.c_str(),
              directoriesList[numDirectory].files[numFile].c_str());
-    // No need to load sample for playSDwav, only for playClip
-    if (player_index < 4)
+    if (!hasSD || !SD.exists(editableBank[player_index]))
+    {
+      device->updateLine(1, "! No sample file !");
+      device->refreshDisplay(true);
+    }
+    else if (player_index < 4 && recordclips[player_index].getClip() == NULL)
+    {
+      device->updateLine(1, "! EXTMEM alloc fail!");
+      device->refreshDisplay(true);
+    }
+    else if (player_index < 4)
     {
       load_sd_sample(player_index);
     }
+    else
+    {
+      device->updateLine(1, "! Sample ready    !");
+      device->refreshDisplay(true);
+    }
+    break;
   }
 }
 
@@ -396,45 +416,65 @@ void onCV(byte inputIndex, unsigned int value, int diffToPrevious)
 /** MIDI handlers */
 void OnNoteOff(byte channel, byte note, byte velocity)
 {
+#ifdef DEBUG
   String line = "MIDI " + String(channel) + " : " + String(note);
   device->updateLine(2, line);
   Serial.println(line);
+#endif
 }
 
 void OnNoteOn(byte channel, byte note, byte velocity)
 {
   switch (note)
   {
-  case 36:
-    playclip2.play();
+  case 0:
+    if(editableBank[0][0] != '\0')
+      playclip1.play();
     break;
 
-  case 37:
-    playclip3.play();
+  case 1:
+    if(editableBank[1][0] != '\0')
+      playclip2.play();
     break;
 
-  case 38:
-    playclip4.play();
+  case 2:
+    if(editableBank[2][0] != '\0')
+      playclip3.play();
     break;
 
-  case 39:
-    playsdwavs[1].play(editableBank[5]);
+  case 3:
+    if(editableBank[3][0] != '\0')
+      playclip4.play();
     break;
 
-  case 40:
-    playsdwavs[2].play(editableBank[6]);
+  case 4:
+    if(editableBank[4][0] != '\0')
+      playsdwavs[0].play(editableBank[4]);
     break;
 
-  case 41:
-    playsdwavs[3].play(editableBank[7]);
+  case 5:
+    if(editableBank[5][0] != '\0')
+      playsdwavs[1].play(editableBank[5]);
+    break;
+
+  case 6:
+    if(editableBank[6][0] != '\0')
+      playsdwavs[2].play(editableBank[6]);
+    break;
+
+  case 7:
+    if(editableBank[7][0] != '\0')
+      playsdwavs[3].play(editableBank[7]);
     break;
 
   default:
     break;
   }
+#ifdef DEBUG
   String line = "MIDI " + String(channel) + " : " + String(note);
   device->updateLine(2, line);
   Serial.println(line);
+#endif
 }
 
 /** Custom display refresh */
@@ -597,6 +637,8 @@ void initSpHandlers()
 
   MIDI.setHandleNoteOff(OnNoteOff);
   MIDI.setHandleNoteOn(OnNoteOn);
+  usbMIDI.setHandleNoteOff(OnNoteOff);
+  usbMIDI.setHandleNoteOn(OnNoteOn);
 }
 
 /**

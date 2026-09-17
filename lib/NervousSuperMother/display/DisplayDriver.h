@@ -116,7 +116,6 @@ public:
     memset(display_lines[idx], 0, sizeof(display_lines[idx]));
     snprintf(display_lines[idx], sizeof(display_lines[idx]), "%s", line);
     scrollOffset[idx] = 0;
-    writeLineToLCD(idx, idx);
   }
 
   void updateLine(byte line_nb, const __FlashStringHelper *line) {
@@ -131,7 +130,6 @@ public:
     memset(display_lines[idx], 0, sizeof(display_lines[idx]));
     strncpy_P(display_lines[idx], (PGM_P)line, sizeof(display_lines[idx]) - 1);
     scrollOffset[idx] = 0;
-    writeLineToLCD(idx, idx);
   }
 
   void updateOneChar(byte line_nb, char one_char, int index) {
@@ -139,7 +137,6 @@ public:
       return;
     byte idx = line_nb - 1;
     display_lines[idx][index] = one_char;
-    writeLineToLCD(idx, idx);
   }
 
   void writeChar(byte lcdRow, byte lcdCol, char c) {
@@ -206,16 +203,21 @@ public:
     for (byte i = 0; i < 2; i++) {
       size_t len = strlen(display_lines[i]);
       if (len > LCD_NB_COLUMNS) {
-        // Long string — advance scroll position and always re-render
+        bool scrolled = false;
         if (advanceScroll) {
           scrollOffset[i]++;
           if (scrollOffset[i] >= len) {
             scrollOffset[i] = 0;
           }
+          scrolled = true;
         }
-        writeLineToLCD(i, i);
+        if (scrolled || strcmp(display_lines[i], previous_display_lines[i]) != 0) {
+          writeLineToLCD(i, i);
+          strcpy(previous_display_lines[i], display_lines[i]);
+        }
       } else if (force) {
         writeLineToLCD(i, i);
+        strcpy(previous_display_lines[i], display_lines[i]);
       } else {
         writeLineToLCDIfChanged(i, i);
       }

@@ -40,6 +40,8 @@ AudioOutputPT8211_2 pt8211_2_1; // PT8211 DAC output (stereo)
 //   channel 2: USB input (usbIn)
 AudioMixer4 masterMixL;
 AudioMixer4 masterMixR;
+AudioAmplifier input_amplifier_L;
+AudioAmplifier input_amplifier_R;
 
 AudioInputUSB usbIn;            // Receive from computer
 
@@ -50,14 +52,13 @@ AudioInputUSB usbIn;            // Receive from computer
 // mixers, then routes the master mixers to the I2S codec.
 // ============================================================
 
-// --- Effects input side: line input -> reverb ---
-// (reverb -> effectMix is wired in EffectProcessorAudioConnections.h)
-AudioConnection i2s2_to_fxReverb_L(i2s2, 0, fxReverb[0], 0);
-AudioConnection i2s2_to_fxReverb_R(i2s2, 1, fxReverb[1], 0);
-
 // --- Effects output side: effectMix -> masterMix (channel 1) ---
-AudioConnection effectMix_to_masterMix_L(effectMixL, 0, masterMixL, 1);
-AudioConnection effectMix_to_masterMix_R(effectMixR, 0, masterMixR, 1);
+// AudioConnection effectMix_to_masterMix_L(effectMixL, 0, masterMixL, 1);
+// AudioConnection effectMix_to_masterMix_R(effectMixR, 0, masterMixR, 1);
+AudioConnection effectMix_to_masterMix_L(i2s2, 0, input_amplifier_L, 0);
+AudioConnection effectMix_to_masterMix_R(i2s2, 1, input_amplifier_R, 0);
+AudioConnection amp_to_masterMix_L(input_amplifier_L, 0, masterMixL, 1);
+AudioConnection amp_to_masterMix_R(input_amplifier_R, 0, masterMixR, 1);
 
 // --- Sample player output: main_amplifier -> masterMix (channel 0) ---
 AudioConnection spToMasterL(main_amplifier_L, 0, masterMixL, 0);

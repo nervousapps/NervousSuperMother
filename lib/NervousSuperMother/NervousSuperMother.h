@@ -105,7 +105,7 @@ private:
   elapsedMicros clockMain;
   const unsigned int intervalClockMain = 5000;
   // Display clock
-  const unsigned int intervalDisplay = 1000;
+  const unsigned int intervalDisplay = 33000;
   elapsedMicros clockDisplay;
   // Inputs clock
   const unsigned int intervalInputs = 100;
@@ -317,8 +317,8 @@ inline void NervousSuperMother::resetHandlers()
   }
 
   // Reset reader handlers
-  for (byte i = 0; i < ANALOG_CONTROL_PINS; i++)
-    this->switchReaders[i].reset();
+  // for (byte i = 0; i < ANALOG_CONTROL_PINS; i++)
+  //   this->switchReaders[i].reset();
   this->muxReader.reset();
   for (byte i = 0; i < BUTTON_PINS; i++)
     this->buttonReaders[i].reset();
@@ -328,7 +328,7 @@ inline void NervousSuperMother::resetHandlers()
     this->triggerReaders[i].reset();
   for (byte i = 0; i < CV_PINS; i++)
     this->cvReaders[i].reset();
-  this->volumeReader.reset();
+  // this->volumeReader.reset();
 }
 
 /**

@@ -24,8 +24,26 @@ void sw3ModeHandler(byte inputIndex, bool value) {
   device->resetHandlers();
   if (value) {
     initEffectsHandlers();
+    // Restore i2s2 gain for Effects mode (controlled by POT3 in Effects mode)
+    masterMixL.gain(1, fxInputGain);
+    masterMixR.gain(1, fxInputGain);
+    // Preserve sample player audio — resetHandlers zeroes mux values,
+    // which can trigger spurious pan callbacks that mute sample players
+    masterMixL.gain(0, 1.0f);
+    masterMixR.gain(0, 1.0f);
+    samplemixL.gain(0, 0.5f * (1.0f - player1Pan));
+    samplemixR.gain(0, 0.5f * player1Pan);
+    samplemixL.gain(1, 0.5f * (1.0f - player2Pan));
+    samplemixR.gain(1, 0.5f * player2Pan);
   } else {
     initSpHandlers();
+    setPlayerToFxSend(0.0f);
+    masterMixL.gain(0, 1.0f);
+    masterMixR.gain(0, 1.0f);
+    samplemixL.gain(0, 0.5f * (1.0f - player1Pan));
+    samplemixR.gain(0, 0.5f * player1Pan);
+    samplemixL.gain(1, 0.5f * (1.0f - player2Pan));
+    samplemixR.gain(1, 0.5f * player2Pan);
   }
   device->refreshDisplay(true);
 }
@@ -34,7 +52,7 @@ elapsedMillis volumeTimeout;
 float previousVolume = 0;
 void onVolChange(float value)
 {
-  if (abs(value - previousVolume) < 1.5f) {
+  if (abs(value - previousVolume) < 2.0f) {
     return; // Ignore small changes
   }
   previousVolume = value;
@@ -44,8 +62,8 @@ void onVolChange(float value)
   device->updateLine(1, line);
   draw_progressbar(value/7);
   sgtl5000_1.volume(value/798.0 + 0.1);
-  input_amplifier_L.gain(value/100);
-  input_amplifier_R.gain(value/100);
+  input_amplifier_L.gain(value/500);
+  input_amplifier_R.gain(value/500);
 }
 
 void setup()

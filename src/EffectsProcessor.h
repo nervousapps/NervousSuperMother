@@ -8,8 +8,8 @@
 
 // ============================================================
 // EFFECTS PROCESSOR — Audio Core
-// Input: I2S2, Output: I2S1 (via master mixers)
-// Hard-wired stereo reverb: i2s2 -> fxReverb -> masterMix
+// Input: I2S2 + sample player (via effectInputMix), Output: I2S1 (via master mixers)
+// effectInputMix sums i2s2 line input and sample player send -> fxReverb -> fxReverb_amplifier -> effectMix -> masterMix
 // ============================================================
 
 // NervousSuperMother singleton (shared with rest of app, but obtained independently)
@@ -33,6 +33,8 @@ NervousSuperMother *const fxDevice = NervousSuperMother::getInstance();
 
 float fxReverbTime = 2.5f;
 float fxReverbLevel = 0.5f;
+float playerToFxSend = 0.0f;
+float fxInputGain = 1.0f;
 
 // ============================================================
 // PARAMETER HANDLING
@@ -47,8 +49,20 @@ void setFxReverbTime(float value) {
 
 void setFxReverbLevel(float value) {
   fxReverbLevel = value;
-  masterMixL.gain(1, value);
-  masterMixR.gain(1, value);
+  fxReverb_amplifier_L.gain(value);
+  fxReverb_amplifier_R.gain(value);
+}
+
+void setPlayerToFxSend(float value) {
+  playerToFxSend = constrain(value, 0.0f, 1.0f);
+  effectInputMixL.gain(1, playerToFxSend);
+  effectInputMixR.gain(1, playerToFxSend);
+}
+
+void setFxInputGain(float value) {
+  fxInputGain = constrain(value, 0.0f, 1.0f);
+  masterMixL.gain(1, fxInputGain);
+  masterMixR.gain(1, fxInputGain);
 }
 
 // ============================================================
@@ -63,12 +77,25 @@ void initFxAudioObjects() {
     fxReverb[chan].reverbTime(2.5f);
   }
 
-  // Initialize master mixers — sample player on channel 0, effects on channel 1
-  // The reverb connects to channel 1, so this must be enabled
+  // Initialize effect input mixer (sums line input + sample player send)
+  effectInputMixL.gain(0, 1.0f);   // i2s2 line input (always routed)
+  effectInputMixL.gain(1, 0.0f);   // sample player send (off by default)
+  effectInputMixR.gain(0, 1.0f);
+  effectInputMixR.gain(1, 0.0f);
+
+  // Initialize master mixers:
+  //   channel 0: sample player passthrough
+  //   channel 1: direct i2s2 input (always on — i2s2 is also wired to effects)
+  //   channel 3: effectMix / reverb (fixed unity; level controlled by fxReverb_amplifier_L/R)
   masterMixL.gain(0, 1.0f);  // Sample player passthrough
-  masterMixL.gain(1, 0.5f);  // Reverb level
+  masterMixL.gain(1, 1.0f);  // Direct i2s2 input passthrough (always to output)
+  masterMixL.gain(3, 1.0f);  // Reverb / effectMix level (fixed; amp set below)
   masterMixR.gain(0, 1.0f);  // Sample player passthrough
-  masterMixR.gain(1, 0.5f);  // Reverb level
+  masterMixR.gain(1, 1.0f);  // Direct i2s2 input passthrough (always to output)
+  masterMixR.gain(3, 1.0f);  // Reverb / effectMix level (fixed; amp set below)
+
+  fxReverb_amplifier_L.gain(LEVEL_DEFAULT);
+  fxReverb_amplifier_R.gain(LEVEL_DEFAULT);
 
   AudioInterrupts();
 }

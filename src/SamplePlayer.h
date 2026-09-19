@@ -26,6 +26,11 @@ bool inverted = false;             // Player index selected
 int numDirectory = 0;              // Actual directory number
 int numFile = 0;                   // Actual file number
 
+int i2s2VolumeValue = 5;           // i2s2 input gain (0-100), default 5; persists across volume mode entries
+
+float player1Pan = 0.5f;  // 0.0 = full left, 0.5 = center, 1.0 = full right
+float player2Pan = 0.5f;
+
 /** SD fs variables */
 struct Directories
 {
@@ -187,43 +192,60 @@ void setLoopCrossfade1(byte inputIndex, unsigned int value, int diffToPrevious)
   device->updateLine(2, "LOOP CROSS 1 : " + String(valflo));
 }
 
+// Player 2 slider handlers (mirrors player 1 on slides 5-8)
+void setStart2(byte inputIndex, unsigned int value, int diffToPrevious)
+{
+  float valflo = float(value) / float(127);
+  playclip2.setStartPoint(valflo);
+  device->updateLine(2, "START 2 : " + String(valflo));
+}
+
+void setEnd2(byte inputIndex, unsigned int value, int diffToPrevious)
+{
+  float valflo = float(value) / float(127);
+  playclip2.setEndPoint(valflo);
+  device->updateLine(2, "END 2 : " + String(valflo));
+}
+
+void setSpeed2(byte inputIndex, unsigned int value, int diffToPrevious)
+{
+  float valflo = float(value) / float(32);
+  playclip2.setSpeed(valflo);
+  device->updateLine(2, "SPEED 2 : " + String(valflo));
+}
+
+void setLoopStartPoint2(byte inputIndex, unsigned int value, int diffToPrevious)
+{
+  float valflo = float(value) / float(127);
+  playclip2.setLoopStartPoint(valflo);
+  device->updateLine(2, "LOOP START 2 : " + String(valflo));
+}
+
+
+void setPan1(byte inputIndex, unsigned int value, int diffToPrevious)
+{
+  player1Pan = 1.0f - value / 127.0f;
+  float leftGain = 0.5f * (1.0f - player1Pan);
+  float rightGain = 0.5f * player1Pan;
+  samplemixL.gain(0, leftGain);
+  samplemixR.gain(0, rightGain);
+  device->updateLine(2, "PAN 1 : " + String(player1Pan, 2));
+}
+
+void setPan2(byte inputIndex, unsigned int value, int diffToPrevious)
+{
+  player2Pan = 1.0f - value / 127.0f;
+  float leftGain = 0.5f * (1.0f - player2Pan);
+  float rightGain = 0.5f * player2Pan;
+  samplemixL.gain(1, leftGain);
+  samplemixR.gain(1, rightGain);
+  device->updateLine(2, "PAN 2 : " + String(player2Pan, 2));
+}
+
 void setLoop1(byte inputIndex, bool value)
 {
   playclip1.loop(value);
   device->updateLine(2, "LOOP ENABLED 1 : " + String(value));
-}
-
-/** Potentiometers handlers */
-void setVolSample1(byte inputIndex, unsigned int value, int diffToPrevious)
-{
-  AudioNoInterrupts();
-  amplifiers[0].gain(value);
-  AudioInterrupts();
-  device->updateLine(2, "VOL sample 1 : " + String(value));
-}
-
-void setVolSample2(byte inputIndex, unsigned int value, int diffToPrevious)
-{
-  AudioNoInterrupts();
-  amplifiers[1].gain(value);
-  AudioInterrupts();
-  device->updateLine(2, "VOL sample 2 : " + String(value));
-}
-
-void setVolSample5(byte inputIndex, unsigned int value, int diffToPrevious)
-{
-  AudioNoInterrupts();
-  amplifiers[4].gain(value);
-  AudioInterrupts();
-  device->updateLine(2, "VOL sample 5 : " + String(value));
-}
-
-void setVolSample6(byte inputIndex, unsigned int value, int diffToPrevious)
-{
-  AudioNoInterrupts();
-  amplifiers[5].gain(value);
-  AudioInterrupts();
-  device->updateLine(2, "VOL sample 6 : " + String(value));
 }
 
 /** Encoder 0 handlers */
@@ -251,6 +273,7 @@ void simplePressHandler0(byte inputIndex)
   {
   case 0:
     device->updateEncodeursMaxValue(0, 128);
+    device->updateEncodeursValue(0, 0);
     player_index = enc0_value;
     inverted = true;
     write_special_char(player_index, inverted);
@@ -264,7 +287,7 @@ void doublePressHandler0(byte inputIndex)
   switch (sampleplayerStateEnc0)
   {
   case 1:
-    device->updateEncodeursMaxValue(0, 1 - NB_PLAYERS);
+    device->updateEncodeursMaxValue(0, NB_PLAYERS - 1);
     device->updateEncodeursValue(0, player_index);
     inverted = false;
     write_special_char(player_index, inverted);
@@ -279,7 +302,11 @@ void encoderHandler1(byte inputIndex, long value)
   switch (sampleplayerStateEnc1)
   {
   case 0:
-    // Volume
+    // Volume — control i2s2 input gain (0-100)
+    i2s2VolumeValue = value;
+    masterMixL.gain(1, i2s2VolumeValue / 100.0f);
+    masterMixR.gain(1, i2s2VolumeValue / 100.0f);
+    device->updateLine(1, "VOL i2s2 : " + String(value));
     break;
 
   case 1:
@@ -311,6 +338,24 @@ void doublePressHandler1(byte inputIndex)
     device->updateLine(2, " ");
     sampleplayerStateEnc1 = 1;
     break;
+
+  case 1:
+    // Enter volume mode — default to 5, recover previous value
+    device->updateEncodeursMaxValue(1, 100);
+    device->updateEncodeursValue(1, i2s2VolumeValue);
+    device->updateLine(1, "VOL i2s2 : " + String(i2s2VolumeValue));
+    device->updateLine(2, " ");
+    sampleplayerStateEnc1 = 0;
+    break;
+
+  case 0:
+    // Exit volume mode — recover previous directory selection
+    device->updateEncodeursMaxValue(1, totalDirectories - 1);
+    device->updateEncodeursValue(1, numDirectory);
+    device->updateLine(1, ">" + directoriesList[numDirectory].directory);
+    device->updateLine(2, " ");
+    sampleplayerStateEnc1 = 1;
+    break;
   }
 }
 
@@ -318,6 +363,15 @@ void simplePressHandler1(byte inputIndex)
 {
   switch (sampleplayerStateEnc1)
   {
+  case 0:
+    // Exit volume mode back to directory selection
+    device->updateEncodeursMaxValue(1, totalDirectories - 1);
+    device->updateEncodeursValue(1, numDirectory);
+    device->updateLine(1, ">" + directoriesList[numDirectory].directory);
+    device->updateLine(2, " ");
+    sampleplayerStateEnc1 = 1;
+    break;
+
   case 1:
     device->updateEncodeursMaxValue(1, directoriesList[numDirectory].numberFile - 1);
     device->updateEncodeursValue(1, numFile);
@@ -443,6 +497,9 @@ void OnNoteOn(byte channel, byte note, byte velocity)
 /** Custom display refresh */
 void customDisplayRefresh()
 {
+  // Force redraw: refreshDisplay() overwrites column 19 via writeLineToLCD,
+  // which would be skipped by write_special_char()'s duplicate-write guard.
+  last_special_char_value = -1;
   write_special_char(enc0_value, inverted);
 }
 
@@ -536,6 +593,7 @@ void initSpAudioObjects()
   {
     amplifiers[i].gain(3);
   }
+
   AudioInterrupts();
 }
 
@@ -559,22 +617,26 @@ void initSpHandlers()
   device->setHandleEncoderChange(0, encoderHandler0);
   device->setHandleEncoderChange(1, encoderHandler1);
 
-  device->updateEncodeursMaxValue(0, 1 - NB_PLAYERS);
+  device->updateEncodeursMaxValue(0, NB_PLAYERS - 1);
   device->updateEncodeursValue(0, 0);
   device->updateEncodeursMaxValue(1, totalDirectories - 1);
   device->updateEncodeursValue(1, numDirectory);
+
+  // I2S2 line input gain — always active (0-100 range, applied as 0.0-1.0)
+  masterMixL.gain(1, i2s2VolumeValue / 100.0f);
+  masterMixR.gain(1, i2s2VolumeValue / 100.0f);
 
   device->setHandleMuxControlChange(SLIDE1, setStart1);
   device->setHandleMuxControlChange(SLIDE2, setEnd1);
   device->setHandleMuxControlChange(SLIDE3, setSpeed1);
   device->setHandleMuxControlChange(SLIDE4, setLoopStartPoint1);
-  device->setHandleMuxControlChange(SLIDE5, setLoopEndPoint1);
-  device->setHandleMuxControlChange(SLIDE6, setLoopCrossfade1);
+  device->setHandleMuxControlChange(SLIDE5, setStart2);
+  device->setHandleMuxControlChange(SLIDE6, setEnd2);
+  device->setHandleMuxControlChange(SLIDE7, setSpeed2);
+  device->setHandleMuxControlChange(SLIDE8, setLoopStartPoint2);
 
-  device->setHandleMuxControlChange(POT1, setVolSample1);
-  device->setHandleMuxControlChange(POT2, setVolSample2);
-  device->setHandleMuxControlChange(POT3, setVolSample5);
-  device->setHandleMuxControlChange(POT4, setVolSample6);
+  device->setHandleMuxControlChange(POT1, setPan1);
+  device->setHandleMuxControlChange(POT2, setPan2);
 
   device->setHandleCVChange(0, onCV);
   device->setHandleCVChange(1, onCV);

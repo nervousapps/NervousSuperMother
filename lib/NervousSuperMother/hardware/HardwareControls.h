@@ -96,7 +96,7 @@ Bounce digital_trigger[] = {
 
 const int NB_ENCODER = 2;
 Encoder encoders_knob[] = {
-    Encoder(ENC1_1, ENC1_2),
+    Encoder(ENC1_2, ENC1_1),
     Encoder(ENC2_1, ENC2_2)};
 
 FLASHMEM void setup_hardware_controls()

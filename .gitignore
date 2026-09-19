@@ -3,3 +3,7 @@
 .gcc-flags.json
 .vscode
 .omo
+.agents
+.claude
+agent
+skills-lock.json

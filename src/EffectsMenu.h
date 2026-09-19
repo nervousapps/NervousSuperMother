@@ -5,7 +5,7 @@
 
 // ============================================================
 // EFFECTS MENU — UI / Display layer
-// Slider-only reverb UI: SLIDE10 for time, SLIDE9 for level
+// Sample player sliders (SLIDE1-8, POT1-2) remain active; effects controls (SLIDE9-10 reverb, POT3 input gain)
 // ============================================================
 
 // ============================================================
@@ -28,11 +28,11 @@ static void fxDisplayRefresh() {
   snprintf(line1, 21, ">REVERB ON   ");
   fxDevice->updateLine(1, line1);
 
-  // Line 2: T:2.5 L:0.5 (time and level)
+  // Line 2: T:2.5 L:0.5 G:1.0 (time, level, input gain)
   char line2[21];
   memset(line2, ' ', 20);
   line2[20] = '\0';
-  snprintf(line2, 21, "T:%.1f L:%.1f    ", fxReverbTime, fxReverbLevel);
+  snprintf(line2, 21, "T:%.1f L:%.1f G:%.1f", fxReverbTime, fxReverbLevel, fxInputGain);
   fxDevice->updateLine(2, line2);
 }
 
@@ -52,6 +52,11 @@ static void fxReverbLevelHandler(byte inputIndex, unsigned int value, int diffTo
   fxDisplayRefresh();
 }
 
+static void fxInputGainHandler(byte inputIndex, unsigned int value, int diffToPrevious) {
+  setFxInputGain(value / 127.0f);
+  fxDisplayRefresh();
+}
+
 static void fxDoublePress0Handler(byte inputIndex) {
   // Reset to defaults: time=2.5s, level=0.5
   setFxReverbTime(REVERB_TIME_DEFAULT);
@@ -64,9 +69,21 @@ static void fxDoublePress0Handler(byte inputIndex) {
 // ============================================================
 
 static void initEffectsHandlers() {
-  // Register mux/slider handlers
+  // Register sample player slider/pot handlers (remain active in effects mode)
+  fxDevice->setHandleMuxControlChange(SLIDE1, setStart1);
+  fxDevice->setHandleMuxControlChange(SLIDE2, setEnd1);
+  fxDevice->setHandleMuxControlChange(SLIDE3, setSpeed1);
+  fxDevice->setHandleMuxControlChange(SLIDE4, setLoopStartPoint1);
+  fxDevice->setHandleMuxControlChange(SLIDE5, setStart2);
+  fxDevice->setHandleMuxControlChange(SLIDE6, setEnd2);
+  fxDevice->setHandleMuxControlChange(SLIDE7, setSpeed2);
+  fxDevice->setHandleMuxControlChange(SLIDE8, setLoopStartPoint2);
+  fxDevice->setHandleMuxControlChange(POT1, setPan1);
+  fxDevice->setHandleMuxControlChange(POT2, setPan2);
+
   fxDevice->setHandleMuxControlChange(SLIDE10, fxReverbTimeHandler);
   fxDevice->setHandleMuxControlChange(SLIDE9, fxReverbLevelHandler);
+  fxDevice->setHandleMuxControlChange(POT3, fxInputGainHandler);
 
   // Register double-press handler for reset
   fxDevice->setHandleDoublePress(0, fxDoublePress0Handler);

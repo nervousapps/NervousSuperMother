@@ -13,13 +13,17 @@ boolean openSDCard()
   int crashCountdown = 0;
   if (!(SD.begin(chipSelect)))
   {
+    unsigned long lastAttempt = millis();
     while (!(SD.begin(chipSelect)))
     {
-      delay(20);
-      crashCountdown++;
-      if (crashCountdown > 4)
+      if (millis() - lastAttempt >= 20)
       {
-        return false;
+        lastAttempt = millis();
+        crashCountdown++;
+        if (crashCountdown > 4)
+        {
+          return false;
+        }
       }
     }
   }

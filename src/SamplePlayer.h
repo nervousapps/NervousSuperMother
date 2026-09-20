@@ -417,15 +417,19 @@ void onCV(byte inputIndex, unsigned int value, int diffToPrevious)
   switch (inputIndex)
   {
   case 0:
-    playclip1.setStartPoint(map(value, 1024, 0, 0.0, 1.0));
+    playclip1.setSpeed(constrain((1.0f - value / 1024.0f) * 5.0f, 0.0f, 5.0f));
     break;
 
   case 1:
-    playclip1.setEndPoint(map(value, 1024, 0, 0.0, 1.0));
+    playclip2.setSpeed(constrain((1.0f - value / 1024.0f) * 5.0f, 0.0f, 5.0f));
     break;
 
   case 2:
-    playclip1.setSpeed(map(value, 1024, 0, 0.0, 5.0));
+    playclip3.setSpeed(constrain((1.0f - value / 1024.0f) * 5.0f, 0.0f, 5.0f));
+    break;
+
+  case 3:
+    playclip4.setSpeed(constrain((1.0f - value / 1024.0f) * 5.0f, 0.0f, 5.0f));
     break;
   }
 }

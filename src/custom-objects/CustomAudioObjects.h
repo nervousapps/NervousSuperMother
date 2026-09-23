@@ -27,5 +27,8 @@ SOFTWARE.*/
 #include "record_sample.h"
 #include "record_clip.h"
 #include "play_clip.h"
+#include "effect_freeverbf.h"
+#include "effect_modulated_delay.h"
+#include "effect_platervbstereo.h"
 
 #endif

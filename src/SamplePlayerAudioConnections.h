@@ -26,6 +26,11 @@ AudioAmplifier *amplifiers = new AudioAmplifier[NB_PLAYERS];
 AudioAmplifier main_amplifier_L;
 AudioAmplifier main_amplifier_R;
 
+// Given: after the players mixers, when sample-player audio flows to the
+// main amplifiers, then this amplifier applies gain 5.0 (set in initSpAudioObjects).
+AudioAmplifier sp_postmix_amp_L;
+AudioAmplifier sp_postmix_amp_R;
+
 AudioMixer4 samplemixL;
 AudioMixer4 samplemixR;
 
@@ -70,9 +75,11 @@ AudioConnection extraAmpPatchCord5(amplifiers[6], 0, samplemixExtraR, 2);
 AudioConnection extraAmpPatchCord6(amplifiers[7], 0, samplemixExtraL, 3);
 AudioConnection extraAmpPatchCord7(amplifiers[7], 0, samplemixExtraR, 3);
 
-// samplemixL/R -> main_amplifier_L/R (ch0)
-AudioConnection outputpatchCord0(samplemixL, 0, main_amplifier_L, 0);
-AudioConnection outputpatchCord1(samplemixR, 0, main_amplifier_R, 0);
+// Given: sample player mix, when routing to main amplifier, then through post-mix amplifier (gain 5.0).
+AudioConnection outputpatchCord0(samplemixL, 0, sp_postmix_amp_L, 0);
+AudioConnection outputpatchCord1(samplemixR, 0, sp_postmix_amp_R, 0);
+AudioConnection postmixToMainL(sp_postmix_amp_L, 0, main_amplifier_L, 0);
+AudioConnection postmixToMainR(sp_postmix_amp_R, 0, main_amplifier_R, 0);
 
 // samplemixExtraL/R -> main_amplifier_L/R (ch1)
 AudioConnection spExtraToMasterL(samplemixExtraL, 0, main_amplifier_L, 1);

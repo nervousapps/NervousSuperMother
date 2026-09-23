@@ -21,7 +21,7 @@ void sw3ModeHandler(byte inputIndex, bool value) {
   // value == true -> Effects mode, false -> SamplePlayer mode
   // Swap registered handlers accordingly
   fxMode = value ? Mode::EFFECTS : Mode::SAMPLE_PLAYER;
-  device->resetHandlers();
+  // device->resetHandlers();
   if (value) {
     initEffectsHandlers();
     // Restore i2s2 gain for Effects mode (controlled by POT3 in Effects mode)
@@ -38,6 +38,9 @@ void sw3ModeHandler(byte inputIndex, bool value) {
   } else {
     initSpHandlers();
     setPlayerToFxSend(0.0f);
+    // Restore i2s2 gain for Effects mode (controlled by POT3 in Effects mode)
+    masterMixL.gain(1, fxInputGain);
+    masterMixR.gain(1, fxInputGain);
     masterMixL.gain(0, 1.0f);
     masterMixR.gain(0, 1.0f);
     samplemixL.gain(0, 0.5f * (1.0f - player1Pan));
@@ -83,7 +86,7 @@ void setup()
   analogReadAveraging(16);
 
   // Init audio
-  AudioMemory(600);
+  AudioMemory(1000);
 
   AudioNoInterrupts();
 
@@ -127,6 +130,7 @@ void setup()
 
   // SW3 (index 2) toggles between SamplePlayer (off) and Effects (on)
   device->setHandleSwitchChange(2, sw3ModeHandler);
+  fxDevice->setHandleMuxControlChange(POT3, fxInputGainHandler);
 }
 
 void loop()

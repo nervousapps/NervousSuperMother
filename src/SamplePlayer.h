@@ -587,16 +587,19 @@ void initSpAudioObjects()
   AudioNoInterrupts();
   for (int i = 0; i < 4; i++)
   {
-    samplemixL.gain(i, 0.25);
-    samplemixR.gain(i, 0.25);
-    samplemixExtraL.gain(i, 0.25);
-    samplemixExtraR.gain(i, 0.25);
+    samplemixL.gain(i, 0.5);
+    samplemixR.gain(i, 0.5);
+    samplemixExtraL.gain(i, 0.5);
+    samplemixExtraR.gain(i, 0.5);
   }
 
   for (int i = 0; i < 8; i++)
   {
     amplifiers[i].gain(3);
   }
+
+  sp_postmix_amp_L.gain(5.0f);
+  sp_postmix_amp_R.gain(5.0f);
 
   AudioInterrupts();
 }
@@ -625,10 +628,6 @@ void initSpHandlers()
   device->updateEncodeursValue(0, 0);
   device->updateEncodeursMaxValue(1, totalDirectories - 1);
   device->updateEncodeursValue(1, numDirectory);
-
-  // I2S2 line input gain — always active (0-100 range, applied as 0.0-1.0)
-  masterMixL.gain(1, i2s2VolumeValue / 100.0f);
-  masterMixR.gain(1, i2s2VolumeValue / 100.0f);
 
   device->setHandleMuxControlChange(SLIDE1, setStart1);
   device->setHandleMuxControlChange(SLIDE2, setEnd1);

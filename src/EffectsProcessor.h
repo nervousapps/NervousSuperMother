@@ -60,7 +60,7 @@ void setPlayerToFxSend(float value) {
 }
 
 void setFxInputGain(float value) {
-  fxInputGain = constrain(value, 0.0f, 1.0f);
+  fxInputGain = constrain(value, 0.0f, 5.0f);
   masterMixL.gain(1, fxInputGain);
   masterMixR.gain(1, fxInputGain);
 }

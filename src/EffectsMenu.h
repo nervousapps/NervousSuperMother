@@ -53,7 +53,7 @@ static void fxReverbLevelHandler(byte inputIndex, unsigned int value, int diffTo
 }
 
 static void fxInputGainHandler(byte inputIndex, unsigned int value, int diffToPrevious) {
-  setFxInputGain(value / 127.0f);
+  setFxInputGain(value / 32.0f);
   fxDisplayRefresh();
 }
 
@@ -83,7 +83,6 @@ static void initEffectsHandlers() {
 
   fxDevice->setHandleMuxControlChange(SLIDE10, fxReverbTimeHandler);
   fxDevice->setHandleMuxControlChange(SLIDE9, fxReverbLevelHandler);
-  fxDevice->setHandleMuxControlChange(POT3, fxInputGainHandler);
 
   // Register double-press handler for reset
   fxDevice->setHandleDoublePress(0, fxDoublePress0Handler);

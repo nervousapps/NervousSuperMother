@@ -31,6 +31,13 @@ int i2s2VolumeValue = 5;           // i2s2 input gain (0-100), default 5; persis
 float player1Pan = 0.5f;  // 0.0 = full left, 0.5 = center, 1.0 = full right
 float player2Pan = 0.5f;
 
+// Speed floor for CV modulation: slider sets the min CV can reach (default 0)
+float speedMin1 = 0.0f;  // SLIDE3 -> playclip1
+float speedMin2 = 0.0f;  // SLIDE7 -> playclip2
+
+// Per-player amplifier gain (default 5), restored on player select, persisted per player
+int playerVolume[NB_PLAYERS] = {};
+
 /** SD fs variables */
 struct Directories
 {
@@ -152,9 +159,9 @@ void sampleclear(byte inputIndex)
 /** Sliders handlers */
 void setSpeed1(byte inputIndex, unsigned int value, int diffToPrevious)
 {
-  float valflo = float(value) / float(32);
-  playclip1.setSpeed(valflo);
-  device->updateLine(2, "SPEED 1 : " + String(valflo));
+  speedMin1 = float(value) / float(32);
+  playclip1.setSpeed(speedMin1);
+  device->updateLine(2, "SPEED 1 : " + String(speedMin1));
 }
 
 void setStart1(byte inputIndex, unsigned int value, int diffToPrevious)
@@ -209,9 +216,9 @@ void setEnd2(byte inputIndex, unsigned int value, int diffToPrevious)
 
 void setSpeed2(byte inputIndex, unsigned int value, int diffToPrevious)
 {
-  float valflo = float(value) / float(32);
-  playclip2.setSpeed(valflo);
-  device->updateLine(2, "SPEED 2 : " + String(valflo));
+  speedMin2 = float(value) / float(32);
+  playclip2.setSpeed(speedMin2);
+  device->updateLine(2, "SPEED 2 : " + String(speedMin2));
 }
 
 void setLoopStartPoint2(byte inputIndex, unsigned int value, int diffToPrevious)
@@ -261,6 +268,7 @@ void encoderHandler0(byte inputIndex, long value)
 
   case 1:
     // Adjust player volume
+    playerVolume[player_index] = value;
     amplifiers[player_index].gain(value);
     device->updateLine(1, "VOL player " + String(player_index) + " : " + String(value));
     break;
@@ -273,8 +281,11 @@ void simplePressHandler0(byte inputIndex)
   {
   case 0:
     device->updateEncodeursMaxValue(0, 128);
-    device->updateEncodeursValue(0, 0);
     player_index = enc0_value;
+    // Restore saved volume (default 5). Seed the encoder with the saved value
+    // (not 0) so the next scan can't fire a case-1 callback that clobbers it to 0.
+    amplifiers[player_index].gain(playerVolume[player_index]);
+    device->updateEncodeursValue(0, playerVolume[player_index]);
     inverted = true;
     write_special_char(player_index, inverted);
     sampleplayerStateEnc0 = 1;
@@ -417,11 +428,11 @@ void onCV(byte inputIndex, unsigned int value, int diffToPrevious)
   switch (inputIndex)
   {
   case 0:
-    playclip1.setSpeed(constrain((1.0f - value / 1024.0f) * 5.0f, 0.0f, 5.0f));
+    playclip1.setSpeed(constrain(speedMin1 + (1.0f - value / 1024.0f) * (5.0f - speedMin1), speedMin1, 5.0f));
     break;
 
   case 1:
-    playclip2.setSpeed(constrain((1.0f - value / 1024.0f) * 5.0f, 0.0f, 5.0f));
+    playclip2.setSpeed(constrain(speedMin2 + (1.0f - value / 1024.0f) * (5.0f - speedMin2), speedMin2, 5.0f));
     break;
 
   case 2:
@@ -595,11 +606,12 @@ void initSpAudioObjects()
 
   for (int i = 0; i < 8; i++)
   {
-    amplifiers[i].gain(3);
+    amplifiers[i].gain(5);
+    playerVolume[i] = 5;
   }
 
-  sp_postmix_amp_L.gain(5.0f);
-  sp_postmix_amp_R.gain(5.0f);
+  sp_postmix_amp_L.gain(1.0f);
+  sp_postmix_amp_R.gain(1.0f);
 
   AudioInterrupts();
 }

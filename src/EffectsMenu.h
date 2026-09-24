@@ -5,7 +5,7 @@
 
 // ============================================================
 // EFFECTS MENU — UI / Display layer
-// Sample player sliders (SLIDE1-8, POT1-2) remain active; effects controls (SLIDE9-10 reverb, POT3 input gain)
+// Sample player sliders (SLIDE1-8, POT1-2) remain active; effects controls (SLIDE9 damping, SLIDE10 reverb time, POT3 input gain, POT4 player-to-reverb send, POT5 reverb level)
 // ============================================================
 
 // ============================================================
@@ -28,11 +28,11 @@ static void fxDisplayRefresh() {
   snprintf(line1, 21, ">REVERB ON   ");
   fxDevice->updateLine(1, line1);
 
-  // Line 2: T:2.5 L:0.5 G:1.0 (time, level, input gain)
+  // Line 2: D0.5 T2.5 L0.5 S0.0 (damping, time, level, send)
   char line2[21];
   memset(line2, ' ', 20);
   line2[20] = '\0';
-  snprintf(line2, 21, "T:%.1f L:%.1f G:%.1f", fxReverbTime, fxReverbLevel, fxInputGain);
+  snprintf(line2, 21, "D%.1f T%.1f L%.1f S%.1f", fxReverbDamping, fxReverbTime, fxReverbLevel, playerToFxSend);
   fxDevice->updateLine(2, line2);
 }
 
@@ -47,8 +47,14 @@ static void fxReverbTimeHandler(byte inputIndex, unsigned int value, int diffToP
 }
 
 static void fxReverbLevelHandler(byte inputIndex, unsigned int value, int diffToPrevious) {
-  // SLIDE9 (pin 4) controls reverb level: 0-1
+  // POT5 controls reverb level: 0-1
   setFxReverbLevel(value / 127.0f * LEVEL_MAX);
+  fxDisplayRefresh();
+}
+
+static void fxReverbDampingHandler(byte inputIndex, unsigned int value, int diffToPrevious) {
+  // SLIDE9 (pin 4) controls reverb damping: 0-1
+  setFxReverbDamping(value / 127.0f * REVERB_DAMPING_MAX);
   fxDisplayRefresh();
 }
 
@@ -57,10 +63,18 @@ static void fxInputGainHandler(byte inputIndex, unsigned int value, int diffToPr
   fxDisplayRefresh();
 }
 
+static void fxPlayerToReverbSendHandler(byte inputIndex, unsigned int value, int diffToPrevious) {
+  // POT4 controls how much of the sample player output is sent to the reverb
+  setPlayerToFxSend(value / 127.0f * LEVEL_MAX);
+  fxDisplayRefresh();
+}
+
 static void fxDoublePress0Handler(byte inputIndex) {
-  // Reset to defaults: time=2.5s, level=0.5
+  // Reset to defaults: time=2.5s, level=0.5, damping=0.5, send=0
   setFxReverbTime(REVERB_TIME_DEFAULT);
   setFxReverbLevel(LEVEL_DEFAULT);
+  setFxReverbDamping(REVERB_DAMPING_DEFAULT);
+  setPlayerToFxSend(0.0f);
   fxDisplayRefresh();
 }
 
@@ -82,7 +96,9 @@ static void initEffectsHandlers() {
   fxDevice->setHandleMuxControlChange(POT2, setPan2);
 
   fxDevice->setHandleMuxControlChange(SLIDE10, fxReverbTimeHandler);
-  fxDevice->setHandleMuxControlChange(SLIDE9, fxReverbLevelHandler);
+  fxDevice->setHandleMuxControlChange(SLIDE9, fxReverbDampingHandler);
+  fxDevice->setHandleMuxControlChange(POT5, fxReverbLevelHandler);
+  fxDevice->setHandleMuxControlChange(POT4, fxPlayerToReverbSendHandler);
 
   // Register double-press handler for reset
   fxDevice->setHandleDoublePress(0, fxDoublePress0Handler);

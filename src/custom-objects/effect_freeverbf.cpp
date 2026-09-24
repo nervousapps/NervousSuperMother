@@ -58,9 +58,9 @@ AudioEffectFreeverbFloat::AudioEffectFreeverbFloat() : AudioStream(1, inputQueue
   comb6filter = 0.0;
   comb7filter = 0.0;
   comb8filter = 0.0;
-  combdamp1 = 6553.0;
-  combdamp2 = 26215.0;
-  combfeeback = 27524.0;
+  combdamp1 = 6553.0f / 32768.0f;
+  combdamp2 = 26215.0f / 32768.0f;
+  combfeeback = 27524.0f / 32768.0f;
   for (unsigned int i = 0; i < sizeof(allpass1buf) / sizeof(float); i++) allpass1buf[i] = 0.0;
   for (unsigned int i = 0; i < sizeof(allpass2buf) / sizeof(float); i++) allpass2buf[i] = 0.0;
   for (unsigned int i = 0; i < sizeof(allpass3buf) / sizeof(float); i++) allpass3buf[i] = 0.0;
@@ -296,9 +296,9 @@ AudioEffectFreeverbStereoFloat::AudioEffectFreeverbStereoFloat() : AudioStream(2
   comb6filterR = 0.0;
   comb7filterR = 0.0;
   comb8filterR = 0.0;
-  combdamp1 = 6553.0;
-  combdamp2 = 26215.0;
-  combfeeback = 27524.0;
+  combdamp1 = 6553.0f / 32768.0f;
+  combdamp2 = 26215.0f / 32768.0f;
+  combfeeback = 27524.0f / 32768.0f;
   for (unsigned int i = 0; i < sizeof(allpass1bufL) / sizeof(float); i++) allpass1bufL[i] = 0.0;
   for (unsigned int i = 0; i < sizeof(allpass2bufL) / sizeof(float); i++) allpass2bufL[i] = 0.0;
   for (unsigned int i = 0; i < sizeof(allpass3bufL) / sizeof(float); i++) allpass3bufL[i] = 0.0;

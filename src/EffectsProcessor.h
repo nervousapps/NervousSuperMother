@@ -23,6 +23,10 @@ NervousSuperMother *const fxDevice = NervousSuperMother::getInstance();
 #define REVERB_TIME_MAX 5.0f
 #define REVERB_TIME_DEFAULT 2.5f
 
+#define REVERB_DAMPING_MIN 0.0f
+#define REVERB_DAMPING_MAX 1.0f
+#define REVERB_DAMPING_DEFAULT 0.5f
+
 #define LEVEL_MIN 0.0f
 #define LEVEL_MAX 1.0f
 #define LEVEL_DEFAULT 0.5f
@@ -33,6 +37,7 @@ NervousSuperMother *const fxDevice = NervousSuperMother::getInstance();
 
 float fxReverbTime = 2.5f;
 float fxReverbLevel = 0.5f;
+float fxReverbDamping = REVERB_DAMPING_DEFAULT;
 float playerToFxSend = 0.0f;
 float fxInputGain = 1.0f;
 
@@ -42,15 +47,18 @@ float fxInputGain = 1.0f;
 
 void setFxReverbTime(float value) {
   fxReverbTime = value;
-  for (int chan = 0; chan < 2; chan++) {
-    fxReverb[chan].reverbTime(value);
-  }
+  fxReverb.roomsize(value / REVERB_TIME_MAX);
 }
 
 void setFxReverbLevel(float value) {
   fxReverbLevel = value;
   fxReverb_amplifier_L.gain(value);
   fxReverb_amplifier_R.gain(value);
+}
+
+void setFxReverbDamping(float value) {
+  fxReverbDamping = value;
+  fxReverb.damping(value);
 }
 
 void setPlayerToFxSend(float value) {
@@ -73,9 +81,12 @@ void initFxAudioObjects() {
   AudioNoInterrupts();
 
   // Initialize reverb
-  for (int chan = 0; chan < 2; chan++) {
-    fxReverb[chan].reverbTime(2.5f);
-  }
+  fxReverb.roomsize(REVERB_TIME_DEFAULT / REVERB_TIME_MAX);
+  fxReverb.damping(REVERB_DAMPING_DEFAULT);
+
+  // Initialize effect mix (receives reverb output on channel 0)
+  effectMixL.gain(0, 1.0f);
+  effectMixR.gain(0, 1.0f);
 
   // Initialize effect input mixer (sums line input + sample player send)
   effectInputMixL.gain(0, 1.0f);   // i2s2 line input (always routed)

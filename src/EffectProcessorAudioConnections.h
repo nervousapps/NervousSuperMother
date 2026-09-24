@@ -21,8 +21,8 @@
 // SECTION 1: EFFECT OBJECTS
 // ============================================================
 
-// Stereo reverb effect pair (hard-wired, always active in Effects mode)
-AudioEffectReverb fxReverb[2];
+// Stereo reverb effect (custom Freeverb)
+AudioEffectFreeverbStereoFloat fxReverb;
 
 // Pre-effectMix amp for reverb wet-signal level control (see setFxReverbLevel)
 AudioAmplifier fxReverb_amplifier_L;
@@ -62,16 +62,16 @@ AudioConnection spToEffectInput_L(main_amplifier_L, 0, effectInputMixL, 1);
 AudioConnection spToEffectInput_R(main_amplifier_R, 0, effectInputMixR, 1);
 
 // effect input mixer -> fxReverb
-AudioConnection effectInput_to_fxReverb_L(effectInputMixL, 0, fxReverb[0], 0);
-AudioConnection effectInput_to_fxReverb_R(effectInputMixR, 0, fxReverb[1], 0);
+AudioConnection effectInput_to_fxReverb_L(effectInputMixL, 0, fxReverb, 0);
+AudioConnection effectInput_to_fxReverb_R(effectInputMixR, 0, fxReverb, 1);
 
 // ============================================================
 // SECTION 4: INTERNAL EFFECT CHAIN CONNECTIONS
 // ============================================================
 
 // Hard-wired stereo reverb: fxReverb -> amplifier -> effectMix
-AudioConnection fxReverb_to_amp_L(fxReverb[0], 0, fxReverb_amplifier_L, 0);
-AudioConnection fxReverb_to_amp_R(fxReverb[1], 0, fxReverb_amplifier_R, 0);
+AudioConnection fxReverb_to_amp_L(fxReverb, 0, fxReverb_amplifier_L, 0);
+AudioConnection fxReverb_to_amp_R(fxReverb, 1, fxReverb_amplifier_R, 0);
 AudioConnection fxReverb_amp_to_effectMix_L(fxReverb_amplifier_L, 0, effectMixL, 0);
 AudioConnection fxReverb_amp_to_effectMix_R(fxReverb_amplifier_R, 0, effectMixR, 0);
 

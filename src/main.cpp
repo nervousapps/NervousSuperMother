@@ -27,6 +27,8 @@ void sw3ModeHandler(byte inputIndex, bool value) {
     // Restore i2s2 gain for Effects mode (controlled by POT3 in Effects mode)
     masterMixL.gain(1, fxInputGain);
     masterMixR.gain(1, fxInputGain);
+    // Sync reverb send (controlled by POT4)
+    setPlayerToFxSend(playerToFxSend);
     // Preserve sample player audio — resetHandlers zeroes mux values,
     // which can trigger spurious pan callbacks that mute sample players
     masterMixL.gain(0, 1.0f);
@@ -86,7 +88,7 @@ void setup()
   analogReadAveraging(16);
 
   // Init audio
-  AudioMemory(1000);
+  AudioMemory(1024);
 
   AudioNoInterrupts();
 

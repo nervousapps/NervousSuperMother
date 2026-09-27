@@ -54,14 +54,14 @@ public:
 
         if (speed == 1.0f)
         {
-            int blockIdx = (int)currentBlock;
+            int blockIdx = (int)blockInteger;
             if (blockIdx >= (int)clipLength) blockIdx = (int)clipLength - 1;
             if (blockIdx < 0) blockIdx = 0;
-            if (isLoop && crossFade != 0 && currentBlock >= loopEndPoint - crossFadeLength)
+            if (isLoop && crossFade != 0 && blockInteger >= loopEndPoint - crossFadeLength)
             {
                 // apply crosfade looping
-                float frac = (loopEndPoint - currentBlock) / (float)crossFadeLength;
-                int currentFade = currentBlock - crossFadeLength;
+                float frac = (loopEndPoint - blockInteger) / (float)crossFadeLength;
+                int currentFade = blockInteger - crossFadeLength;
                 if (currentFade < 0)
                 {
                     currentFade = 0;
@@ -69,8 +69,8 @@ public:
                 }
                 for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++)
                 {
-                    int idx = (int)currentBlock * AUDIO_BLOCK_SAMPLES + i;
-                    int idxFade = (int)currentFade * AUDIO_BLOCK_SAMPLES + i;
+                    int idx = blockInteger * AUDIO_BLOCK_SAMPLES + i;
+                    int idxFade = currentFade * AUDIO_BLOCK_SAMPLES + i;
                     if (idx > maxIdx) idx = maxIdx;
                     if (idxFade > maxIdx) idxFade = maxIdx;
                     block->data[i] = ((1.0f - frac) * ((int16_t *)clip)[idx] + frac * ((int16_t *)clip)[idxFade]);
@@ -82,15 +82,17 @@ public:
                 memcpy(block->data, &clip[blockIdx], sizeof(audio_block_data_t));
             }
             // update playing position
-            currentBlock++;
+            blockInteger++;
         }
         else
         {
-            if (isLoop && crossFade != 0 && currentBlock >= loopEndPoint - crossFadeLength)
+            // convert speed to fixed-point (32.32 format)
+            uint32_t speedFP = (uint32_t)(speed * 4294967296.0f);
+            if (isLoop && crossFade != 0 && blockInteger >= loopEndPoint - crossFadeLength)
             {
                 // apply crosfade looping
-                float fadeFrac = (loopEndPoint - currentBlock) / (float)crossFadeLength;
-                int currentFade = currentBlock - crossFadeLength;
+                float fadeFrac = (loopEndPoint - blockInteger) / (float)crossFadeLength;
+                int currentFade = blockInteger - crossFadeLength;
                 if (currentFade < 0)
                 {
                     currentFade = 0;
@@ -99,11 +101,11 @@ public:
                 // interpolate data with crossfade
                 for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++)
                 {
-                    float pos = currentBlock * AUDIO_BLOCK_SAMPLES + (float)i * speed;
+                    int64_t pos = (int64_t)blockInteger * AUDIO_BLOCK_SAMPLES + ((int64_t)blockFraction * AUDIO_BLOCK_SAMPLES >> 32) + i;
                     int posPrev = (int)pos;
                     int posNext = posPrev + 1;
-                    float frac = pos - posPrev;
-                    float posFade = currentFade * AUDIO_BLOCK_SAMPLES + (float)i * speed;
+                    float frac = (float)(pos - posPrev);
+                    int64_t posFade = (int64_t)currentFade * AUDIO_BLOCK_SAMPLES + i;
                     int posPrevFade = (int)posFade;
                     int posNextFade = posPrevFade + 1;
                     if (posPrev > maxIdx) posPrev = maxIdx;
@@ -120,30 +122,39 @@ public:
             // interpolate data and send to output
             for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++)
             {
-                float pos = currentBlock * AUDIO_BLOCK_SAMPLES + (float)i * speed;
+                int64_t pos = (int64_t)blockInteger * AUDIO_BLOCK_SAMPLES + ((int64_t)blockFraction * AUDIO_BLOCK_SAMPLES >> 32) + i;
                 int posPrev = (int)pos;
                 int posNext = posPrev + 1;
-                float frac = pos - posPrev;
+                float frac = (float)(pos - posPrev);
                 if (posPrev > maxIdx) posPrev = maxIdx;
                 if (posPrev < 0) posPrev = 0;
                 if (posNext > maxIdx) posNext = maxIdx;
                 block->data[i] = ((1.0f - frac) * ((int16_t *)clip)[posPrev] + frac * ((int16_t *)clip)[posNext]);
             }
             // update playing position
-            currentBlock += speed;
+            blockFraction += speedFP;
+            if (blockFraction >= 0x100000000)
+            {
+                blockInteger++;
+                blockFraction -= 0x100000000;
+            }
         }
         transmit(block);
         // check loop and end points
         if (isLoop && noteOn)
         {
-            if (currentBlock >= loopEndPoint)
-                currentBlock = loopStartPoint;
+            if (blockInteger >= loopEndPoint)
+            {
+                blockInteger = loopStartPoint;
+                blockFraction = 0;
+            }
         }
         else
         {
-            if (currentBlock >= endPoint || currentBlock >= limit)
+            if (blockInteger >= endPoint || blockInteger >= limit)
             {
-                currentBlock = startPoint;
+                blockInteger = startPoint;
+                blockFraction = 0;
                 isPlaying = false;
             }
         }
@@ -156,7 +167,8 @@ public:
         __disable_irq();
         this->clip = clip;
         this->clipLength = length;
-        currentBlock = 0;
+        blockInteger = 0;
+        blockFraction = 0;
         startPoint = 0;
         endPoint = length;
         limit = length;
@@ -172,7 +184,8 @@ public:
         __disable_irq();
         isPlaying = true;
         noteOn = true;
-        currentBlock = startPoint;
+        blockInteger = startPoint;
+        blockFraction = 0;
         __enable_irq();
     }
     // stop playing immediately
@@ -244,7 +257,7 @@ public:
     {
         float ret;
         __disable_irq()
-            ret = (float)currentBlock / (float)clipLength;
+            ret = ((float)blockInteger + (float)blockFraction / 4294967296.0f) / (float)clipLength;
         __enable_irq() return ret;
     }
     // Sets the playback speed. 1.0 is normal speed, 0.5 is half speed, 2.0 is double speed...etc.
@@ -270,7 +283,8 @@ private:
     audio_block_t *inputQueueArray[1];
     audio_block_data_t *clip;
     float speed = 1.0f;
-    float currentBlock = 0.0f;
+    int64_t blockInteger = 0;
+    uint32_t blockFraction = 0;
     float crossFade = 0.0f;
     uint16_t startPoint = 0;
     uint16_t endPoint = 0;

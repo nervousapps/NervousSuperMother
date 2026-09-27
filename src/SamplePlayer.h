@@ -7,6 +7,7 @@
 #include "AudioConnections.h"
 #include "main_utils.h"
 #include "display_utils.h"
+#include "Settings.h"
 
 #ifndef DEVICE
 #define DEVICE
@@ -51,6 +52,24 @@ EXTMEM Directories directoriesList[20];
 /** Sample player variables */
 char editableBank[NB_PLAYERS][100] = {};
 
+/** Non-blocking loading animation state */
+struct LoadingAnimation {
+  elapsedMillis lastUpdate;
+  int charIndex;
+  bool active;
+};
+
+LoadingAnimation loadingAnimation = {0, 0, false};
+
+/** Non-blocking sample load success timeout */
+elapsedMillis sampleLoadSuccessTimer;
+bool sampleLoadSuccess = false;
+
+/** Loading state tracking */
+long loadingClipIndex = -1;
+int loadingRetryCount = 0;
+const char* loadingMessage = "!  Loading sample  !";
+
 /**
  * Load a sample from the SD card.
  *
@@ -60,59 +79,16 @@ char editableBank[NB_PLAYERS][100] = {};
  */
 void load_sd_sample(long clipIndex)
 {
-  // Retry 10 times to load sample
-  for (int j = 0; j < 10; j++)
-  {
-    // Start recording
-    recordclips[clipIndex].startRecording();
-    // Play sample
-    inputwavs[clipIndex].play(editableBank[clipIndex]);
-    // Wait until the sample ends
-    while (inputwavs[clipIndex].isPlaying())
-    {
-      // Starting animation - reduced update frequency to avoid CPU load / audio dropouts
-      draw_starting_animation("!  Loading sample  !", 50);
-    }
-    // Stop recording
-    recordclips[clipIndex].stopRecording();
-    // Sample has not been correctly recorded
-    if (recordclips[clipIndex].getClip() == NULL || recordclips[clipIndex].getClipLength() < 10)
-    {
-      lcd.setCursor(0, 0);
-      lcd.print("!Fail to load sample!");
-      // Sample has been successfully recorded, set the clip of the corresponding player
-    }
-    else
-    {
-      switch (clipIndex)
-      {
-      case 0:
-        playclip1.noteOff();
-        playclip1.setClip(recordclips[clipIndex].getClip(), recordclips[clipIndex].getClipLength());
-        break;
-
-      case 1:
-        playclip2.noteOff();
-        playclip2.setClip(recordclips[clipIndex].getClip(), recordclips[clipIndex].getClipLength());
-        break;
-
-      case 2:
-        playclip3.noteOff();
-        playclip3.setClip(recordclips[clipIndex].getClip(), recordclips[clipIndex].getClipLength());
-        break;
-
-      case 3:
-        playclip4.noteOff();
-        playclip4.setClip(recordclips[clipIndex].getClip(), recordclips[clipIndex].getClipLength());
-        break;
-      }
-      lcd.setCursor(0, 0);
-      lcd.print("!  Sample loaded  !");
-      delay(0.5);
-      break;
-    }
-  }
-  device->refreshDisplay(true);
+  loadingClipIndex = clipIndex;
+  loadingRetryCount = 0;
+  // Start recording
+  recordclips[clipIndex].startRecording();
+  // Play sample
+  inputwavs[clipIndex].play(editableBank[clipIndex]);
+  // Initialize non-blocking loading animation
+  loadingAnimation.lastUpdate = 0;
+  loadingAnimation.charIndex = 0;
+  loadingAnimation.active = true;
 }
 
 /**
@@ -162,6 +138,8 @@ void setSpeed1(byte inputIndex, unsigned int value, int diffToPrevious)
   speedMin1 = float(value) / float(32);
   playclip1.setSpeed(speedMin1);
   device->updateLine(2, "SPEED 1 : " + String(speedMin1));
+  settings.getData().speedMin1 = static_cast<uint16_t>(speedMin1 / 5.0f * 65535.0f);
+  settings.save();
 }
 
 void setStart1(byte inputIndex, unsigned int value, int diffToPrevious)
@@ -219,6 +197,8 @@ void setSpeed2(byte inputIndex, unsigned int value, int diffToPrevious)
   speedMin2 = float(value) / float(32);
   playclip2.setSpeed(speedMin2);
   device->updateLine(2, "SPEED 2 : " + String(speedMin2));
+  settings.getData().speedMin2 = static_cast<uint16_t>(speedMin2 / 5.0f * 65535.0f);
+  settings.save();
 }
 
 void setLoopStartPoint2(byte inputIndex, unsigned int value, int diffToPrevious)
@@ -237,6 +217,8 @@ void setPan1(byte inputIndex, unsigned int value, int diffToPrevious)
   samplemixL.gain(0, leftGain);
   samplemixR.gain(0, rightGain);
   device->updateLine(2, "PAN 1 : " + String(player1Pan, 2));
+  settings.getData().player1Pan = static_cast<uint16_t>(player1Pan * 1023.0f);
+  settings.save();
 }
 
 void setPan2(byte inputIndex, unsigned int value, int diffToPrevious)
@@ -247,6 +229,8 @@ void setPan2(byte inputIndex, unsigned int value, int diffToPrevious)
   samplemixL.gain(1, leftGain);
   samplemixR.gain(1, rightGain);
   device->updateLine(2, "PAN 2 : " + String(player2Pan, 2));
+  settings.getData().player2Pan = static_cast<uint16_t>(player2Pan * 1023.0f);
+  settings.save();
 }
 
 void setLoop1(byte inputIndex, bool value)
@@ -271,6 +255,8 @@ void encoderHandler0(byte inputIndex, long value)
     playerVolume[player_index] = value;
     amplifiers[player_index].gain(value);
     device->updateLine(1, "VOL player " + String(player_index) + " : " + String(value));
+    settings.getData().playerVolume[player_index] = value;
+    settings.save();
     break;
   }
 }
@@ -289,6 +275,8 @@ void simplePressHandler0(byte inputIndex)
     inverted = true;
     write_special_char(player_index, inverted);
     sampleplayerStateEnc0 = 1;
+    settings.getData().player_index = player_index;
+    settings.save();
     break;
   }
 }
@@ -303,6 +291,8 @@ void doublePressHandler0(byte inputIndex)
     inverted = false;
     write_special_char(player_index, inverted);
     sampleplayerStateEnc0 = 0;
+    settings.getData().player_index = player_index;
+    settings.save();
     break;
   }
 }
@@ -318,6 +308,8 @@ void encoderHandler1(byte inputIndex, long value)
     masterMixL.gain(1, i2s2VolumeValue / 100.0f);
     masterMixR.gain(1, i2s2VolumeValue / 100.0f);
     device->updateLine(1, "VOL i2s2 : " + String(value));
+    settings.getData().i2s2VolumeValue = i2s2VolumeValue;
+    settings.save();
     break;
 
   case 1:
@@ -326,6 +318,8 @@ void encoderHandler1(byte inputIndex, long value)
     Serial.println(directoriesList[numDirectory].directory);
     numDirectory = int(value);
     device->updateLine(1, ">" + directoriesList[numDirectory].directory);
+    settings.getData().numDirectory = numDirectory;
+    settings.save();
     break;
 
   case 2:
@@ -334,6 +328,8 @@ void encoderHandler1(byte inputIndex, long value)
     Serial.println(directoriesList[numDirectory].files[numFile]);
     numFile = value;
     device->updateLine(2, ">" + directoriesList[numDirectory].files[numFile]);
+    settings.getData().numFile = numFile;
+    settings.save();
     break;
   }
 }
@@ -348,6 +344,8 @@ void doublePressHandler1(byte inputIndex)
     device->updateLine(1, ">" + directoriesList[numDirectory].directory);
     device->updateLine(2, " ");
     sampleplayerStateEnc1 = 1;
+    settings.getData().numDirectory = numDirectory;
+    settings.save();
     break;
 
   case 1:
@@ -357,6 +355,8 @@ void doublePressHandler1(byte inputIndex)
     device->updateLine(1, "VOL i2s2 : " + String(i2s2VolumeValue));
     device->updateLine(2, " ");
     sampleplayerStateEnc1 = 0;
+    settings.getData().i2s2VolumeValue = i2s2VolumeValue;
+    settings.save();
     break;
 
   case 0:
@@ -366,6 +366,8 @@ void doublePressHandler1(byte inputIndex)
     device->updateLine(1, ">" + directoriesList[numDirectory].directory);
     device->updateLine(2, " ");
     sampleplayerStateEnc1 = 1;
+    settings.getData().numDirectory = numDirectory;
+    settings.save();
     break;
   }
 }
@@ -381,6 +383,8 @@ void simplePressHandler1(byte inputIndex)
     device->updateLine(1, ">" + directoriesList[numDirectory].directory);
     device->updateLine(2, " ");
     sampleplayerStateEnc1 = 1;
+    settings.getData().numDirectory = numDirectory;
+    settings.save();
     break;
 
   case 1:
@@ -389,6 +393,8 @@ void simplePressHandler1(byte inputIndex)
     device->updateLine(1, " " + directoriesList[numDirectory].directory);
     device->updateLine(2, ">" + directoriesList[numDirectory].files[numFile]);
     sampleplayerStateEnc1 = 2;
+    settings.getData().numFile = numFile;
+    settings.save();
     break;
 
   case 2:
@@ -416,6 +422,8 @@ void simplePressHandler1(byte inputIndex)
       device->updateLine(1, "! Sample ready    !");
       device->refreshDisplay(true);
     }
+    settings.getData().player_index = player_index;
+    settings.save();
     break;
   }
 }
@@ -443,6 +451,7 @@ void onCV(byte inputIndex, unsigned int value, int diffToPrevious)
     playclip4.setSpeed(constrain((1.0f - value / 1024.0f) * 5.0f, 0.0f, 5.0f));
     break;
   }
+  settings.save();
 }
 
 /** MIDI handlers */
@@ -509,9 +518,102 @@ void OnNoteOn(byte channel, byte note, byte velocity)
 #endif
 }
 
+/** Update the non-blocking loading animation */
+void updateLoadingAnimation()
+{
+  if (!loadingAnimation.active || loadingClipIndex < 0)
+    return;
+
+  // Check if sample loading is complete
+  if (!inputwavs[loadingClipIndex].isPlaying())
+  {
+    recordclips[loadingClipIndex].stopRecording();
+
+    // Check if sample was recorded correctly
+    if (recordclips[loadingClipIndex].getClip() != NULL && recordclips[loadingClipIndex].getClipLength() >= 10)
+    {
+      // Set the clip for the corresponding player
+      switch (loadingClipIndex)
+      {
+      case 0:
+        playclip1.noteOff();
+        playclip1.setClip(recordclips[loadingClipIndex].getClip(), recordclips[loadingClipIndex].getClipLength());
+        break;
+      case 1:
+        playclip2.noteOff();
+        playclip2.setClip(recordclips[loadingClipIndex].getClip(), recordclips[loadingClipIndex].getClipLength());
+        break;
+      case 2:
+        playclip3.noteOff();
+        playclip3.setClip(recordclips[loadingClipIndex].getClip(), recordclips[loadingClipIndex].getClipLength());
+        break;
+      case 3:
+        playclip4.noteOff();
+        playclip4.setClip(recordclips[loadingClipIndex].getClip(), recordclips[loadingClipIndex].getClipLength());
+        break;
+      }
+      sampleLoadSuccess = true;
+      sampleLoadSuccessTimer = 0;
+    }
+    else
+    {
+      lcd.setCursor(0, 0);
+      lcd.print("!Fail to load sample!");
+    }
+
+    loadingAnimation.active = false;
+    loadingClipIndex = -1;
+    device->refreshDisplay(true);
+    return;
+  }
+
+  // Advance loading animation one character per 50ms
+  if (loadingAnimation.lastUpdate >= 50)
+  {
+    loadingAnimation.lastUpdate = 0;
+    loadingAnimation.charIndex++;
+
+    // Draw one character of the loading message
+    lcd.setCursor(loadingAnimation.charIndex, 0);
+    if (loadingAnimation.charIndex < (int)strlen(loadingMessage))
+    {
+      lcd.print(loadingMessage[loadingAnimation.charIndex]);
+    }
+    else
+    {
+      // Animation complete, reset to start
+      loadingAnimation.charIndex = 0;
+      lcd.setCursor(0, 0);
+      lcd.print("                "); // Clear line
+      lcd.setCursor(0, 0);
+      lcd.print(loadingMessage);
+    }
+
+    // Draw progress indicator on line 1
+    lcd.setCursor(loadingAnimation.charIndex, 1);
+    lcd.print("=");
+    if (loadingAnimation.charIndex < (int)strlen(loadingMessage))
+    {
+      lcd.setCursor(loadingAnimation.charIndex + 1, 1);
+      lcd.print(">");
+    }
+  }
+}
+
 /** Custom display refresh */
 void customDisplayRefresh()
 {
+  // Handle sample load success message timeout
+  if (sampleLoadSuccess && sampleLoadSuccessTimer >= 500)
+  {
+    sampleLoadSuccess = false;
+    lcd.setCursor(0, 0);
+    lcd.print("!  Sample loaded  !");
+  }
+
+  // Update loading animation if active
+  updateLoadingAnimation();
+
   // Force redraw: refreshDisplay() overwrites column 19 via writeLineToLCD,
   // which would be skipped by write_special_char()'s duplicate-write guard.
   last_special_char_value = -1;
@@ -612,6 +714,10 @@ void initSpAudioObjects()
 
   sp_postmix_amp_L.gain(1.0f);
   sp_postmix_amp_R.gain(1.0f);
+
+  // Unmute USB input channel (channel 2) on master mix
+  masterMixL.gain(2, 1.0f);
+  masterMixR.gain(2, 1.0f);
 
   AudioInterrupts();
 }

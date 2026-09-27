@@ -176,24 +176,6 @@ public:
     }
   }
 
-  void drawStartingAnimation(const char *starting_message, int dly) {
-    for (int i = 0; i < LCD_NB_COLUMNS; i++) {
-      lcdRef.setCursor(i, 0);
-      if (i < (int)strlen(starting_message)) {
-        lcdRef.print(starting_message[i]);
-      } else {
-        lcdRef.print(" ");
-      }
-      lcdRef.setCursor(i, 1);
-      lcdRef.print("=");
-      if (i < LCD_NB_COLUMNS - 1) {
-        lcdRef.setCursor(i + 1, 1);
-        lcdRef.print(">");
-      }
-      delay(dly);
-    }
-  }
-
   void refreshDisplay(bool force = false) {
     scrollTickCounter++;
     bool advanceScroll = (scrollTickCounter >= SCROLL_DIVISOR);

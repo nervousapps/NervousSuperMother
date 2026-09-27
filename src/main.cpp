@@ -15,6 +15,7 @@ MIDI_CREATE_DEFAULT_INSTANCE();
 
 #include "SamplePlayer.h"
 #include "EffectsMenu.h"
+#include "Settings.h"
 
 // SW3 mode handler (declared at file scope so it can be used as a callback)
 void sw3ModeHandler(byte inputIndex, bool value) {
@@ -51,6 +52,8 @@ void sw3ModeHandler(byte inputIndex, bool value) {
     samplemixR.gain(1, 0.5f * player2Pan);
   }
   device->refreshDisplay(true);
+  settings.getData().fxMode = static_cast<uint8_t>(fxMode);
+  settings.save();
 }
 
 elapsedMillis volumeTimeout;
@@ -69,6 +72,7 @@ void onVolChange(float value)
   sgtl5000_1.volume(value/798.0 + 0.1);
   input_amplifier_L.gain(value/500);
   input_amplifier_R.gain(value/500);
+  settings.save();
 }
 
 void setup()
@@ -82,6 +86,9 @@ void setup()
   Serial.println("Ready!");
 
   init_sd_card();
+
+  // Load persisted settings from EEPROM
+  settings.load();
 
   // Configure the ADCs
   analogReadResolution(10);

@@ -7,7 +7,7 @@
 
 class CVReader : public InputScanner {
 private:
-  static constexpr int DEADZONE_THRESHOLD = 940;
+  static constexpr int HYSTERESIS_LSB = 4;
 
   unsigned int *values;
   unsigned int *valuesPrevious;
@@ -38,7 +38,7 @@ public:
     cv_controls[typeIndex].update();
     if (cv_controls[typeIndex].hasChanged()) {
       int value = cv_controls[typeIndex].getValue();
-      if (value < DEADZONE_THRESHOLD) {
+      if (abs((int)value - (int)values[typeIndex]) > HYSTERESIS_LSB) {
         values[typeIndex] = value;
       }
       if (values[typeIndex] != valuesPrevious[typeIndex]) {

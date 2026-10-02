@@ -15,6 +15,8 @@ private:
 
   bool *buttons;
   bool *pushed;
+  bool *previousPress;
+  bool *doublePressFired;
   PressCallback *pressCallbacks;
   LongPressCallback *longPressCallbacks;
   DoublePressCallback *doublePressCallbacks;
@@ -25,6 +27,8 @@ public:
   ButtonReader() : count(BUTTON_PINS) {
     buttons = new bool[BUTTON_PINS];
     pushed = new bool[BUTTON_PINS];
+    previousPress = new bool[BUTTON_PINS];
+    doublePressFired = new bool[BUTTON_PINS];
     pressCallbacks = new PressCallback[BUTTON_PINS];
     longPressCallbacks = new LongPressCallback[BUTTON_PINS];
     doublePressCallbacks = new DoublePressCallback[BUTTON_PINS];
@@ -32,6 +36,8 @@ public:
     for (byte i = 0; i < BUTTON_PINS; i++) {
       buttons[i] = true;
       pushed[i] = false;
+      previousPress[i] = false;
+      doublePressFired[i] = false;
       pressCallbacks[i] = nullptr;
       longPressCallbacks[i] = nullptr;
       doublePressCallbacks[i] = nullptr;
@@ -42,6 +48,8 @@ public:
   ~ButtonReader() {
     delete[] buttons;
     delete[] pushed;
+    delete[] previousPress;
+    delete[] doublePressFired;
     delete[] pressCallbacks;
     delete[] longPressCallbacks;
     delete[] doublePressCallbacks;
@@ -57,22 +65,25 @@ public:
 
       if (digital_button[typeIndex].fallingEdge()) {
         pushed[typeIndex] = true;
-        if (pressTime[typeIndex] <= DOUBLE_PRESS_TIME_MAX) {
+        if (previousPress[typeIndex] && pressTime[typeIndex] <= DOUBLE_PRESS_TIME_MAX) {
           if (doublePressCallbacks[typeIndex] != nullptr) {
+            doublePressFired[typeIndex] = true;
             doublePressCallbacks[typeIndex](typeIndex);
           }
         }
         pressTime[typeIndex] = 0;
+        previousPress[typeIndex] = true;
       }
 
       if (digital_button[typeIndex].risingEdge()) {
-        if (pressTime[typeIndex] > SHORT_PRESS_TIME_MIN &&
+        if (!doublePressFired[typeIndex] && pressTime[typeIndex] > SHORT_PRESS_TIME_MIN &&
             pressTime[typeIndex] < SHORT_PRESS_TIME_MAX) {
           if (pressCallbacks[typeIndex] != nullptr) {
             pressCallbacks[typeIndex](typeIndex);
           }
         }
         pushed[typeIndex] = false;
+        doublePressFired[typeIndex] = false;
       }
 
       if (pressTime[typeIndex] >= LONG_PRESS_TIME && pushed[typeIndex]) {
@@ -106,6 +117,8 @@ public:
     for (byte i = 0; i < count; i++) {
       buttons[i] = true;
       pushed[i] = false;
+      previousPress[i] = false;
+      doublePressFired[i] = false;
       pressCallbacks[i] = nullptr;
       longPressCallbacks[i] = nullptr;
       doublePressCallbacks[i] = nullptr;

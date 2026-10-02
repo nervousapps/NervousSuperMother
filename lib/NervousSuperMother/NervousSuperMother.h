@@ -1,24 +1,25 @@
 #ifndef NervousSuperMother_h
 #define NervousSuperMother_h
 
-#include "hardware/HardwareControls.h"
+// clang-format off
+#include "hardware/pins.h"
 #include "display/Display.h"
 #include "display/DisplayDriver.h"
-#include "hardware/SwitchReader.h"
 #include "hardware/ButtonReader.h"
-#include "hardware/EncoderReader.h"
-#include "hardware/MuxReader.h"
-#include "hardware/TriggerReader.h"
 #include "hardware/CVReader.h"
+#include "hardware/EncoderReader.h"
+#include "hardware/HardwareControls.h"
+#include "hardware/MuxReader.h"
+#include "hardware/SwitchReader.h"
+#include "hardware/TriggerReader.h"
 #include "hardware/VolumeReader.h"
+// clang-format on
 
 /*
  * NervousSuperMother(withDaddy)
  * v0.4.0 beta
  */
-class NervousSuperMother
-{
-
+class NervousSuperMother {
 private:
   static NervousSuperMother *instance;
   NervousSuperMother();
@@ -41,20 +42,16 @@ private:
   byte cvIndex;
 
   // Reader instances
-  SwitchReader  switchReaders[ANALOG_CONTROL_PINS];
-  MuxReader     muxReader;
-  ButtonReader  buttonReaders[BUTTON_PINS];
+  SwitchReader switchReaders[ANALOG_CONTROL_PINS];
+  MuxReader muxReader;
+  ButtonReader buttonReaders[BUTTON_PINS];
   EncoderReader encoderReaders[NB_ENCODER];
   TriggerReader triggerReaders[TRIGGER_PINS];
-  CVReader      cvReaders[CV_PINS];
-  VolumeReader  volumeReader;
+  CVReader cvReaders[CV_PINS];
+  VolumeReader volumeReader;
   DisplayDriver *displayDriver;
-  
+
   // Display
-
-
-
-
 
   // Main clock
   elapsedMicros clockMain;
@@ -63,7 +60,7 @@ private:
   const unsigned int intervalDisplay = 33000;
   elapsedMicros clockDisplay;
   // Inputs clock
-  const unsigned int intervalInputs = 100;
+  const unsigned int intervalInputs = 5000;
   elapsedMicros clockInputs;
 
 public:
@@ -79,6 +76,13 @@ public:
   void resetHandlers();
   void updateOneChar(byte line_nb, char one_char, int index);
   void refreshDisplay(bool force = false);
+  void drawBarGraph(byte line, byte startCol, byte width, byte percent);
+  void drawDoubleHeight(byte line, const char *text, bool useFlash = false);
+  void drawIcon(byte col, byte row, byte iconType);
+  void allocateBarChars();
+  void allocateIconChars();
+  void defineCustomChar(byte slot, const byte bitmap[8]);
+  void writeChar(byte lcdRow, byte lcdCol, char c);
 
   // Callbacks
   void setHandlePress(byte inputIndex, PressCallback fptr);
@@ -94,50 +98,12 @@ public:
   void setCustomDisplayRefresh(void (*fptr)());
 };
 
-// Instance pre init
-NervousSuperMother *NervousSuperMother::instance = nullptr;
-
-/**
- * Constructor
- */
-FLASHMEM NervousSuperMother::NervousSuperMother()
-{
-  this->inputs = new byte[this->ioNumber];
-  for (byte i = 0; i < this->ioNumber; i++)
-  {
-    this->inputs[i] = 0;
-  }
-
-  // Switches
-  this->switchIndex = 0;
-
-  // Mux controls
-
-  // Buttons
-  this->buttonIndex = 0;
-
-  // Encoders
-  this->encoderIndex = 0;
-
-  // Triggers
-  this->triggerIndex = 0;
-
-  // CVs
-  this->cvIndex = 0;
-
-  // Instantiate per-type readers (stack-allocated, default constructors)
-  // switchReaders, muxReader, buttonReaders, encoderReaders, triggerReaders, cvReaders initialized via default ctors
-  // volumeReader initialized via default ctor
-
-  // Display
-  this->displayDriver = new DisplayDriver(lcd);
-}
+// Instance pre init — defined in NervousSuperMother.cpp
 
 /**
  * Singleton instance
  */
-inline NervousSuperMother *NervousSuperMother::getInstance()
-{
+inline NervousSuperMother *NervousSuperMother::getInstance() {
   if (!instance)
     instance = new NervousSuperMother;
   return instance;
@@ -146,10 +112,8 @@ inline NervousSuperMother *NervousSuperMother::getInstance()
 /**
  * Init
  */
-FLASHMEM inline void NervousSuperMother::init(byte *inputs)
-{
-  for (byte i = 0; i < this->ioNumber; i++)
-  {
+FLASHMEM inline void NervousSuperMother::init(byte *inputs) {
+  for (byte i = 0; i < this->ioNumber; i++) {
     this->inputs[i] = inputs[i];
   }
   setup_hardware_controls();
@@ -159,8 +123,7 @@ FLASHMEM inline void NervousSuperMother::init(byte *inputs)
 /**
  * Reset
  */
-inline void NervousSuperMother::resetHandlers()
-{
+inline void NervousSuperMother::resetHandlers() {
   // Reset reader handlers
   this->muxReader.reset();
   for (byte i = 0; i < BUTTON_PINS; i++)
@@ -176,36 +139,27 @@ inline void NervousSuperMother::resetHandlers()
 /**
  * Update
  */
-inline void NervousSuperMother::update()
-{
+inline void NervousSuperMother::update() {
   // Scan mux channels (cycled internally with 1ms settling)
   this->muxReader.scan();
 
   // Main clock
-  if (this->clockMain >= this->intervalClockMain)
-  {
+  if (this->clockMain >= this->intervalClockMain) {
     this->clockMain = 0;
   }
-  if (this->clockMain > this->intervalClockMain / 2)
-  {
-    if (this->clockDisplay >= this->intervalDisplay)
-    {
+  if (this->clockMain > this->intervalClockMain / 2) {
+    if (this->clockDisplay >= this->intervalDisplay) {
       this->refreshDisplay();
       this->clockDisplay = 0;
     }
-  }
-  else
-  {
+  } else {
     // AudioNoInterrupts();
     // Inputs
     // At the end of the clock we iterate to next input
-    if (this->clockInputs >= this->intervalInputs)
-    {
+    if (this->clockInputs >= this->intervalInputs) {
       this->iterateInputs();
       this->clockInputs = 0;
-    }
-    else
-    {
+    } else {
       // Reading the current input
       this->readCurrentInput();
     }
@@ -216,8 +170,7 @@ inline void NervousSuperMother::update()
 /**
  * Iterate over the inputs
  */
-inline void NervousSuperMother::iterateInputs()
-{
+inline void NervousSuperMother::iterateInputs() {
   this->currentInput++;
   this->currentInput = this->currentInput % this->ioNumber;
 }
@@ -225,10 +178,8 @@ inline void NervousSuperMother::iterateInputs()
 /**
  * Read value of current input
  */
-inline void NervousSuperMother::readCurrentInput()
-{
-  switch (this->inputs[this->currentInput])
-  {
+inline void NervousSuperMother::readCurrentInput() {
+  switch (this->inputs[this->currentInput]) {
   default:
   case 0:
     // Silence is golden
@@ -293,15 +244,12 @@ inline void NervousSuperMother::readCurrentInput()
  * Get input value
  * @param byte index The index of the input
  */
-inline int NervousSuperMother::getInput(byte index)
-{
-  if (index >= this->ioNumber)
-  {
+inline int NervousSuperMother::getInput(byte index) {
+  if (index >= this->ioNumber) {
     Serial.println("getInput: index out of range");
     return 0;
   }
-  switch (this->inputs[index])
-  {
+  switch (this->inputs[index]) {
   default:
   case 0:
     // Empty
@@ -352,18 +300,15 @@ inline int NervousSuperMother::getInput(byte index)
 /**
  * Handle volume pot
  */
-inline void NervousSuperMother::setHandleVolChange(VolChangeCallback fptr)
-{
+inline void NervousSuperMother::setHandleVolChange(VolChangeCallback fptr) {
   this->volumeReader.setHandler(fptr);
 }
 
 /**
  * Handle switches
  */
-inline void NervousSuperMother::setHandleSwitchChange(byte inputIndex, SwitchChangeCallback fptr)
-{
-  if (inputIndex >= ANALOG_CONTROL_PINS)
-  {
+inline void NervousSuperMother::setHandleSwitchChange(byte inputIndex, SwitchChangeCallback fptr) {
+  if (inputIndex >= ANALOG_CONTROL_PINS) {
     Serial.println("setHandleSwitchChange: inputIndex out of range");
     return;
   }
@@ -373,10 +318,9 @@ inline void NervousSuperMother::setHandleSwitchChange(byte inputIndex, SwitchCha
 /**
  * Handle Mux controls
  */
-inline void NervousSuperMother::setHandleMuxControlChange(byte inputIndex, MuxControlChangeCallback fptr)
-{
-  if (inputIndex >= MnumControls)
-  {
+inline void NervousSuperMother::setHandleMuxControlChange(byte inputIndex,
+                                                          MuxControlChangeCallback fptr) {
+  if (inputIndex >= MnumControls) {
     Serial.println("setHandleMuxControlChange: inputIndex out of range");
     return;
   }
@@ -391,10 +335,8 @@ inline void NervousSuperMother::setHandleMuxControlChange(byte inputIndex, MuxCo
 /**
  * Handle press down on a button
  */
-inline void NervousSuperMother::setHandlePress(byte inputIndex, PressCallback fptr)
-{
-  if (inputIndex >= BUTTON_PINS)
-  {
+inline void NervousSuperMother::setHandlePress(byte inputIndex, PressCallback fptr) {
+  if (inputIndex >= BUTTON_PINS) {
     Serial.println("setHandlePress: inputIndex out of range");
     return;
   }
@@ -404,10 +346,8 @@ inline void NervousSuperMother::setHandlePress(byte inputIndex, PressCallback fp
 /**
  * Handle press up on a button
  */
-inline void NervousSuperMother::setHandleDoublePress(byte inputIndex, DoublePressCallback fptr)
-{
-  if (inputIndex >= BUTTON_PINS)
-  {
+inline void NervousSuperMother::setHandleDoublePress(byte inputIndex, DoublePressCallback fptr) {
+  if (inputIndex >= BUTTON_PINS) {
     Serial.println("setHandleDoublePress: inputIndex out of range");
     return;
   }
@@ -417,10 +357,8 @@ inline void NervousSuperMother::setHandleDoublePress(byte inputIndex, DoublePres
 /**
  * Handle long press down on a button
  */
-inline void NervousSuperMother::setHandleLongPress(byte inputIndex, LongPressCallback fptr)
-{
-  if (inputIndex >= BUTTON_PINS)
-  {
+inline void NervousSuperMother::setHandleLongPress(byte inputIndex, LongPressCallback fptr) {
+  if (inputIndex >= BUTTON_PINS) {
     Serial.println("setHandleLongPress: inputIndex out of range");
     return;
   }
@@ -435,10 +373,9 @@ inline void NervousSuperMother::setHandleLongPress(byte inputIndex, LongPressCal
 /**
  * Handle encoder change
  */
-inline void NervousSuperMother::setHandleEncoderChange(byte inputIndex, EncoderChangeCallback fptr)
-{
-  if (inputIndex >= NB_ENCODER)
-  {
+inline void NervousSuperMother::setHandleEncoderChange(byte inputIndex,
+                                                       EncoderChangeCallback fptr) {
+  if (inputIndex >= NB_ENCODER) {
     Serial.println("setHandleEncoderChange: inputIndex out of range");
     return;
   }
@@ -449,10 +386,8 @@ inline void NervousSuperMother::setHandleEncoderChange(byte inputIndex, EncoderC
  * Update encoders max value
  * < 0 for reversed mode
  */
-inline void NervousSuperMother::updateEncodeursMaxValue(byte inputIndex, long encoderMax)
-{
-  if (inputIndex >= NB_ENCODER)
-  {
+inline void NervousSuperMother::updateEncodeursMaxValue(byte inputIndex, long encoderMax) {
+  if (inputIndex >= NB_ENCODER) {
     Serial.println("updateEncodeursMaxValue: inputIndex out of range");
     return;
   }
@@ -462,10 +397,8 @@ inline void NervousSuperMother::updateEncodeursMaxValue(byte inputIndex, long en
 /**
  * Update encoders value
  */
-inline void NervousSuperMother::updateEncodeursValue(byte inputIndex, long encoderValue)
-{
-  if (inputIndex >= NB_ENCODER)
-  {
+inline void NervousSuperMother::updateEncodeursValue(byte inputIndex, long encoderValue) {
+  if (inputIndex >= NB_ENCODER) {
     Serial.println("updateEncodeursValue: inputIndex out of range");
     return;
   }
@@ -480,10 +413,9 @@ inline void NervousSuperMother::updateEncodeursValue(byte inputIndex, long encod
 /**
  * Handle falling trigger
  */
-inline void NervousSuperMother::setHandleFallingTrigger(byte inputIndex, FallingTriggerCallback fptr)
-{
-  if (inputIndex >= TRIGGER_PINS)
-  {
+inline void NervousSuperMother::setHandleFallingTrigger(byte inputIndex,
+                                                        FallingTriggerCallback fptr) {
+  if (inputIndex >= TRIGGER_PINS) {
     Serial.println("setHandleFallingTrigger: inputIndex out of range");
     return;
   }
@@ -493,10 +425,9 @@ inline void NervousSuperMother::setHandleFallingTrigger(byte inputIndex, Falling
 /**
  * Handle rising trigger
  */
-inline void NervousSuperMother::setHandleRisingTrigger(byte inputIndex, RisingTriggerCallback fptr)
-{
-  if (inputIndex >= TRIGGER_PINS)
-  {
+inline void NervousSuperMother::setHandleRisingTrigger(byte inputIndex,
+                                                       RisingTriggerCallback fptr) {
+  if (inputIndex >= TRIGGER_PINS) {
     Serial.println("setHandleRisingTrigger: inputIndex out of range");
     return;
   }
@@ -511,10 +442,8 @@ inline void NervousSuperMother::setHandleRisingTrigger(byte inputIndex, RisingTr
 /**
  * Handle CVs
  */
-inline void NervousSuperMother::setHandleCVChange(byte inputIndex, CVChangeCallback fptr)
-{
-  if (inputIndex >= CV_PINS)
-  {
+inline void NervousSuperMother::setHandleCVChange(byte inputIndex, CVChangeCallback fptr) {
+  if (inputIndex >= CV_PINS) {
     Serial.println("setHandleCVChange: inputIndex out of range");
     return;
   }
@@ -524,33 +453,78 @@ inline void NervousSuperMother::setHandleCVChange(byte inputIndex, CVChangeCallb
 /**
  * Handle custom display refresh
  */
-inline void NervousSuperMother::setCustomDisplayRefresh(void (*fptr)())
-{
+inline void NervousSuperMother::setCustomDisplayRefresh(void (*fptr)()) {
   this->displayDriver->setCustomDisplayRefresh(fptr);
 }
 
 /**
  * Update entire line to display
  */
-inline void NervousSuperMother::updateLine(byte line_nb, String line)
-{
+inline void NervousSuperMother::updateLine(byte line_nb, String line) {
   this->displayDriver->updateLine(line_nb, line.c_str());
 }
 
 /**
  * Update one char in line to display
  */
-inline void NervousSuperMother::updateOneChar(byte line_nb, char one_char, int index)
-{
+inline void NervousSuperMother::updateOneChar(byte line_nb, char one_char, int index) {
   this->displayDriver->updateOneChar(line_nb, one_char, index);
 }
 
 /**
  * Refresh the display
  */
-inline void NervousSuperMother::refreshDisplay(bool force)
-{
+inline void NervousSuperMother::refreshDisplay(bool force) {
   this->displayDriver->refreshDisplay(force);
+}
+
+/**
+ * Draw a bar graph on the display
+ */
+inline void NervousSuperMother::drawBarGraph(byte line, byte startCol, byte width, byte percent) {
+  this->displayDriver->drawBarGraph(line, startCol, width, percent);
+}
+
+/**
+ * Draw double-height text
+ */
+inline void NervousSuperMother::drawDoubleHeight(byte line, const char *text, bool useFlash) {
+  this->displayDriver->drawDoubleHeight(line, text, useFlash);
+}
+
+/**
+ * Draw a status icon
+ */
+inline void NervousSuperMother::drawIcon(byte col, byte row, byte iconType) {
+  this->displayDriver->drawIcon(col, row, iconType);
+}
+
+/**
+ * Allocate bar graph custom characters (slots 0-4)
+ */
+inline void NervousSuperMother::allocateBarChars() {
+  this->displayDriver->allocateBarChars();
+}
+
+/**
+ * Allocate status icon custom characters (slots 5-7)
+ */
+inline void NervousSuperMother::allocateIconChars() {
+  this->displayDriver->allocateIconChars();
+}
+
+/**
+ * Define a custom character in CGRAM via the DisplayDriver batch mechanism.
+ */
+inline void NervousSuperMother::defineCustomChar(byte slot, const byte bitmap[8]) {
+  this->displayDriver->defineCustomChar(slot, bitmap);
+}
+
+/**
+ * Write a single character directly to the LCD at (row, col).
+ */
+inline void NervousSuperMother::writeChar(byte lcdRow, byte lcdCol, char c) {
+  this->displayDriver->writeChar(lcdRow, lcdCol, c);
 }
 
 #endif

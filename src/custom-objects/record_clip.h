@@ -27,8 +27,7 @@ SOFTWARE.*/
 
 // Record an audio clip into to EXTMEM
 // 10000 approx 30 sec of audio
-// 4 clips × 7600 × 256B ≈ 7.5MB < 8MB PSRAM (was 9.76MB, exceeding PSRAM)
-#define AUDIO_RECORD_CLIP_MAX_LENGTH 7600
+#define AUDIO_RECORD_CLIP_MAX_LENGTH 10000 // about 30 seconds of audio
 
 class AudioRecordClip : public AudioStream
 {
@@ -43,7 +42,9 @@ public:
         }
     }
 
-
+    // void setAllocatedBuffer(audio_block_data_t *allocatedClip){
+    //     clip = allocatedClip;
+    // }
 
     virtual void update(void)
     {
@@ -54,7 +55,7 @@ public:
             block = receiveReadOnly(0);
             if (block)
             {
-                if (clip && currentBlock < AUDIO_RECORD_CLIP_MAX_LENGTH)
+                if (currentBlock < AUDIO_RECORD_CLIP_MAX_LENGTH)
                 {
                     // copy the audio block into the clip
                     memcpy(&clip[currentBlock], block->data, sizeof(audio_block_data_t));

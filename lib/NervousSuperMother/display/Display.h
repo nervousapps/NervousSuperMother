@@ -6,10 +6,10 @@
 
 // initialize the library with the numbers of the interface pins
 // LiquidCrystal lcd(RS, Enable, D4, D5, D6, D7)
-LiquidCrystal lcd(DISPLAY_RS, DISPLAY_E, DISPLAY_DB4, DISPLAY_DB5, DISPLAY_DB6, DISPLAY_DB7);
+extern LiquidCrystal lcd;
 
 // /* Caractères personnalisés */
-byte START_DIV_0_OF_1[8] = {
+static byte START_DIV_0_OF_1[8] = {
     B01111,
     B11000,
     B10000,
@@ -19,7 +19,7 @@ byte START_DIV_0_OF_1[8] = {
     B11000,
     B01111}; // Char début 0 / 1
 
-byte START_DIV_1_OF_1[8] = {
+static byte START_DIV_1_OF_1[8] = {
     B01111,
     B11000,
     B10011,
@@ -29,7 +29,7 @@ byte START_DIV_1_OF_1[8] = {
     B11000,
     B01111}; // Char début 1 / 1
 
-byte DIV_0_OF_2[8] = {
+static byte DIV_0_OF_2[8] = {
     B11111,
     B00000,
     B00000,
@@ -39,7 +39,7 @@ byte DIV_0_OF_2[8] = {
     B00000,
     B11111}; // Char milieu 0 / 2
 
-byte DIV_1_OF_2[8] = {
+static byte DIV_1_OF_2[8] = {
     B11111,
     B00000,
     B11000,
@@ -49,7 +49,7 @@ byte DIV_1_OF_2[8] = {
     B00000,
     B11111}; // Char milieu 1 / 2
 
-byte DIV_2_OF_2[8] = {
+static byte DIV_2_OF_2[8] = {
     B11111,
     B00000,
     B11011,
@@ -59,7 +59,7 @@ byte DIV_2_OF_2[8] = {
     B00000,
     B11111}; // Char milieu 2 / 2
 
-byte END_DIV_0_OF_1[8] = {
+static byte END_DIV_0_OF_1[8] = {
     B11110,
     B00011,
     B00001,
@@ -69,7 +69,7 @@ byte END_DIV_0_OF_1[8] = {
     B00011,
     B11110}; // Char fin 0 / 1
 
-byte END_DIV_1_OF_1[8] = {
+static byte END_DIV_1_OF_1[8] = {
     B11110,
     B00011,
     B11001,
@@ -79,7 +79,6 @@ byte END_DIV_1_OF_1[8] = {
     B00011,
     B11110}; // Char fin 1 / 1
 
-
 #define PROGRESSBAR_CHARS_DEFINED
 
 /**
@@ -87,7 +86,7 @@ byte END_DIV_1_OF_1[8] = {
  *
  * @param percent Le pourcentage à afficher.
  */
-void draw_progressbar(byte percent)
+inline void draw_progressbar(byte percent)
 {
   /* Déplace le curseur sur la seconde ligne */
   lcd.setCursor(0, 1);
@@ -150,7 +149,7 @@ void draw_progressbar(byte percent)
   }
 }
 
-void draw_starting_animation(String starting_message, int dly)
+inline void draw_starting_animation(String starting_message, int dly)
 {
   for (int i = 0; i < 20; i++)
   {

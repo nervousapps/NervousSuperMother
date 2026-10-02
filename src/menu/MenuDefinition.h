@@ -6,7 +6,7 @@
 
 extern LCDMenuLib2_menu LCDML_0;
 
-#define _LCDML_DISP_cnt 19
+#define _LCDML_DISP_cnt 22
 
 // ROOT
 LCDML_add(0, LCDML_0, 1, "SamplePlayer", NULL);
@@ -21,6 +21,9 @@ LCDML_add(8, LCDML_0_1_2, 6, "Loop Crossfade", UI_func_loop_crossfade);
 LCDML_add(9, LCDML_0_1_2, 7, "Loop Enabled", UI_func_loop_enabled);
 LCDML_add(10, LCDML_0_1, 3, "Banks", UI_func_banks);
 LCDML_add(11, LCDML_0_1, 4, "Trig/Sample", UI_func_trig_sample);
+LCDML_add(20, LCDML_0_1, 5, "Patch", NULL);
+LCDML_add(21, LCDML_0_1_5, 1, "Load", UI_func_patch_load);
+LCDML_add(22, LCDML_0_1_5, 2, "Save", UI_func_patch_save);
 
 LCDML_add(12, LCDML_0, 2, "Effects", NULL);
 LCDML_add(13, LCDML_0_2, 1, "Reverb", NULL);

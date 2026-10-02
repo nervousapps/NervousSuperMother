@@ -6,6 +6,7 @@
 #include "SamplePlayerScreens.h"
 #include "Settings.h"
 #include "SharedTypes.h"
+#include "custom-objects/wav_clip_loader.h"
 #include "display_utils.h"
 #include "idle_render.h"
 #include "main_utils.h"
@@ -107,6 +108,10 @@ bool sampleLoadSuccess = false;
 long loadingClipIndex = -1;
 int loadingRetryCount = 0;
 const char *loadingMessage = "!  Loading sample  !";
+WavClipLoader sampleClipLoader;
+char patchSamplePaths[NB_PLAYERS][100] = {};
+bool patchSampleLoadActive = false;
+byte nextPatchSampleIndex = 0;
 
 /**
  * Load a sample from the SD card.
@@ -115,19 +120,70 @@ const char *loadingMessage = "!  Loading sample  !";
  *
  * @throws ErrorType if the sample fails to load
  */
+AudioPlayClip *getPatchPlayerClip(byte playerIndex);
+
 void load_sd_sample(long clipIndex) {
   loadingClipIndex = clipIndex;
   loadingRetryCount = 0;
-  // Start recording
-  recordclips[clipIndex].startRecording();
-  // Play sample
-  inputwavs[clipIndex].play(editableBank[clipIndex]);
+  AudioPlayClip *clip = getPatchPlayerClip(clipIndex);
+  if (clip)
+    clip->stop();
+  sampleClipLoader.begin(editableBank[clipIndex], recordclips[clipIndex].getClip(),
+                         AUDIO_RECORD_CLIP_MAX_LENGTH);
   // Initialize non-blocking loading animation
   loadingAnimation.lastUpdate = 0;
   loadingAnimation.charIndex = 0;
   loadingAnimation.active = true;
   // Start EXTMEM clip-load spinner at col 19 row 2
   clipLoadSpinnerStart();
+}
+
+AudioPlayClip *getPatchPlayerClip(byte playerIndex) {
+  switch (playerIndex) {
+  case 0:
+    return &playclip1;
+  case 1:
+    return &playclip2;
+  case 2:
+    return &playclip3;
+  case 3:
+    return &playclip4;
+  default:
+    return nullptr;
+  }
+}
+
+void loadNextPatchSample() {
+  while (nextPatchSampleIndex < 4) {
+    byte playerIndex = nextPatchSampleIndex++;
+    if (patchSamplePaths[playerIndex][0] == '\0')
+      continue;
+
+    AudioPlayClip *clip = getPatchPlayerClip(playerIndex);
+    clip->stop();
+    load_sd_sample(playerIndex);
+    return;
+  }
+
+  patchSampleLoadActive = false;
+  memset(patchSamplePaths, 0, sizeof(patchSamplePaths));
+}
+
+void loadPlayerPatchSamples(const char *const samplePaths[8]) {
+  memset(patchSamplePaths, 0, sizeof(patchSamplePaths));
+  for (byte playerIndex = 0; playerIndex < NB_PLAYERS; playerIndex++) {
+    if (samplePaths[playerIndex][0] == '\0')
+      continue;
+
+    snprintf(patchSamplePaths[playerIndex], sizeof(patchSamplePaths[playerIndex]), "%s",
+             samplePaths[playerIndex]);
+    snprintf(editableBank[playerIndex], sizeof(editableBank[playerIndex]), "%s",
+             samplePaths[playerIndex]);
+  }
+
+  patchSampleLoadActive = true;
+  nextPatchSampleIndex = 0;
+  loadNextPatchSample();
 }
 
 /**
@@ -174,7 +230,9 @@ void setSpeed1(byte inputIndex, unsigned int value, int diffToPrevious) {
   (void)ctx; // Context used in T6 for parameter remapping
   speedMin1 = float(value) / float(32);
   playclip1.setSpeed(speedMin1);
-  device->updateLine(2, "SPEED 1 : " + String(speedMin1));
+  char displayValue[5];
+  snprintf(displayValue, sizeof(displayValue), "%.1f", speedMin1);
+  notifyHardwareParameter(5, "SPD", displayValue, (long)(speedMin1 * 100.0f), 0);
   settings.getData().speedMin1 = static_cast<uint16_t>(speedMin1 / 5.0f * 65535.0f);
   settings.save();
 }
@@ -182,7 +240,9 @@ void setSpeed1(byte inputIndex, unsigned int value, int diffToPrevious) {
 void setStart1(byte inputIndex, unsigned int value, int diffToPrevious) {
   float valflo = float(value) / float(127);
   playclip1.setStartPoint(valflo);
-  device->updateLine(2, "START 1 : " + String(valflo));
+  char displayValue[5];
+  snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(valflo * 100));
+  notifyHardwareParameter(-1, "STA", displayValue, 0);
 }
 
 void setEnd1(byte inputIndex, unsigned int value, int diffToPrevious) {
@@ -191,7 +251,9 @@ void setEnd1(byte inputIndex, unsigned int value, int diffToPrevious) {
   (void)ctx; // Context used in T6 for parameter remapping
   float valflo = float(value) / float(127);
   playclip1.setEndPoint(valflo);
-  device->updateLine(2, "END 1 : " + String(valflo));
+  char displayValue[5];
+  snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(valflo * 100));
+  notifyHardwareParameter(-1, "END", displayValue, 0);
 }
 
 void setLoopStartPoint1(byte inputIndex, unsigned int value, int diffToPrevious) {
@@ -200,7 +262,9 @@ void setLoopStartPoint1(byte inputIndex, unsigned int value, int diffToPrevious)
   (void)ctx; // Context used in T6 for parameter remapping
   float valflo = float(value) / float(127);
   playclip1.setLoopStartPoint(valflo);
-  device->updateLine(2, "LOOP START 1 : " + String(valflo));
+  char displayValue[5];
+  snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(valflo * 100));
+  notifyHardwareParameter(6, "LST", displayValue, (long)(valflo * 100.0f), 0);
 }
 
 void setLoopEndPoint1(byte inputIndex, unsigned int value, int diffToPrevious) {
@@ -209,7 +273,9 @@ void setLoopEndPoint1(byte inputIndex, unsigned int value, int diffToPrevious) {
   (void)ctx; // Context used in T6 for parameter remapping
   float valflo = float(value) / float(127);
   playclip1.setLoopEndPoint(valflo);
-  device->updateLine(2, "LOOP END 1 : " + String(valflo));
+  char displayValue[5];
+  snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(valflo * 100));
+  notifyHardwareParameter(-1, "LND", displayValue, 0);
 }
 
 void setLoopCrossfade1(byte inputIndex, unsigned int value, int diffToPrevious) {
@@ -218,7 +284,9 @@ void setLoopCrossfade1(byte inputIndex, unsigned int value, int diffToPrevious) 
   (void)ctx; // Context used in T6 for parameter remapping
   float valflo = float(value) / float(127);
   playclip1.setLoopCrossFade(valflo);
-  device->updateLine(2, "LOOP CROSS 1 : " + String(valflo));
+  char displayValue[5];
+  snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(valflo * 100));
+  notifyHardwareParameter(-1, "XFD", displayValue, 0);
 }
 
 // Player 2 slider handlers (mirrors player 1 on slides 5-8)
@@ -228,7 +296,9 @@ void setStart2(byte inputIndex, unsigned int value, int diffToPrevious) {
   (void)ctx; // Context used in T6 for parameter remapping
   float valflo = float(value) / float(127);
   playclip2.setStartPoint(valflo);
-  device->updateLine(2, "START 2 : " + String(valflo));
+  char displayValue[5];
+  snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(valflo * 100));
+  notifyHardwareParameter(-1, "STA", displayValue, 0);
 }
 
 void setEnd2(byte inputIndex, unsigned int value, int diffToPrevious) {
@@ -237,7 +307,9 @@ void setEnd2(byte inputIndex, unsigned int value, int diffToPrevious) {
   (void)ctx; // Context used in T6 for parameter remapping
   float valflo = float(value) / float(127);
   playclip2.setEndPoint(valflo);
-  device->updateLine(2, "END 2 : " + String(valflo));
+  char displayValue[5];
+  snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(valflo * 100));
+  notifyHardwareParameter(-1, "END", displayValue, 0);
 }
 
 void setSpeed2(byte inputIndex, unsigned int value, int diffToPrevious) {
@@ -246,7 +318,9 @@ void setSpeed2(byte inputIndex, unsigned int value, int diffToPrevious) {
   (void)ctx; // Context used in T6 for parameter remapping
   speedMin2 = float(value) / float(32);
   playclip2.setSpeed(speedMin2);
-  device->updateLine(2, "SPEED 2 : " + String(speedMin2));
+  char displayValue[5];
+  snprintf(displayValue, sizeof(displayValue), "%.1f", speedMin2);
+  notifyHardwareParameter(5, "SPD", displayValue, (long)(speedMin2 * 100.0f), 4);
   settings.getData().speedMin2 = static_cast<uint16_t>(speedMin2 / 5.0f * 65535.0f);
   settings.save();
 }
@@ -257,13 +331,17 @@ void setLoopStartPoint2(byte inputIndex, unsigned int value, int diffToPrevious)
   (void)ctx; // Context used in T6 for parameter remapping
   float valflo = float(value) / float(127);
   playclip2.setLoopStartPoint(valflo);
-  device->updateLine(2, "LOOP START 2 : " + String(valflo));
+  char displayValue[5];
+  snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(valflo * 100));
+  notifyHardwareParameter(6, "LST", displayValue, (long)(valflo * 100.0f), 4);
 }
 
 void setPan1(byte inputIndex, unsigned int value, int diffToPrevious) {
   player1Pan = 1.0f - value / 127.0f;
   setPlayerPan(0, player1Pan);
-  device->updateLine(2, "PAN 1 : " + String(player1Pan, 2));
+  char displayValue[5];
+  snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(player1Pan * 100));
+  notifyHardwareParameter(4, "PAN", displayValue, (long)(player1Pan * 100.0f), 0);
   settings.getData().player1Pan = static_cast<uint16_t>(player1Pan * 1023.0f);
   settings.getData().playerPan[0] = static_cast<uint16_t>(player1Pan * 1023.0f);
   settings.save();
@@ -272,7 +350,9 @@ void setPan1(byte inputIndex, unsigned int value, int diffToPrevious) {
 void setPan2(byte inputIndex, unsigned int value, int diffToPrevious) {
   player2Pan = 1.0f - value / 127.0f;
   setPlayerPan(1, player2Pan);
-  device->updateLine(2, "PAN 2 : " + String(player2Pan, 2));
+  char displayValue[5];
+  snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(player2Pan * 100));
+  notifyHardwareParameter(4, "PAN", displayValue, (long)(player2Pan * 100.0f), 1);
   settings.getData().player2Pan = static_cast<uint16_t>(player2Pan * 1023.0f);
   settings.getData().playerPan[1] = static_cast<uint16_t>(player2Pan * 1023.0f);
   settings.save();
@@ -280,7 +360,7 @@ void setPan2(byte inputIndex, unsigned int value, int diffToPrevious) {
 
 void setLoop1(byte inputIndex, bool value) {
   playclip1.loop(value);
-  device->updateLine(2, "LOOP ENABLED 1 : " + String(value));
+  notifyHardwareParameter(-1, "LOP", value ? "ON" : "OFF", 0);
 }
 
 /** Encoder 0 handlers — navigate screens with direction awareness.
@@ -425,36 +505,11 @@ void updateLoadingAnimation() {
   if (!loadingAnimation.active || loadingClipIndex < 0)
     return;
 
-  // Check if sample loading is complete
-  if (!inputwavs[loadingClipIndex].isPlaying()) {
-    recordclips[loadingClipIndex].stopRecording();
-
-    // Check if sample was recorded correctly
-    if (recordclips[loadingClipIndex].getClip() != NULL &&
-        recordclips[loadingClipIndex].getClipLength() >= 10) {
-      // Set the clip for the corresponding player
-      switch (loadingClipIndex) {
-      case 0:
-        playclip1.noteOff();
-        playclip1.setClip(recordclips[loadingClipIndex].getClip(),
-                          recordclips[loadingClipIndex].getClipLength());
-        break;
-      case 1:
-        playclip2.noteOff();
-        playclip2.setClip(recordclips[loadingClipIndex].getClip(),
-                          recordclips[loadingClipIndex].getClipLength());
-        break;
-      case 2:
-        playclip3.noteOff();
-        playclip3.setClip(recordclips[loadingClipIndex].getClip(),
-                          recordclips[loadingClipIndex].getClipLength());
-        break;
-      case 3:
-        playclip4.noteOff();
-        playclip4.setClip(recordclips[loadingClipIndex].getClip(),
-                          recordclips[loadingClipIndex].getClipLength());
-        break;
-      }
+  sampleClipLoader.update();
+  if (sampleClipLoader.isFinished()) {
+    AudioPlayClip *clip = getPatchPlayerClip(loadingClipIndex);
+    if (sampleClipLoader.wasSuccessful() && clip) {
+      clip->setClip(recordclips[loadingClipIndex].getClip(), sampleClipLoader.lengthBlocks());
       sampleLoadSuccess = true;
       sampleLoadSuccessTimer = 0;
     } else {
@@ -467,6 +522,8 @@ void updateLoadingAnimation() {
     // Stop EXTMEM clip-load spinner
     clipLoadSpinnerStop();
     device->refreshDisplay(true);
+    if (patchSampleLoadActive)
+      loadNextPatchSample();
     return;
   }
 }
@@ -620,9 +677,6 @@ void initSpHandlers() {
   device->setHandleCVChange(3, onCV);
 
   device->setHandleSwitchChange(0, setLoop1);
-
-  // Custom display refresh and screen render callback removed (ScreenManager deleted)
-  device->updateLine(1, directoriesList[numDirectory].directory);
 
   MIDI.setHandleNoteOff(OnNoteOff);
   MIDI.setHandleNoteOn(OnNoteOn);

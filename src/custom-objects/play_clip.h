@@ -122,7 +122,11 @@ public:
     this->clip = clip;
     this->clipLength = length;
     currentBlock = 0;
+    startPoint = 0;
     endPoint = length;
+    loopStartPoint = 0;
+    loopEndPoint = length;
+    crossFadeLength = (loopEndPoint - loopStartPoint) * crossFade;
     limit = length;
     __enable_irq();
   }
@@ -208,6 +212,9 @@ public:
   }
   float getLoopCrossFade() const {
     return crossFade;
+  }
+  float getSpeed() const {
+    return speed;
   }
   // Sets the playback speed. 1.0 is normal speed, 0.5 is half speed, 2.0 is double speed...etc.
   void setSpeed(float speed) {

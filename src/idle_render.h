@@ -4,6 +4,7 @@
 #include "Settings.h"
 #include "SharedTypes.h"
 #include <Arduino.h>
+#include <ctype.h>
 #include <LCDMenuLib2.h>
 #include <LiquidCrystal.h>
 #include <NervousSuperMother.h>
@@ -66,10 +67,11 @@ inline void idle_render() {
   if (menuActive)
     return;
 
-  char line1[21];
+  char line1[67];
   char line2[21];
-  memset(line1, ' ', 20);
+  memset(line1, ' ', sizeof(line1) - 1);
   memset(line2, ' ', 20);
+  line1[sizeof(line1) - 1] = '\0';
   line1[20] = '\0';
   line2[20] = '\0';
 
@@ -90,18 +92,25 @@ inline void idle_render() {
       if (itemIndex < itemCount) {
         const char *name = selectingBank ? directoriesList[itemIndex].directory.c_str()
                                          : directoriesList[numDirectory].files[itemIndex].c_str();
-        size_t nameLength = strlen(name);
-        size_t maxNameLength = row == 1 ? 17 : 18;
         bool selected = itemIndex == selectedIndex;
-        if (selected && maxNameLength > 17)
-          maxNameLength = 17;
+        size_t nameLength = strlen(name);
+        size_t maxNameLength = 18;
         if (nameLength > maxNameLength)
           nameLength = maxNameLength;
-        memcpy(displayLine + 1, name, nameLength);
-        if (selected)
-          displayLine[1 + nameLength] = '>';
+        for (size_t column = 0; column < nameLength; column++) {
+          unsigned char character = (unsigned char)name[column];
+          displayLine[column + 1] = selected ? (char)toupper(character)
+                                             : (char)tolower(character);
+        }
       }
     }
+  } else if (idleNavState == NAV_PLAYER_SELECT) {
+    memcpy(line1, "select", 6);
+    memcpy(line2, "a player    ", 8);
+    line2[12] = (char)0x7E;
+    line2[13] = (char)0x7E;
+    line2[14] = (char)0x7E;
+    line2[15] = (char)0x7E;
   } else {
     snprintf(line1, sizeof(line1), "->%s", directoriesList[numDirectory].directory.c_str());
     const char *sampleName = "";

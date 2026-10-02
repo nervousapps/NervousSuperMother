@@ -118,6 +118,7 @@ static void prepareMenuEditor(uint8_t functionId) {
 
   menuEncoder0Editing = true;
   menuEditorFunction = functionId;
+  LCDML.FUNC_setLoopInterval(20);
   if (UI_menuFunctionHasPlayer(functionId)) {
     device->updateEncodeursMaxValue(1, 7);
     device->updateEncodeursValue(1, player_index);
@@ -231,7 +232,9 @@ static void menuButton1DoublePressed(byte inputIndex) {
 static void menuButton1LongPressed(byte inputIndex) {
   pendingButtonPress[1] = false;
   pendingButtonPress[0] = false;
-  idleNavHandleLongPress();
+  if (!menuActive) {
+    idleNavHandleLongPress();
+  }
   menuActive = false;
   resetMenuEncoder0();
   device->updateEncodeursMaxValue(1, 7);

@@ -38,8 +38,10 @@ extern AudioMixer4 samplemixR;
 extern AudioPlayClip playclip1;
 extern AudioPlayClip playclip2;
 extern AudioRecordClip *recordclips;
+extern long loadingClipIndex;
 extern void load_sd_sample(long clipIndex);
 extern void sampleplay(byte inputIndex);
+extern AudioPlaySdWav *playsdwavs;
 
 extern float fxReverbTime;
 extern float fxReverbLevel;
@@ -74,7 +76,7 @@ static void drawMenuValueBar(byte percent, const char *valueLabel, bool playerSc
     percent = 100;
 
   byte barWidth = playerScoped ? 14 : 16;
-  device->drawBarGraph(2, 0, barWidth, percent);
+  device->drawBarGraph(1, 0, barWidth, percent);
   lcd.setCursor(barWidth, 1);
   lcd.print(playerScoped ? "     " : "    ");
   lcd.setCursor(barWidth, 1);
@@ -144,7 +146,7 @@ void UI_menuSelectPlayer(uint8_t selectedPlayer) {
 
   switch (functionId) {
   case 3:
-    value = playerVolume[player_index] * 10;
+    value = playerVolume[player_index];
     title = "Vol P%ld";
     break;
   case 4:
@@ -185,6 +187,54 @@ void UI_menuSelectPlayer(uint8_t selectedPlayer) {
   lcd.print(label);
   lcd.setCursor(19, 1);
   lcd.print(player_index + 1);
+}
+
+void UI_menuRefreshHardwareParameter(uint8_t functionId) {
+  char valueLabel[6];
+
+  switch (functionId) {
+  case 4: {
+    float pan = playerPan[player_index];
+    snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(pan * 100.0f));
+    drawMenuPanBar((byte)(100.0f - pan * 100.0f), valueLabel);
+    break;
+  }
+  case 5: {
+    float speed = (player_index < 4) ? speedMin1 : speedMin2;
+    snprintf(valueLabel, sizeof(valueLabel), "%.2fx", speed);
+    drawMenuValueBar((byte)(speed * 20.0f), valueLabel, true);
+    break;
+  }
+  case 6: {
+    AudioPlayClip &clip = getPlayerClip(player_index);
+    float loopStart = clip.getLoopStartNormalized();
+    snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(loopStart * 100.0f));
+    drawMenuValueBar((byte)(loopStart * 100.0f), valueLabel, true);
+    break;
+  }
+  case 14:
+    snprintf(valueLabel, sizeof(valueLabel), "%.1fs", fxReverbTime);
+    drawMenuValueBar((byte)((fxReverbTime - REVERB_TIME_MIN) * 100.0f /
+                            (REVERB_TIME_MAX - REVERB_TIME_MIN)),
+                     valueLabel);
+    break;
+  case 15:
+    snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(fxReverbLevel * 100.0f));
+    drawMenuValueBar((byte)(fxReverbLevel * 100.0f), valueLabel);
+    break;
+  case 16:
+    snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(fxReverbDamping * 100.0f));
+    drawMenuValueBar((byte)(fxReverbDamping * 100.0f), valueLabel);
+    break;
+  case 17:
+    snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(playerToFxSend * 100.0f));
+    drawMenuValueBar((byte)(playerToFxSend * 100.0f), valueLabel);
+    break;
+  case 18:
+    snprintf(valueLabel, sizeof(valueLabel), "%.1f", fxInputGain);
+    drawMenuValueBar((byte)(fxInputGain * 100.0f / INPUT_GAIN_MAX), valueLabel);
+    break;
+  }
 }
 
 // ============================================================
@@ -243,13 +293,13 @@ void UI_func_player_volume(uint8_t param) {
   static byte lastPercent = 255;
 
   if (LCDML.FUNC_setup()) {
-    setMenuEncoder0(100, (long)(playerVolume[player_index] * 10)); // stored as 0-10
+    setMenuEncoder0(100, playerVolume[player_index]);
     lastEncVal = nmmEnc0Val;
     lcd.clear();
     lcd.setCursor(0, 0);
     lcd.print("Vol P");
     lcd.print(player_index + 1);
-    byte pct = (byte)(playerVolume[player_index] * 10);
+    byte pct = (byte)playerVolume[player_index];
     char valueLabel[6];
     snprintf(valueLabel, sizeof(valueLabel), "%u%%", pct);
     drawMenuValueBar(pct, valueLabel, true);
@@ -259,10 +309,10 @@ void UI_func_player_volume(uint8_t param) {
   if (LCDML.FUNC_loop()) {
     if (nmmEnc0Val != lastEncVal) {
       lastEncVal = nmmEnc0Val;
-      int vol = constrain(nmmEnc0Val / 10, 0, 10); // 0-100 -> 0-10
+      int vol = constrain(nmmEnc0Val, 0, 100);
       playerVolume[player_index] = vol;
-      amplifiers[player_index].gain(vol);
-      byte pct = (byte)(vol * 10);
+      amplifiers[player_index].gain(vol / 10.0f);
+      byte pct = (byte)vol;
       if (pct != lastPercent) {
         char valueLabel[6];
         snprintf(valueLabel, sizeof(valueLabel), "%u%%", pct);
@@ -300,7 +350,7 @@ void UI_func_player_pan(uint8_t param) {
     lcd.print(player_index + 1);
     char valueLabel[6];
     snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(pan * 100));
-    drawMenuPanBar((byte)(pan * 100), valueLabel);
+    drawMenuPanBar((byte)(100-(pan * 100)), valueLabel);
   }
 
   if (LCDML.FUNC_loop()) {
@@ -311,7 +361,7 @@ void UI_func_player_pan(uint8_t param) {
       settings.getData().playerPan[player_index] = (uint16_t)(pan * 1023.0f);
       char valueLabel[6];
       snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(pan * 100));
-      drawMenuPanBar((byte)(pan * 100), valueLabel);
+      drawMenuPanBar((byte)(100-(pan * 100)), valueLabel);
     }
 
     if (LCDML.BT_checkEnter() || LCDML.BT_checkQuit()) {
@@ -702,6 +752,175 @@ void UI_func_trig_sample(uint8_t param) {
 }
 
 // ============================================================
+// Player patches: one SD sample path per patch
+// ============================================================
+
+static const char *PATCH_DIRECTORY = "/PATCHES";
+static const byte PATCH_SLOT_COUNT = 10;
+static byte selectedPatchSlot = 0;
+
+static void buildPatchPath(byte patchSlot, char *patchPath, size_t patchPathSize) {
+  snprintf(patchPath, patchPathSize, "%s/PATCH%02u.patch", PATCH_DIRECTORY, patchSlot + 1);
+}
+
+static bool patchSlotExists(byte patchSlot) {
+  char patchPath[32];
+  buildPatchPath(patchSlot, patchPath, sizeof(patchPath));
+  return hasSD && SD.exists(patchPath);
+}
+
+static void renderPatchSlotScreen(const char *action) {
+  lcd.clear();
+  lcd.setCursor(0, 0);
+  lcd.print(action);
+  lcd.print(" PATCH ");
+  if (selectedPatchSlot + 1 < 10)
+    lcd.print('0');
+  lcd.print(selectedPatchSlot + 1);
+  lcd.setCursor(0, 1);
+  if (strcmp(action, "SAVE") == 0) {
+    lcd.print(patchSlotExists(selectedPatchSlot) ? "Enter overwrites" : "Enter saves");
+  } else {
+    lcd.print(patchSlotExists(selectedPatchSlot) ? "Enter loads patch" : "Empty slot");
+  }
+}
+
+static bool readPatchSamplePaths(const char *patchPath, char samplePaths[8][100]) {
+  File patchFile = SD.open(patchPath, FILE_READ);
+  if (!patchFile)
+    return false;
+
+  bool valid = true;
+  for (byte player = 0; player < 8; player++) {
+    if (!patchFile.available()) {
+      valid = false;
+      break;
+    }
+
+    String samplePath = patchFile.readStringUntil('\n');
+    samplePath.trim();
+    if (samplePath.length() >= sizeof(samplePaths[player])) {
+      valid = false;
+      break;
+    }
+    if (samplePath.length() > 0 &&
+        (!samplePath.startsWith("/SAMPLES/") || !SD.exists(samplePath.c_str()) ||
+         (player < 4 && recordclips[player].getClip() == NULL))) {
+      valid = false;
+      break;
+    }
+    snprintf(samplePaths[player], sizeof(samplePaths[player]), "%s", samplePath.c_str());
+  }
+
+  patchFile.close();
+  return valid;
+}
+
+void UI_func_patch_load(uint8_t param) {
+  if (LCDML.FUNC_setup()) {
+    selectedPatchSlot = 0;
+    device->updateEncodeursMaxValue(0, PATCH_SLOT_COUNT - 1);
+    device->updateEncodeursValue(0, selectedPatchSlot);
+    nmmEnc0Val = selectedPatchSlot;
+    renderPatchSlotScreen("LOAD");
+  }
+
+  if (LCDML.FUNC_loop()) {
+    if (nmmEnc0Val != selectedPatchSlot) {
+      selectedPatchSlot = constrain(nmmEnc0Val, 0, PATCH_SLOT_COUNT - 1);
+      device->updateEncodeursValue(0, selectedPatchSlot);
+      renderPatchSlotScreen("LOAD");
+    }
+
+    if (LCDML.BT_checkEnter()) {
+      if (patchSlotExists(selectedPatchSlot) && loadingClipIndex < 0) {
+        char patchPath[32];
+        buildPatchPath(selectedPatchSlot, patchPath, sizeof(patchPath));
+        char samplePaths[8][100] = {};
+        if (readPatchSamplePaths(patchPath, samplePaths)) {
+          const char *samplePathPointers[8];
+          for (byte player = 0; player < 8; player++)
+            samplePathPointers[player] = samplePaths[player];
+          loadPlayerPatchSamples(samplePathPointers);
+        } else {
+          lcd.clear();
+          lcd.print("Patch invalid/missing");
+        }
+      } else if (!patchSlotExists(selectedPatchSlot)) {
+        lcd.setCursor(0, 1);
+        lcd.print("Empty slot        ");
+      }
+      LCDML.FUNC_goBackToMenu();
+    }
+
+    if (LCDML.BT_checkQuit())
+      LCDML.FUNC_goBackToMenu();
+  }
+}
+
+void UI_func_patch_save(uint8_t param) {
+  if (LCDML.FUNC_setup()) {
+    selectedPatchSlot = 0;
+    device->updateEncodeursMaxValue(0, PATCH_SLOT_COUNT - 1);
+    device->updateEncodeursValue(0, selectedPatchSlot);
+    nmmEnc0Val = selectedPatchSlot;
+    renderPatchSlotScreen("SAVE");
+  }
+
+  if (LCDML.FUNC_loop()) {
+    if (nmmEnc0Val != selectedPatchSlot) {
+      selectedPatchSlot = constrain(nmmEnc0Val, 0, PATCH_SLOT_COUNT - 1);
+      device->updateEncodeursValue(0, selectedPatchSlot);
+      renderPatchSlotScreen("SAVE");
+    }
+
+    if (LCDML.BT_checkEnter()) {
+      bool hasSamples = false;
+      bool saveReady = hasSD;
+      for (byte player = 0; player < 8; player++) {
+        if (editableBank[player][0] != '\0') {
+          hasSamples = true;
+          if (!SD.exists(editableBank[player]))
+            saveReady = false;
+        }
+      }
+
+      saveReady = saveReady && hasSamples;
+
+      if (!saveReady) {
+        lcd.setCursor(0, 1);
+        lcd.print(hasSD ? "No valid samples  " : "SD unavailable   ");
+      } else {
+        if (!SD.exists(PATCH_DIRECTORY))
+          SD.mkdir(PATCH_DIRECTORY);
+
+        char patchPath[32];
+        buildPatchPath(selectedPatchSlot, patchPath, sizeof(patchPath));
+        if (SD.exists(patchPath))
+          SD.remove(patchPath);
+
+        File patchFile = SD.open(patchPath, FILE_WRITE);
+        if (patchFile) {
+          for (byte player = 0; player < 8; player++)
+            patchFile.println(editableBank[player]);
+          patchFile.close();
+          lcd.setCursor(0, 1);
+          lcd.print("Patch saved       ");
+        } else {
+          lcd.setCursor(0, 1);
+          lcd.print("Save failed       ");
+        }
+      }
+
+      LCDML.FUNC_goBackToMenu();
+    }
+
+    if (LCDML.BT_checkQuit())
+      LCDML.FUNC_goBackToMenu();
+  }
+}
+
+// ============================================================
 // 11. Reverb Time FUNC (Wave 5)
 // ============================================================
 
@@ -944,7 +1163,7 @@ void UI_func_main_screen(uint8_t param) {
   if (LCDML.FUNC_setup()) {
     // Initialize encoder 1 for player selection (0-7)
     device->updateEncodeursMaxValue(1, 7);
-    device->updateEncodeursValue(1, 0);
+    device->updateEncodeursValue(1, player_index);
 
     // Initial display
     idle_render();

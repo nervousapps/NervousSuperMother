@@ -26,8 +26,8 @@ SOFTWARE.*/
 #include "AudioUtility.h"
 
 // Record an audio clip into to EXTMEM
-// 10000 approx 30 sec of audio
-#define AUDIO_RECORD_CLIP_MAX_LENGTH 10000 // about 30 seconds of audio
+// Four clip buffers must fit in the Teensy 4.1's 8 MB PSRAM.
+#define AUDIO_RECORD_CLIP_MAX_LENGTH 7600 // about 22 seconds of audio
 
 class AudioRecordClip : public AudioStream
 {
@@ -49,7 +49,7 @@ public:
     virtual void update(void)
     {
         // record incoming audio data into EXTMEM
-        if (isRecording)
+        if (isRecording && clip != NULL)
         {
             audio_block_t *block;
             block = receiveReadOnly(0);
@@ -82,7 +82,7 @@ public:
     void startRecording(void)
     {
         __disable_irq();
-        isRecording = true;
+        isRecording = clip != NULL;
         currentBlock = 0;
         __enable_irq();
     }

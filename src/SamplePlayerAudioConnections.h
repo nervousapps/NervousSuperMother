@@ -19,7 +19,6 @@ AudioPlaySdWav *playsdwavs = new AudioPlaySdWav[NB_PLAYERS / 2];
 
 // Charge wav to array block
 AudioRecordClip *recordclips = new AudioRecordClip[NB_PLAYERS / 2];
-AudioPlaySdWav *inputwavs = new AudioPlaySdWav[NB_PLAYERS / 2];
 
 AudioAmplifier *amplifiers = new AudioAmplifier[NB_PLAYERS];
 
@@ -84,11 +83,5 @@ AudioConnection postmixToMainR(sp_postmix_amp_R, 0, main_amplifier_R, 0);
 // samplemixExtraL/R -> main_amplifier_L/R (ch1)
 AudioConnection spExtraToMasterL(samplemixExtraL, 0, main_amplifier_L, 1);
 AudioConnection spExtraToMasterR(samplemixExtraR, 0, main_amplifier_R, 1);
-
-// inputwavs[i] -> recordclips[i] for SD input recording
-AudioConnection inputpatchCord0(inputwavs[0], recordclips[0]);
-AudioConnection inputpatchCord1(inputwavs[1], recordclips[1]);
-AudioConnection inputpatchCord2(inputwavs[2], recordclips[2]);
-AudioConnection inputpatchCord3(inputwavs[3], recordclips[3]);
 
 #endif

@@ -27,8 +27,8 @@ struct AppSettings {
   uint16_t magic;  // Magic bytes for corruption detection (0x4E56)
   uint8_t version; // Settings version (for future migrations)
 
-  // Player volumes (default 5 for all players)
-  int8_t playerVolume[8]; // int8_t range: -128 to 127, sufficient for 0-127 values
+  // Player volumes (0-100%, default 50%)
+  int8_t playerVolume[8];
 
   // Pan settings (0.0-1.0 mapped to 0-1023)
   uint16_t player1Pan; // Default: 512 (0.5f)
@@ -61,11 +61,11 @@ struct AppSettings {
   // Constructor to initialize defaults
   AppSettings() {
     magic = SETTINGS_MAGIC;
-    version = 2;
+    version = 3;
 
-    // Player volumes default to 5
+    // Player volumes default to 50%
     for (int i = 0; i < 8; i++) {
-      playerVolume[i] = 5;
+      playerVolume[i] = 50;
     }
 
     // Pan defaults to center (0.5f = 512)
@@ -118,14 +118,19 @@ public:
     if (data.magic != SETTINGS_MAGIC) {
       // Corrupted or uninitialized EEPROM - use defaults
       data = AppSettings();
-    } else if (data.version == 1) {
-      for (int i = 0; i < 4; i++) {
-        data.playerPan[i] = data.player1Pan;
-        data.playerPan[i + 4] = data.player2Pan;
+    } else if (data.version == 1 || data.version == 2) {
+      if (data.version == 1) {
+        for (int i = 0; i < 4; i++) {
+          data.playerPan[i] = data.player1Pan;
+          data.playerPan[i + 4] = data.player2Pan;
+        }
       }
-      data.version = 2;
+      for (int i = 0; i < 8; i++) {
+        data.playerVolume[i] = constrain(data.playerVolume[i], 0, 10) * 10;
+      }
+      data.version = 3;
       EEPROM.put(EEPROM_SETTINGS_ADDR, data);
-    } else if (data.version != 2) {
+    } else if (data.version != 3) {
       data = AppSettings();
     }
 

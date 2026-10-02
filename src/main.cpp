@@ -5,7 +5,6 @@
 
 #include <NervousSuperMother.h>
 
-// Motherboard
 #ifndef DEVICE
 #define DEVICE
 NervousSuperMother *device = NervousSuperMother::getInstance();
@@ -21,7 +20,6 @@ MIDI_CREATE_DEFAULT_INSTANCE();
 #include "idle_render.h"
 // clang-format on
 
-elapsedMillis volumeTimeout;
 float previousVolume = 0;
 
 bool menuActive = false;
@@ -30,22 +28,72 @@ long nmmEnc1Val = 0;
 float nmmMasterVolume = 0.8f;
 bool volumePotChanged = false;
 unsigned long volumePotChangedAt = 0;
+bool hardwareParameterVisible = false;
+char hardwareParameterLabel[4] = {};
+char hardwareParameterValue[4] = {};
+unsigned long hardwareParameterChangedAt = 0;
+
+void renderHardwareParameterOverlay() {
+  if (hardwareParameterVisible && millis() - hardwareParameterChangedAt >= 500) {
+    hardwareParameterVisible = false;
+    if (!menuActive) {
+      lcd.setCursor(15, 0);
+      lcd.print("   ");
+      lcd.setCursor(15, 1);
+      lcd.print("   ");
+    }
+    return;
+  }
+
+  if (menuActive || !hardwareParameterVisible) {
+    return;
+  }
+
+  lcd.setCursor(15, 0);
+  lcd.print(hardwareParameterLabel);
+  lcd.setCursor(15, 1);
+  lcd.print(hardwareParameterValue);
+}
+
+void notifyHardwareParameter(int menuFunctionId, const char *label, const char *value,
+                             long encoderValue, int hardwarePlayer) {
+  if (menuActive) {
+    if (menuFunctionId < 0 || LCDML.FUNC_getID() != menuFunctionId) {
+      return;
+    }
+    if (menuFunctionId == 4 && hardwarePlayer != player_index) {
+      return;
+    }
+    if ((menuFunctionId == 5 || menuFunctionId == 6) &&
+        ((hardwarePlayer == 0 && player_index >= 4) ||
+         (hardwarePlayer == 4 && player_index < 4))) {
+      return;
+    }
+    nmmEnc0Val = encoderValue;
+    device->updateEncodeursValue(0, encoderValue);
+    UI_menuRefreshHardwareParameter(menuFunctionId);
+    return;
+  }
+
+  memset(hardwareParameterLabel, ' ', 3);
+  memset(hardwareParameterValue, ' ', 3);
+  memcpy(hardwareParameterLabel, label, min(strlen(label), (size_t)3));
+  memcpy(hardwareParameterValue, value, min(strlen(value), (size_t)3));
+  hardwareParameterVisible = true;
+  hardwareParameterChangedAt = millis();
+}
 
 void onVolChange(float value) {
   if (abs(value - previousVolume) < 2.0f) {
     return;
   }
   previousVolume = value;
-  volumeTimeout = 0;
   nmmMasterVolume = constrain(value / 798.0 + 0.1, 0.0f, 1.0f);
   volumePotChanged = true;
   volumePotChangedAt = millis();
-  if (!menuActive && idleNavState == NAV_PLAYER_SELECT) {
-    String line = "       VOLUME       ";
-    Serial.println(line);
-    device->updateLine(1, line);
-    device->drawBarGraph(1, 0, 20, (byte)(value / 7));
-  }
+  char volumeLabel[6];
+  snprintf(volumeLabel, sizeof(volumeLabel), "%u%%", (unsigned)(nmmMasterVolume * 100));
+  notifyHardwareParameter(-1, "VOL", volumeLabel, 0);
   sgtl5000_1.volume(nmmMasterVolume);
   input_amplifier_L.gain(value / 500);
   input_amplifier_R.gain(value / 500);
@@ -67,7 +115,7 @@ void setup() {
   analogReadResolution(10);
   analogReadAveraging(16);
 
-  AudioMemory(1024);
+  AudioMemory(1400);
 
   AudioNoInterrupts();
 
@@ -99,15 +147,15 @@ void setup() {
 
   setupSampleplayer();
 
-  // Initialize effects audio (reverb, mixers, etc.)
   setupEffectsProcessor();
 
   initLCDMenu();
+  device->setCustomDisplayRefresh(renderHardwareParameterOverlay);
 
   // Jump to main screen (idle screen with nav state machine)
   LCDML.OTHER_jumpToFunc(UI_func_main_screen);
+  idle_render();
 
-  // --- Slider and pot hardware handlers (Sample Player) ---
   device->setHandleMuxControlChange(SLIDE1, setStart1);
   device->setHandleMuxControlChange(SLIDE2, setEnd1);
   device->setHandleMuxControlChange(SLIDE3, setSpeed1);
@@ -119,7 +167,6 @@ void setup() {
   device->setHandleMuxControlChange(POT1, setPan1);
   device->setHandleMuxControlChange(POT2, setPan2);
 
-  // --- Reverb hardware handlers (Effects) ---
   device->setHandleMuxControlChange(SLIDE9, fxReverbDampingHandler);
   device->setHandleMuxControlChange(SLIDE10, fxReverbTimeHandler);
   device->setHandleMuxControlChange(POT4, fxPlayerToReverbSendHandler);
@@ -139,9 +186,7 @@ void loop() {
   device->update();
   LCDML.loop();
 
-  // Update async sample loading
   updateLoadingAnimation();
 
-  // Update clip load spinner
   clipLoadSpinnerUpdate();
 }

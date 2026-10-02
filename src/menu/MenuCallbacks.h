@@ -20,6 +20,8 @@ void UI_func_loop_crossfade(uint8_t param);
 void UI_func_loop_enabled(uint8_t param);
 void UI_func_banks(uint8_t param);
 void UI_func_trig_sample(uint8_t param);
+void UI_func_patch_load(uint8_t param);
+void UI_func_patch_save(uint8_t param);
 
 // Effects callbacks
 void UI_func_reverb_time(uint8_t param);
@@ -35,5 +37,6 @@ void UI_func_save_settings(uint8_t param);
 void UI_func_main_screen(uint8_t param);
 bool UI_menuFunctionHasPlayer(uint8_t functionId);
 void UI_menuSelectPlayer(uint8_t playerIndex);
+void UI_menuRefreshHardwareParameter(uint8_t functionId);
 
 #endif

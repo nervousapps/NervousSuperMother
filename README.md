@@ -92,8 +92,7 @@ I made the panel here : https://www.john-steel.com/
 - separate switch and potentiometers from sliders
 
 ## TODO SAMPLEPLAYER
-- add input audio recording ok
-- add all playclip settings
+- add input audio recording
 - add waveform UI
 - add filter, envelope and effects
 - settings menu per sample (volume, ...)

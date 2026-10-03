@@ -26,8 +26,6 @@ bool menuActive = false;
 long nmmEnc0Val = 0;
 long nmmEnc1Val = 0;
 float nmmMasterVolume = 0.8f;
-bool volumePotChanged = false;
-unsigned long volumePotChangedAt = 0;
 bool hardwareParameterVisible = false;
 char hardwareParameterLabel[4] = {};
 char hardwareParameterValue[4] = {};
@@ -88,12 +86,7 @@ void onVolChange(float value) {
     return;
   }
   previousVolume = value;
-  nmmMasterVolume = constrain(value / 798.0 + 0.1, 0.0f, 1.0f);
-  volumePotChanged = true;
-  volumePotChangedAt = millis();
-  char volumeLabel[6];
-  snprintf(volumeLabel, sizeof(volumeLabel), "%u%%", (unsigned)(nmmMasterVolume * 100));
-  notifyHardwareParameter(-1, "VOL", volumeLabel, 0);
+  nmmMasterVolume = constrain(value / 1024, 0.0f, 1.0f);
   sgtl5000_1.volume(nmmMasterVolume);
   input_amplifier_L.gain(value / 500);
   input_amplifier_R.gain(value / 500);
@@ -115,7 +108,7 @@ void setup() {
   analogReadResolution(10);
   analogReadAveraging(16);
 
-  AudioMemory(1400);
+  AudioMemory(1800);
 
   AudioNoInterrupts();
 
@@ -176,17 +169,27 @@ void setup() {
   // Encoder and button callbacks are registered by initLCDMenu().
 }
 
-void loop() {
-  if (volumePotChanged && (millis() - volumePotChangedAt >= 3000)) {
-    volumePotChanged = false;
-  }
+elapsedMillis fps;
 
+void loop() {
   MIDI.read();
   usbMIDI.read();
   device->update();
   LCDML.loop();
 
-  updateLoadingAnimation();
+  if (!hardwareParameterVisible && fps > 24) {
+    fps = 0;
+    if (peak_L.available()) {
+      uint8_t leftPeak = peak_L.read() * 100.0;
+      drawFullHeightGauge((byte)leftPeak, 16);
+    }
+    if (peak_R.available()) {
+      uint8_t rightPeak = peak_R.read() * 100.0;
+      drawFullHeightGauge((byte)rightPeak, 17);
+    }
+  }
+  
 
+  updateLoadingAnimation();
   clipLoadSpinnerUpdate();
 }

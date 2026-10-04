@@ -23,14 +23,6 @@ extern long player_index;
 extern bool hasSD;
 extern const char *sampleplayerBaseDir;
 extern char editableBank[8][100];
-extern float speedMin1;
-extern float speedMin2;
-extern bool playerLoop[8];
-extern int playerVolume[8];
-extern float player1Pan;
-extern float player2Pan;
-extern float playerPan[8];
-extern void setPlayerPan(byte playerIndex, float pan);
 extern Directories directoriesList[20];
 extern AudioAmplifier *amplifiers;
 extern AudioMixer4 samplemixL;
@@ -42,22 +34,17 @@ extern long loadingClipIndex;
 extern void load_sd_sample(long clipIndex);
 extern void sampleplay(byte inputIndex);
 extern AudioPlaySdWav *playsdwavs;
-
-extern float fxReverbTime;
-extern float fxReverbLevel;
-extern float fxReverbDamping;
-extern float playerToFxSend;
-extern float fxInputGain;
-extern void setFxReverbTime(float);
-extern void setFxReverbLevel(float);
-extern void setFxReverbDamping(float);
-extern void setPlayerToFxSend(float);
-extern void setFxInputGain(float);
 extern AudioMixer4 masterMixL;
 extern AudioMixer4 masterMixR;
 extern AudioControlSGTL5000 sgtl5000_1;
 extern AudioAmplifier input_amplifier_L;
 extern AudioAmplifier input_amplifier_R;
+extern void applyPan(byte playerIndex, float pan);
+extern void applyReverbTime(float);
+extern void applyReverbLevel(float);
+extern void applyReverbDamping(float);
+extern void applySend(float);
+extern void applyInputGain(float);
 
 #define REVERB_TIME_MIN 0.1f
 #define REVERB_TIME_MAX 5.0f
@@ -146,15 +133,16 @@ void UI_menuSelectPlayer(uint8_t selectedPlayer) {
 
   switch (functionId) {
   case 3:
-    value = playerVolume[player_index];
+    value = (long)settings.getPlayerVolume(player_index);
     title = "Vol P%ld";
     break;
   case 4:
-    value = (long)(playerPan[player_index] * 100.0f);
+    value = (long)(settings.getPlayerPan(player_index) * 100.0f);
     title = "Pan P%ld";
     break;
   case 5:
-    value = (long)(((player_index < 4) ? speedMin1 : speedMin2) * 100.0f);
+    value =
+      (long)(((player_index < 4) ? settings.getSpeedMin1() : settings.getSpeedMin2()) * 100.0f);
     title = "Speed P%ld";
     break;
   case 6:
@@ -194,13 +182,13 @@ void UI_menuRefreshHardwareParameter(uint8_t functionId) {
 
   switch (functionId) {
   case 4: {
-    float pan = playerPan[player_index];
+    float pan = settings.getPlayerPan(player_index);
     snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(pan * 100.0f));
     drawMenuPanBar((byte)(100.0f - pan * 100.0f), valueLabel);
     break;
   }
   case 5: {
-    float speed = (player_index < 4) ? speedMin1 : speedMin2;
+    float speed = (player_index < 4) ? settings.getSpeedMin1() : settings.getSpeedMin2();
     snprintf(valueLabel, sizeof(valueLabel), "%.2fx", speed);
     drawMenuValueBar((byte)(speed * 20.0f), valueLabel, true);
     break;
@@ -213,26 +201,29 @@ void UI_menuRefreshHardwareParameter(uint8_t functionId) {
     break;
   }
   case 14:
-    snprintf(valueLabel, sizeof(valueLabel), "%.1fs", fxReverbTime);
-    drawMenuValueBar((byte)((fxReverbTime - REVERB_TIME_MIN) * 100.0f /
+    snprintf(valueLabel, sizeof(valueLabel), "%.1fs", settings.getFxReverbTime());
+    drawMenuValueBar((byte)((settings.getFxReverbTime() - REVERB_TIME_MIN) * 100.0f /
                             (REVERB_TIME_MAX - REVERB_TIME_MIN)),
                      valueLabel);
     break;
   case 15:
-    snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(fxReverbLevel * 100.0f));
-    drawMenuValueBar((byte)(fxReverbLevel * 100.0f), valueLabel);
+    snprintf(valueLabel, sizeof(valueLabel), "%u%%",
+             (unsigned)(settings.getFxReverbLevel() * 100.0f));
+    drawMenuValueBar((byte)(settings.getFxReverbLevel() * 100.0f), valueLabel);
     break;
   case 16:
-    snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(fxReverbDamping * 100.0f));
-    drawMenuValueBar((byte)(fxReverbDamping * 100.0f), valueLabel);
+    snprintf(valueLabel, sizeof(valueLabel), "%u%%",
+             (unsigned)(settings.getFxReverbDamping() * 100.0f));
+    drawMenuValueBar((byte)(settings.getFxReverbDamping() * 100.0f), valueLabel);
     break;
   case 17:
-    snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(playerToFxSend * 100.0f));
-    drawMenuValueBar((byte)(playerToFxSend * 100.0f), valueLabel);
+    snprintf(valueLabel, sizeof(valueLabel), "%u%%",
+             (unsigned)(settings.getPlayerToFxSend() * 100.0f));
+    drawMenuValueBar((byte)(settings.getPlayerToFxSend() * 100.0f), valueLabel);
     break;
   case 18:
-    snprintf(valueLabel, sizeof(valueLabel), "%.1f", fxInputGain);
-    drawMenuValueBar((byte)(fxInputGain * 100.0f / INPUT_GAIN_MAX), valueLabel);
+    snprintf(valueLabel, sizeof(valueLabel), "%.1f", settings.getFxInputGain());
+    drawMenuValueBar((byte)(settings.getFxInputGain() * 100.0f / INPUT_GAIN_MAX), valueLabel);
     break;
   }
 }
@@ -293,13 +284,14 @@ void UI_func_player_volume(uint8_t param) {
   static byte lastPercent = 255;
 
   if (LCDML.FUNC_setup()) {
-    setMenuEncoder0(100, playerVolume[player_index]);
+    int vol = (int)settings.getPlayerVolume(player_index);
+    setMenuEncoder0(100, vol);
     lastEncVal = nmmEnc0Val;
     lcd.clear();
     lcd.setCursor(0, 0);
     lcd.print("Vol P");
     lcd.print(player_index + 1);
-    byte pct = (byte)playerVolume[player_index];
+    byte pct = (byte)vol;
     char valueLabel[6];
     snprintf(valueLabel, sizeof(valueLabel), "%u%%", pct);
     drawMenuValueBar(pct, valueLabel, true);
@@ -310,7 +302,7 @@ void UI_func_player_volume(uint8_t param) {
     if (nmmEnc0Val != lastEncVal) {
       lastEncVal = nmmEnc0Val;
       int vol = constrain(nmmEnc0Val, 0, 100);
-      playerVolume[player_index] = vol;
+      settings.setPlayerVolume(player_index, (float)vol);
       amplifiers[player_index].gain(vol / 10.0f);
       byte pct = (byte)vol;
       if (pct != lastPercent) {
@@ -322,7 +314,6 @@ void UI_func_player_volume(uint8_t param) {
     }
 
     if (LCDML.BT_checkEnter() || LCDML.BT_checkQuit()) {
-      settings.getData().playerVolume[player_index] = (int8_t)playerVolume[player_index];
       settings.save();
       LCDML.FUNC_goBackToMenu();
     }
@@ -341,7 +332,7 @@ void UI_func_player_pan(uint8_t param) {
   static long lastEncVal = -1;
 
   if (LCDML.FUNC_setup()) {
-    float pan = playerPan[player_index];
+    float pan = settings.getPlayerPan(player_index);
     setMenuEncoder0(100, (long)(pan * 100));
     lastEncVal = nmmEnc0Val;
     lcd.clear();
@@ -350,18 +341,18 @@ void UI_func_player_pan(uint8_t param) {
     lcd.print(player_index + 1);
     char valueLabel[6];
     snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(pan * 100));
-    drawMenuPanBar((byte)(100-(pan * 100)), valueLabel);
+    drawMenuPanBar((byte)(100 - (pan * 100)), valueLabel);
   }
 
   if (LCDML.FUNC_loop()) {
     if (nmmEnc0Val != lastEncVal) {
       lastEncVal = nmmEnc0Val;
       float pan = constrain(nmmEnc0Val / 100.0f, 0.0f, 1.0f);
-      setPlayerPan(player_index, pan);
-      settings.getData().playerPan[player_index] = (uint16_t)(pan * 1023.0f);
+      applyPan(player_index, pan);
+      settings.setPlayerPan(player_index, pan);
       char valueLabel[6];
       snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(pan * 100));
-      drawMenuPanBar((byte)(100-(pan * 100)), valueLabel);
+      drawMenuPanBar((byte)(100 - (pan * 100)), valueLabel);
     }
 
     if (LCDML.BT_checkEnter() || LCDML.BT_checkQuit()) {
@@ -383,7 +374,7 @@ void UI_func_player_speed(uint8_t param) {
   static long lastEncVal = -1;
 
   if (LCDML.FUNC_setup()) {
-    float &speed = (player_index < 4) ? speedMin1 : speedMin2;
+    float speed = (player_index < 4) ? settings.getSpeedMin1() : settings.getSpeedMin2();
     setMenuEncoder0(500, (long)(speed * 100));
     lastEncVal = nmmEnc0Val;
     lcd.clear();
@@ -400,13 +391,11 @@ void UI_func_player_speed(uint8_t param) {
       lastEncVal = nmmEnc0Val;
       float speed = constrain(nmmEnc0Val / 100.0f, 0.0f, 5.0f);
       if (player_index < 4) {
-        speedMin1 = speed;
+        settings.setSpeedMin1(speed);
         playclip1.setSpeed(speed);
-        settings.getData().speedMin1 = (uint16_t)(speedMin1 / 5.0f * 65535.0f);
       } else {
-        speedMin2 = speed;
+        settings.setSpeedMin2(speed);
         playclip2.setSpeed(speed);
-        settings.getData().speedMin2 = (uint16_t)(speedMin2 / 5.0f * 65535.0f);
       }
       char valueLabel[6];
       snprintf(valueLabel, sizeof(valueLabel), "%.2fx", speed);
@@ -441,7 +430,7 @@ void UI_func_loop_start(uint8_t param) {
     lcd.print(player_index + 1);
     char valueLabel[6];
     snprintf(valueLabel, sizeof(valueLabel), "%u%%",
-         (unsigned)(clip.getLoopStartNormalized() * 100));
+             (unsigned)(clip.getLoopStartNormalized() * 100));
     drawMenuValueBar((byte)(clip.getLoopStartNormalized() * 100), valueLabel, true);
   }
 
@@ -483,8 +472,7 @@ void UI_func_loop_end(uint8_t param) {
     lcd.print("Loop End P");
     lcd.print(player_index + 1);
     char valueLabel[6];
-    snprintf(valueLabel, sizeof(valueLabel), "%u%%",
-         (unsigned)(clip.getLoopEndNormalized() * 100));
+    snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(clip.getLoopEndNormalized() * 100));
     drawMenuValueBar((byte)(clip.getLoopEndNormalized() * 100), valueLabel, true);
   }
 
@@ -525,8 +513,7 @@ void UI_func_loop_crossfade(uint8_t param) {
     lcd.print("Loop XFade P");
     lcd.print(player_index + 1);
     char valueLabel[6];
-    snprintf(valueLabel, sizeof(valueLabel), "%u%%",
-         (unsigned)(clip.getLoopCrossFade() * 100));
+    snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(clip.getLoopCrossFade() * 100));
     drawMenuValueBar((byte)(clip.getLoopCrossFade() * 100), valueLabel, true);
   }
 
@@ -928,30 +915,31 @@ void UI_func_reverb_time(uint8_t param) {
   static long lastEncVal = -1;
 
   if (LCDML.FUNC_setup()) {
-    setMenuEncoder0(5000, (long)(fxReverbTime * 1000)); // 0.1-5.0s in ms
+    setMenuEncoder0(5000, (long)(settings.getFxReverbTime() * 1000)); // 0.1-5.0s in ms
     lastEncVal = nmmEnc0Val;
     lcd.clear();
     lcd.setCursor(0, 0);
     lcd.print("Reverb Time");
     char valueLabel[6];
-    snprintf(valueLabel, sizeof(valueLabel), "%.1fs", fxReverbTime);
-    drawMenuValueBar((byte)((fxReverbTime - REVERB_TIME_MIN) * 100.0f /
-                (REVERB_TIME_MAX - REVERB_TIME_MIN)), valueLabel);
+    snprintf(valueLabel, sizeof(valueLabel), "%.1fs", settings.getFxReverbTime());
+    drawMenuValueBar((byte)((settings.getFxReverbTime() - REVERB_TIME_MIN) * 100.0f /
+                            (REVERB_TIME_MAX - REVERB_TIME_MIN)),
+                     valueLabel);
   }
 
   if (LCDML.FUNC_loop()) {
     if (nmmEnc0Val != lastEncVal) {
       lastEncVal = nmmEnc0Val;
-      fxReverbTime = constrain(nmmEnc0Val / 1000.0f, REVERB_TIME_MIN, REVERB_TIME_MAX);
-      setFxReverbTime(fxReverbTime);
+      float reverbTime = constrain(nmmEnc0Val / 1000.0f, REVERB_TIME_MIN, REVERB_TIME_MAX);
+      applyReverbTime(reverbTime);
       char valueLabel[6];
-      snprintf(valueLabel, sizeof(valueLabel), "%.1fs", fxReverbTime);
-      drawMenuValueBar((byte)((fxReverbTime - REVERB_TIME_MIN) * 100.0f /
-              (REVERB_TIME_MAX - REVERB_TIME_MIN)), valueLabel);
+      snprintf(valueLabel, sizeof(valueLabel), "%.1fs", reverbTime);
+      drawMenuValueBar(
+        (byte)((reverbTime - REVERB_TIME_MIN) * 100.0f / (REVERB_TIME_MAX - REVERB_TIME_MIN)),
+        valueLabel);
     }
 
     if (LCDML.BT_checkEnter() || LCDML.BT_checkQuit()) {
-      settings.getData().fxReverbTime = (uint16_t)(fxReverbTime * 1000.0f);
       settings.save();
       LCDML.FUNC_goBackToMenu();
     }
@@ -970,28 +958,27 @@ void UI_func_reverb_level(uint8_t param) {
   static long lastEncVal = -1;
 
   if (LCDML.FUNC_setup()) {
-    setMenuEncoder0(255, (long)(fxReverbLevel * 255)); // 0-1.0 mapped to 0-255
+    setMenuEncoder0(255, (long)(settings.getFxReverbLevel() * 255)); // 0-1.0 mapped to 0-255
     lastEncVal = nmmEnc0Val;
     lcd.clear();
     lcd.setCursor(0, 0);
     lcd.print("Reverb Level");
     char valueLabel[6];
-    snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(fxReverbLevel * 100));
-    drawMenuValueBar((byte)(fxReverbLevel * 100), valueLabel);
+    snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(settings.getFxReverbLevel() * 100));
+    drawMenuValueBar((byte)(settings.getFxReverbLevel() * 100), valueLabel);
   }
 
   if (LCDML.FUNC_loop()) {
     if (nmmEnc0Val != lastEncVal) {
       lastEncVal = nmmEnc0Val;
-      fxReverbLevel = constrain(nmmEnc0Val / 255.0f, LEVEL_MIN, LEVEL_MAX);
-      setFxReverbLevel(fxReverbLevel);
+      float reverbLevel = constrain(nmmEnc0Val / 255.0f, LEVEL_MIN, LEVEL_MAX);
+      applyReverbLevel(reverbLevel);
       char valueLabel[6];
-      snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(fxReverbLevel * 100));
-      drawMenuValueBar((byte)(fxReverbLevel * 100), valueLabel);
+      snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(reverbLevel * 100));
+      drawMenuValueBar((byte)(reverbLevel * 100), valueLabel);
     }
 
     if (LCDML.BT_checkEnter() || LCDML.BT_checkQuit()) {
-      settings.getData().fxReverbLevel = (uint8_t)(fxReverbLevel * 255.0f);
       settings.save();
       LCDML.FUNC_goBackToMenu();
     }
@@ -1010,28 +997,28 @@ void UI_func_reverb_damping(uint8_t param) {
   static long lastEncVal = -1;
 
   if (LCDML.FUNC_setup()) {
-    setMenuEncoder0(255, (long)(fxReverbDamping * 255));
+    setMenuEncoder0(255, (long)(settings.getFxReverbDamping() * 255));
     lastEncVal = nmmEnc0Val;
     lcd.clear();
     lcd.setCursor(0, 0);
     lcd.print("Reverb Damp");
     char valueLabel[6];
-    snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(fxReverbDamping * 100));
-    drawMenuValueBar((byte)(fxReverbDamping * 100), valueLabel);
+    snprintf(valueLabel, sizeof(valueLabel), "%u%%",
+             (unsigned)(settings.getFxReverbDamping() * 100));
+    drawMenuValueBar((byte)(settings.getFxReverbDamping() * 100), valueLabel);
   }
 
   if (LCDML.FUNC_loop()) {
     if (nmmEnc0Val != lastEncVal) {
       lastEncVal = nmmEnc0Val;
-      fxReverbDamping = constrain(nmmEnc0Val / 255.0f, LEVEL_MIN, LEVEL_MAX);
-      setFxReverbDamping(fxReverbDamping);
+      float reverbDamping = constrain(nmmEnc0Val / 255.0f, LEVEL_MIN, LEVEL_MAX);
+      applyReverbDamping(reverbDamping);
       char valueLabel[6];
-      snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(fxReverbDamping * 100));
-      drawMenuValueBar((byte)(fxReverbDamping * 100), valueLabel);
+      snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(reverbDamping * 100));
+      drawMenuValueBar((byte)(reverbDamping * 100), valueLabel);
     }
 
     if (LCDML.BT_checkEnter() || LCDML.BT_checkQuit()) {
-      settings.getData().fxReverbDamping = (uint8_t)(fxReverbDamping * 255.0f);
       settings.save();
       LCDML.FUNC_goBackToMenu();
     }
@@ -1050,29 +1037,29 @@ void UI_func_fx_send(uint8_t param) {
   static long lastEncVal = -1;
 
   if (LCDML.FUNC_setup()) {
-    setMenuEncoder0(255, (long)(playerToFxSend * 255));
+    setMenuEncoder0(255, (long)(settings.getPlayerToFxSend() * 255));
     lastEncVal = nmmEnc0Val;
     lcd.clear();
     lcd.setCursor(0, 0);
     lcd.print("FX Send P");
     lcd.print(player_index + 1);
     char valueLabel[6];
-    snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(playerToFxSend * 100));
-    drawMenuValueBar((byte)(playerToFxSend * 100), valueLabel);
+    snprintf(valueLabel, sizeof(valueLabel), "%u%%",
+             (unsigned)(settings.getPlayerToFxSend() * 100));
+    drawMenuValueBar((byte)(settings.getPlayerToFxSend() * 100), valueLabel);
   }
 
   if (LCDML.FUNC_loop()) {
     if (nmmEnc0Val != lastEncVal) {
       lastEncVal = nmmEnc0Val;
-      playerToFxSend = constrain(nmmEnc0Val / 255.0f, LEVEL_MIN, LEVEL_MAX);
-      setPlayerToFxSend(playerToFxSend);
+      float send = constrain(nmmEnc0Val / 255.0f, LEVEL_MIN, LEVEL_MAX);
+      applySend(send);
       char valueLabel[6];
-      snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(playerToFxSend * 100));
-      drawMenuValueBar((byte)(playerToFxSend * 100), valueLabel);
+      snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(send * 100));
+      drawMenuValueBar((byte)(send * 100), valueLabel);
     }
 
     if (LCDML.BT_checkEnter() || LCDML.BT_checkQuit()) {
-      settings.getData().playerToFxSend = (uint8_t)(playerToFxSend * 255.0f);
       settings.save();
       LCDML.FUNC_goBackToMenu();
     }
@@ -1091,28 +1078,27 @@ void UI_func_input_gain(uint8_t param) {
   static long lastEncVal = -1;
 
   if (LCDML.FUNC_setup()) {
-    setMenuEncoder0(500, (long)(fxInputGain * 100)); // 0.0-5.0
+    setMenuEncoder0(500, (long)(settings.getFxInputGain() * 100)); // 0.0-5.0
     lastEncVal = nmmEnc0Val;
     lcd.clear();
     lcd.setCursor(0, 0);
     lcd.print("Input Gain");
     char valueLabel[6];
-    snprintf(valueLabel, sizeof(valueLabel), "%.1f", fxInputGain);
-    drawMenuValueBar((byte)(fxInputGain * 100.0f / INPUT_GAIN_MAX), valueLabel);
+    snprintf(valueLabel, sizeof(valueLabel), "%.1f", settings.getFxInputGain());
+    drawMenuValueBar((byte)(settings.getFxInputGain() * 100.0f / INPUT_GAIN_MAX), valueLabel);
   }
 
   if (LCDML.FUNC_loop()) {
     if (nmmEnc0Val != lastEncVal) {
       lastEncVal = nmmEnc0Val;
-      fxInputGain = constrain(nmmEnc0Val / 100.0f, 0.0f, INPUT_GAIN_MAX);
-      setFxInputGain(fxInputGain);
+      float inputGain = constrain(nmmEnc0Val / 100.0f, 0.0f, INPUT_GAIN_MAX);
+      applyInputGain(inputGain);
       char valueLabel[6];
-      snprintf(valueLabel, sizeof(valueLabel), "%.1f", fxInputGain);
-      drawMenuValueBar((byte)(fxInputGain * 100.0f / INPUT_GAIN_MAX), valueLabel);
+      snprintf(valueLabel, sizeof(valueLabel), "%.1f", inputGain);
+      drawMenuValueBar((byte)(inputGain * 100.0f / INPUT_GAIN_MAX), valueLabel);
     }
 
     if (LCDML.BT_checkEnter() || LCDML.BT_checkQuit()) {
-      settings.getData().fxInputGain = (uint8_t)(fxInputGain / INPUT_GAIN_MAX * 255.0f);
       settings.save();
       LCDML.FUNC_goBackToMenu();
     }

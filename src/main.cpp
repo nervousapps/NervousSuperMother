@@ -63,8 +63,7 @@ void notifyHardwareParameter(int menuFunctionId, const char *label, const char *
       return;
     }
     if ((menuFunctionId == 5 || menuFunctionId == 6) &&
-        ((hardwarePlayer == 0 && player_index >= 4) ||
-         (hardwarePlayer == 4 && player_index < 4))) {
+        ((hardwarePlayer == 0 && player_index >= 4) || (hardwarePlayer == 4 && player_index < 4))) {
       return;
     }
     nmmEnc0Val = encoderValue;
@@ -93,6 +92,38 @@ void onVolChange(float value) {
   settings.save();
 }
 
+/**
+ * Apply all persisted settings to audio hardware at startup.
+ * Called after settings.load() to restore all parameters from EEPROM.
+ */
+void applySettingsToAudio() {
+  // Player pan
+  for (int i = 0; i < 8; i++) {
+    applyPan(i, settings.getPlayerPan(i));
+  }
+
+  // Player volume
+  for (int i = 0; i < 8; i++) {
+    settings.setPlayerVolume(i, settings.getPlayerVolume(i)); // no-op store, ensures sync
+    amplifiers[i].gain(settings.getPlayerVolume(i) / 10.0f);
+  }
+
+  // Speed floor
+  playclip1.setSpeed(settings.getSpeedMin1());
+  playclip2.setSpeed(settings.getSpeedMin2());
+
+  // FX params
+  applyReverbTime(settings.getFxReverbTime());
+  applyReverbLevel(settings.getFxReverbLevel());
+  applyReverbDamping(settings.getFxReverbDamping());
+  applySend(settings.getPlayerToFxSend());
+  applyInputGain(settings.getFxInputGain());
+
+  // Navigation state
+  numDirectory = (int)settings.getNumDirectory();
+  numFile = (int)settings.getNumFile();
+}
+
 void setup() {
   Serial.begin(9600);
 
@@ -104,6 +135,8 @@ void setup() {
   init_sd_card();
 
   settings.load();
+
+  applySettingsToAudio();
 
   analogReadResolution(10);
   analogReadAveraging(16);
@@ -177,7 +210,7 @@ void loop() {
   device->update();
   LCDML.loop();
 
-  if (!hardwareParameterVisible && fps > 24) {
+  if (!hardwareParameterVisible && !menuActive && fps > 24) {
     fps = 0;
     if (peak_L.available()) {
       uint8_t leftPeak = peak_L.read() * 100.0;
@@ -188,7 +221,6 @@ void loop() {
       drawFullHeightGauge((byte)rightPeak, 17);
     }
   }
-  
 
   updateLoadingAnimation();
   clipLoadSpinnerUpdate();

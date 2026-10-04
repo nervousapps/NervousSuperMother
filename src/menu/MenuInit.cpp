@@ -85,7 +85,7 @@ void lcdml_menu_display(void) {
         lcd.write((uint8_t)4);
       } else {
         uint8_t scrollPosition =
-            (1.0f * n_max * _LCDML_DISP_rows / (childCount - 1)) * cursorPositionAbs;
+          (1.0f * n_max * _LCDML_DISP_rows / (childCount - 1)) * cursorPositionAbs;
         lcd.setCursor(_LCDML_DISP_cols - 1, scrollPosition / n_max);
         lcd.write((uint8_t)(scrollPosition % n_max) + 1);
       }
@@ -136,7 +136,8 @@ static void openMenu(void) {
   previousMenuEncoder0 = 0;
   menuEncoder0Editing = false;
   menuEditorFunction = _LCDML_NO_FUNC;
-  LCDML.OTHER_setCursorToID(LCDML.MENU_getChilds() > 0 ? LCDML.MENU_getElementIDFromCursorPos() : 0);
+  LCDML.OTHER_setCursorToID(LCDML.MENU_getChilds() > 0 ? LCDML.MENU_getElementIDFromCursorPos()
+                                                       : 0);
   menuActive = true;
 }
 

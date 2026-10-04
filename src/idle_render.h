@@ -4,10 +4,10 @@
 #include "Settings.h"
 #include "SharedTypes.h"
 #include <Arduino.h>
-#include <ctype.h>
 #include <LCDMenuLib2.h>
 #include <LiquidCrystal.h>
 #include <NervousSuperMother.h>
+#include <ctype.h>
 
 extern byte inverted_numbers[8][8];
 
@@ -27,8 +27,6 @@ extern EXTMEM Directories directoriesList[20];
 extern int totalDirectories;
 extern float nmmMasterVolume;
 extern bool menuActive;
-extern float player1Pan;
-extern float player2Pan;
 extern const char *sampleplayerBaseDir;
 extern void load_sd_sample(long clipIndex);
 
@@ -76,8 +74,8 @@ inline void idle_render() {
   line2[20] = '\0';
 
   bool selectingBank = idleNavState == NAV_BANK_SELECT && totalDirectories > 0;
-  bool selectingSample = idleNavState == NAV_SAMPLE_SELECT &&
-                         directoriesList[numDirectory].numberFile > 0;
+  bool selectingSample =
+    idleNavState == NAV_SAMPLE_SELECT && directoriesList[numDirectory].numberFile > 0;
   bool selectingList = selectingBank || selectingSample;
   int itemCount = selectingBank ? totalDirectories
                                 : (selectingSample ? directoriesList[numDirectory].numberFile : 0);
@@ -99,8 +97,7 @@ inline void idle_render() {
           nameLength = maxNameLength;
         for (size_t column = 0; column < nameLength; column++) {
           unsigned char character = (unsigned char)name[column];
-          displayLine[column + 1] = selected ? (char)toupper(character)
-                                             : (char)tolower(character);
+          displayLine[column + 1] = selected ? (char)toupper(character) : (char)tolower(character);
         }
       }
     }
@@ -150,8 +147,7 @@ inline void idle_render() {
     } else if (selectedIndex >= itemCount - 1) {
       device->writeChar(1, 0, (char)4);
     } else {
-      uint8_t scrollPosition =
-          (1.0f * 2 * 2 / (itemCount - 1)) * selectedIndex;
+      uint8_t scrollPosition = (1.0f * 2 * 2 / (itemCount - 1)) * selectedIndex;
       device->writeChar(scrollPosition / 2, 0, (char)((scrollPosition % 2) + 1));
     }
   }

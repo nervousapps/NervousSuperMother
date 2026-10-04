@@ -52,16 +52,13 @@ struct AppSettings {
   uint8_t playerToFxSend;  // 0-255 mapped to 0.0-1.0, default: 0 (0.0f)
   uint8_t fxInputGain;     // 0-255 mapped to 0.0-5.0, default: 51 (1.0f)
 
-  // i2s2 input gain (0-100 range, default 5)
-  int8_t i2s2VolumeValue; // Default: 5
-
   // Per-player pan (0.0-1.0 mapped to 0-1023)
   uint16_t playerPan[8];
 
   // Constructor to initialize defaults
   AppSettings() {
     magic = SETTINGS_MAGIC;
-    version = 3;
+    version = 4;
 
     // Player volumes default to 50%
     for (int i = 0; i < 8; i++) {
@@ -92,9 +89,6 @@ struct AppSettings {
     fxReverbDamping = 127; // 0.5f
     playerToFxSend = 0;    // 0.0f
     fxInputGain = 51;      // 1.0f (51/255 * 5.0 = 1.0)
-
-    // i2s2 volume default
-    i2s2VolumeValue = 5;
   }
 };
 
@@ -128,9 +122,9 @@ public:
       for (int i = 0; i < 8; i++) {
         data.playerVolume[i] = constrain(data.playerVolume[i], 0, 10) * 10;
       }
-      data.version = 3;
+      data.version = 4;
       EEPROM.put(EEPROM_SETTINGS_ADDR, data);
-    } else if (data.version != 3) {
+    } else if (data.version != 4) {
       data = AppSettings();
     }
 
@@ -164,6 +158,132 @@ public:
    */
   const AppSettings &getData() const {
     return data;
+  }
+
+  // ============================================================
+  // Typed float accessor methods
+  // Pure parameters (11)
+  // ============================================================
+
+  // Pan: 0.0-1.0 <-> uint16_t 0-1023
+  float getPlayer1Pan() const {
+    return data.player1Pan / 1023.0f;
+  }
+  void setPlayer1Pan(float value) {
+    data.player1Pan = (uint16_t)constrain(value * 1023.0f, 0.0f, 1023.0f);
+  }
+
+  float getPlayer2Pan() const {
+    return data.player2Pan / 1023.0f;
+  }
+  void setPlayer2Pan(float value) {
+    data.player2Pan = (uint16_t)constrain(value * 1023.0f, 0.0f, 1023.0f);
+  }
+
+  float getPlayerPan(int index) const {
+    if (index < 0 || index >= 8)
+      return 0.5f;
+    return data.playerPan[index] / 1023.0f;
+  }
+  void setPlayerPan(int index, float value) {
+    if (index < 0 || index >= 8)
+      return;
+    data.playerPan[index] = (uint16_t)constrain(value * 1023.0f, 0.0f, 1023.0f);
+  }
+
+  // Speed: 0.0-5.0 <-> uint16_t 0-65535
+  float getSpeedMin1() const {
+    return data.speedMin1 / 65535.0f * 5.0f;
+  }
+  void setSpeedMin1(float value) {
+    data.speedMin1 = (uint16_t)constrain(value / 5.0f * 65535.0f, 0.0f, 65535.0f);
+  }
+
+  float getSpeedMin2() const {
+    return data.speedMin2 / 65535.0f * 5.0f;
+  }
+  void setSpeedMin2(float value) {
+    data.speedMin2 = (uint16_t)constrain(value / 5.0f * 65535.0f, 0.0f, 65535.0f);
+  }
+
+  // Volume: 0-100 (int8_t) <-> float (no scaling)
+  float getPlayerVolume(int index) const {
+    if (index < 0 || index >= 8)
+      return 50.0f;
+    return (float)data.playerVolume[index];
+  }
+  void setPlayerVolume(int index, float value) {
+    if (index < 0 || index >= 8)
+      return;
+    data.playerVolume[index] = (int8_t)constrain(value, 0.0f, 100.0f);
+  }
+
+  // Reverb time: 0.1-5.0 <-> uint16_t 0-5000
+  float getFxReverbTime() const {
+    return data.fxReverbTime / 1000.0f;
+  }
+  void setFxReverbTime(float value) {
+    data.fxReverbTime = (uint16_t)constrain(value * 1000.0f, 0.0f, 5000.0f);
+  }
+
+  // Reverb level: 0.0-1.0 <-> uint8_t 0-255
+  float getFxReverbLevel() const {
+    return data.fxReverbLevel / 255.0f;
+  }
+  void setFxReverbLevel(float value) {
+    data.fxReverbLevel = (uint8_t)constrain(value * 255.0f, 0.0f, 255.0f);
+  }
+
+  // Reverb damping: 0.0-1.0 <-> uint8_t 0-255
+  float getFxReverbDamping() const {
+    return data.fxReverbDamping / 255.0f;
+  }
+  void setFxReverbDamping(float value) {
+    data.fxReverbDamping = (uint8_t)constrain(value * 255.0f, 0.0f, 255.0f);
+  }
+
+  // Player to FX send: 0.0-1.0 <-> uint8_t 0-255
+  float getPlayerToFxSend() const {
+    return data.playerToFxSend / 255.0f;
+  }
+  void setPlayerToFxSend(float value) {
+    data.playerToFxSend = (uint8_t)constrain(value * 255.0f, 0.0f, 255.0f);
+  }
+
+  // FX input gain: 0.0-5.0 <-> uint8_t 0-255 (scaled by 5.0)
+  float getFxInputGain() const {
+    return data.fxInputGain / 255.0f * 5.0f;
+  }
+  void setFxInputGain(float value) {
+    data.fxInputGain = (uint8_t)constrain(value / 5.0f * 255.0f, 0.0f, 255.0f);
+  }
+
+  // ============================================================
+  // Navigation state (3) - for save/load sync
+  // ============================================================
+
+  // player_index: 0-7 (int8_t) <-> float (no scaling)
+  float getPlayerIndex() const {
+    return (float)data.player_index;
+  }
+  void setPlayerIndex(float value) {
+    data.player_index = (int8_t)constrain(value + 0.5f, 0.0f, 7.0f);
+  }
+
+  // numDirectory: int16_t <-> float (no scaling)
+  float getNumDirectory() const {
+    return (float)data.numDirectory;
+  }
+  void setNumDirectory(float value) {
+    data.numDirectory = (int16_t)(value + 0.5f);
+  }
+
+  // numFile: int16_t <-> float (no scaling)
+  float getNumFile() const {
+    return (float)data.numFile;
+  }
+  void setNumFile(float value) {
+    data.numFile = (int16_t)(value + 0.5f);
   }
 };
 

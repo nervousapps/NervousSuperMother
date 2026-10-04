@@ -50,17 +50,14 @@ int numDirectory = 0;                          // Actual directory number
 int numFile = 0;                               // Actual file number
 IdleNavState idleNavState = NAV_PLAYER_SELECT; // Idle screen navigation state
 
-int i2s2VolumeValue = 5; // i2s2 input gain (0-100), default 5; persists across volume mode entries
+// i2s2 input gain (0-100), default 5; persists across volume mode entries
+// (i2s2VolumeValue removed - use settings.getFxInputGain() for FX input gain)
 
-float player1Pan = 0.5f; // 0.0 = full left, 0.5 = center, 1.0 = full right
-float player2Pan = 0.5f;
-float playerPan[NB_PLAYERS] = {0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f};
-
-void setPlayerPan(byte playerIndex, float pan) {
+void applyPan(byte playerIndex, float pan) {
   if (playerIndex >= NB_PLAYERS)
     return;
 
-  playerPan[playerIndex] = constrain(pan, 0.0f, 1.0f);
+  settings.setPlayerPan(playerIndex, constrain(pan, 0.0f, 1.0f));
   byte mixerChannel = playerIndex;
   if (playerIndex == 3) {
     mixerChannel = 0;
@@ -72,17 +69,13 @@ void setPlayerPan(byte playerIndex, float pan) {
   bool usesExtraMix = playerIndex == 3 || playerIndex >= 5;
   AudioMixer4 &leftMixer = usesExtraMix ? samplemixExtraL : samplemixL;
   AudioMixer4 &rightMixer = usesExtraMix ? samplemixExtraR : samplemixR;
-  leftMixer.gain(mixerChannel, 0.5f * (1.0f - playerPan[playerIndex]));
-  rightMixer.gain(mixerChannel, 0.5f * playerPan[playerIndex]);
+  float panValue = settings.getPlayerPan(playerIndex);
+  leftMixer.gain(mixerChannel, 0.5f * (1.0f - panValue));
+  rightMixer.gain(mixerChannel, 0.5f * panValue);
 }
 
-// Speed floor for CV modulation: slider sets the min CV can reach (default 0)
-float speedMin1 = 0.0f; // SLIDE3 -> playclip1
-float speedMin2 = 0.0f; // SLIDE7 -> playclip2
-
 // Per-player amplifier gain (default 5), restored on player select, persisted per player
-int playerVolume[NB_PLAYERS] = {};
-bool playerLoop[NB_PLAYERS] = {};
+// (playerVolume, playerLoop removed - use settings.getPlayerVolume()/settings.getPlayerPan())
 
 /** SD fs variables */
 int totalDirectories = 0; // Total number of directories
@@ -228,12 +221,12 @@ void setSpeed1(byte inputIndex, unsigned int value, int diffToPrevious) {
   // SW2 held = LOOP context, SW3 held = CV/MOD context, default = SAMPLE
   uint8_t ctx = getShiftModifiers();
   (void)ctx; // Context used in T6 for parameter remapping
-  speedMin1 = float(value) / float(32);
-  playclip1.setSpeed(speedMin1);
+  float speed = float(value) / float(32);
+  settings.setSpeedMin1(speed);
+  playclip1.setSpeed(speed);
   char displayValue[5];
-  snprintf(displayValue, sizeof(displayValue), "%.1f", speedMin1);
-  notifyHardwareParameter(5, "SPD", displayValue, (long)(speedMin1 * 100.0f), 0);
-  settings.getData().speedMin1 = static_cast<uint16_t>(speedMin1 / 5.0f * 65535.0f);
+  snprintf(displayValue, sizeof(displayValue), "%.1f", speed);
+  notifyHardwareParameter(5, "SPD", displayValue, (long)(speed * 100.0f), 0);
   settings.save();
 }
 
@@ -316,12 +309,12 @@ void setSpeed2(byte inputIndex, unsigned int value, int diffToPrevious) {
   // Contextual mapping: check shift modifiers for slider context
   uint8_t ctx = getShiftModifiers();
   (void)ctx; // Context used in T6 for parameter remapping
-  speedMin2 = float(value) / float(32);
-  playclip2.setSpeed(speedMin2);
+  float speed = float(value) / float(32);
+  settings.setSpeedMin2(speed);
+  playclip2.setSpeed(speed);
   char displayValue[5];
-  snprintf(displayValue, sizeof(displayValue), "%.1f", speedMin2);
-  notifyHardwareParameter(5, "SPD", displayValue, (long)(speedMin2 * 100.0f), 4);
-  settings.getData().speedMin2 = static_cast<uint16_t>(speedMin2 / 5.0f * 65535.0f);
+  snprintf(displayValue, sizeof(displayValue), "%.1f", speed);
+  notifyHardwareParameter(5, "SPD", displayValue, (long)(speed * 100.0f), 4);
   settings.save();
 }
 
@@ -337,24 +330,22 @@ void setLoopStartPoint2(byte inputIndex, unsigned int value, int diffToPrevious)
 }
 
 void setPan1(byte inputIndex, unsigned int value, int diffToPrevious) {
-  player1Pan = 1.0f - value / 127.0f;
-  setPlayerPan(0, player1Pan);
+  float pan = 1.0f - value / 127.0f;
+  applyPan(0, pan);
+  settings.setPlayer1Pan(pan);
   char displayValue[5];
-  snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(player1Pan * 100));
-  notifyHardwareParameter(4, "PAN", displayValue, (long)(player1Pan * 100.0f), 0);
-  settings.getData().player1Pan = static_cast<uint16_t>(player1Pan * 1023.0f);
-  settings.getData().playerPan[0] = static_cast<uint16_t>(player1Pan * 1023.0f);
+  snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(pan * 100));
+  notifyHardwareParameter(4, "PAN", displayValue, (long)(pan * 100.0f), 0);
   settings.save();
 }
 
 void setPan2(byte inputIndex, unsigned int value, int diffToPrevious) {
-  player2Pan = 1.0f - value / 127.0f;
-  setPlayerPan(1, player2Pan);
+  float pan = 1.0f - value / 127.0f;
+  applyPan(1, pan);
+  settings.setPlayer2Pan(pan);
   char displayValue[5];
-  snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(player2Pan * 100));
-  notifyHardwareParameter(4, "PAN", displayValue, (long)(player2Pan * 100.0f), 1);
-  settings.getData().player2Pan = static_cast<uint16_t>(player2Pan * 1023.0f);
-  settings.getData().playerPan[1] = static_cast<uint16_t>(player2Pan * 1023.0f);
+  snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(pan * 100));
+  notifyHardwareParameter(4, "PAN", displayValue, (long)(pan * 100.0f), 1);
   settings.save();
 }
 
@@ -417,15 +408,17 @@ void simplePressHandler1(byte inputIndex) {
 void onCV(byte inputIndex, unsigned int value, int diffToPrevious) {
   Serial.print("CV : ");
   Serial.println(inputIndex);
+  float speedMin1Val = settings.getSpeedMin1();
+  float speedMin2Val = settings.getSpeedMin2();
   switch (inputIndex) {
   case 0:
-    playclip1.setSpeed(
-      constrain(speedMin1 + (1.0f - value / 1024.0f) * (5.0f - speedMin1), speedMin1, 5.0f));
+    playclip1.setSpeed(constrain(speedMin1Val + (1.0f - value / 1024.0f) * (5.0f - speedMin1Val),
+                                 speedMin1Val, 5.0f));
     break;
 
   case 1:
-    playclip2.setSpeed(
-      constrain(speedMin2 + (1.0f - value / 1024.0f) * (5.0f - speedMin2), speedMin2, 5.0f));
+    playclip2.setSpeed(constrain(speedMin2Val + (1.0f - value / 1024.0f) * (5.0f - speedMin2Val),
+                                 speedMin2Val, 5.0f));
     break;
 
   case 2:
@@ -562,32 +555,35 @@ void renderPlayheadBar(byte line, byte startCol, byte width, float playheadPos, 
 
 /**
  * Recursively lists all directories and files within a given directory.
+ * Uses local reference parameters to avoid corrupting global navigation state during SD scan.
  *
  * @param dir The directory to list.
+ * @param dirIdx Reference to directory index counter (local variable).
+ * @param fileIdx Reference to file index counter (local variable).
  *
  * @throws ErrorType If there is an error accessing the directory.
  */
-void listDirectories(File dir) {
+void listDirectories(File dir, int &dirIdx, int &fileIdx) {
   while (true) {
     File entry = dir.openNextFile();
     if (!entry) {
       // no more files
-      directoriesList[numDirectory].numberFile = numFile;
+      directoriesList[dirIdx].numberFile = fileIdx;
       break;
     }
     if (entry.isDirectory()) {
-      directoriesList[numDirectory].directory = String(entry.name());
-      numFile = 0;
+      directoriesList[dirIdx].directory = String(entry.name());
+      fileIdx = 0;
       Serial.print(entry.name());
       Serial.println("/");
-      listDirectories(entry);
-      numDirectory++;
+      listDirectories(entry, dirIdx, fileIdx);
+      dirIdx++;
     } else {
       Serial.print("\t\t");
       Serial.println(entry.name());
       // files have sizes, directories do not
-      directoriesList[numDirectory].files[numFile] = String(entry.name());
-      numFile++;
+      directoriesList[dirIdx].files[fileIdx] = String(entry.name());
+      fileIdx++;
     }
     entry.close();
   }
@@ -602,11 +598,13 @@ void initSpBanks() {
   if (hasSD) {
     // Open file for reading
     File root = SD.open(sampleplayerBaseDir);
-    listDirectories(root);
+    int dirIdx = 0;
+    int fileIdx = 0;
+    listDirectories(root, dirIdx, fileIdx);
 
-    Serial.println(numDirectory);
-    totalDirectories = numDirectory;
-    for (int i = 0; i < numDirectory; i++) {
+    Serial.println(dirIdx);
+    totalDirectories = dirIdx;
+    for (int i = 0; i < dirIdx; i++) {
       Serial.print(directoriesList[i].directory);
       Serial.print(" -> ");
       Serial.println(directoriesList[i].numberFile);
@@ -635,10 +633,9 @@ void initSpAudioObjects() {
   }
 
   for (int i = 0; i < 8; i++) {
-    amplifiers[i].gain(5);
-    playerVolume[i] = 5;
-    playerPan[i] = settings.getData().playerPan[i] / 1023.0f;
-    setPlayerPan(i, playerPan[i]);
+    settings.setPlayerVolume(i, 5.0f);
+    amplifiers[i].gain(settings.getPlayerVolume(i) / 10.0f);
+    applyPan(i, settings.getPlayerPan(i));
   }
 
   sp_postmix_amp_L.gain(1.0f);

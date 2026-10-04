@@ -1,8 +1,8 @@
 #ifndef AUDIO_CONNECTIONS_H
 #define AUDIO_CONNECTIONS_H
 
-#include <Audio.h>
 #include "custom-objects/CustomAudioObjects.h"
+#include <Audio.h>
 
 // ============================================================
 // DOMAIN HEADERS
@@ -43,10 +43,10 @@ AudioMixer4 masterMixR;
 AudioAmplifier input_amplifier_L;
 AudioAmplifier input_amplifier_R;
 
-AudioInputUSB usbIn;            // Receive from computer
+AudioInputUSB usbIn; // Receive from computer
 
-AudioAnalyzePeak         peak_L;
-AudioAnalyzePeak         peak_R;
+AudioAnalyzePeak peak_L;
+AudioAnalyzePeak peak_R;
 
 #include "EffectProcessorAudioConnections.h"
 

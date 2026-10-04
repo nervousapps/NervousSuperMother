@@ -1,8 +1,8 @@
 #ifndef SAMPLE_PLAYER_AUDIO_CONNECTIONS_H
 #define SAMPLE_PLAYER_AUDIO_CONNECTIONS_H
 
-#include <Audio.h>
 #include "custom-objects/CustomAudioObjects.h"
+#include <Audio.h>
 
 #define NB_PLAYERS 8 // MUST be /able by 2
 
@@ -74,7 +74,8 @@ AudioConnection extraAmpPatchCord5(amplifiers[6], 0, samplemixExtraR, 2);
 AudioConnection extraAmpPatchCord6(amplifiers[7], 0, samplemixExtraL, 3);
 AudioConnection extraAmpPatchCord7(amplifiers[7], 0, samplemixExtraR, 3);
 
-// Given: sample player mix, when routing to main amplifier, then through post-mix amplifier (gain 5.0).
+// Given: sample player mix, when routing to main amplifier, then through post-mix amplifier
+// (gain 5.0).
 AudioConnection outputpatchCord0(samplemixL, 0, sp_postmix_amp_L, 0);
 AudioConnection outputpatchCord1(samplemixR, 0, sp_postmix_amp_R, 0);
 AudioConnection postmixToMainL(sp_postmix_amp_L, 0, main_amplifier_L, 0);

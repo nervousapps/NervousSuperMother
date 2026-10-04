@@ -1,8 +1,8 @@
 #ifndef EFFECT_PROCESSOR_AUDIO_CONNECTIONS_H
 #define EFFECT_PROCESSOR_AUDIO_CONNECTIONS_H
 
-#include <Audio.h>
 #include "custom-objects/CustomAudioObjects.h"
+#include <Audio.h>
 
 // ============================================================
 // EFFECT PROCESSOR AUDIO OBJECTS & INTERNAL CHAIN

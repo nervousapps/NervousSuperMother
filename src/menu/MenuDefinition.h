@@ -1,8 +1,8 @@
 #ifndef MENU_DEFINITION_H
 #define MENU_DEFINITION_H
 
-#include <LCDMenuLib2.h>
 #include "MenuCallbacks.h"
+#include <LCDMenuLib2.h>
 
 extern LCDMenuLib2_menu LCDML_0;
 

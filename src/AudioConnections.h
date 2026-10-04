@@ -45,9 +45,6 @@ AudioAmplifier input_amplifier_R;
 
 AudioInputUSB usbIn;            // Receive from computer
 
-AudioAnalyzePeak         peak_L;
-AudioAnalyzePeak         peak_R;
-
 #include "EffectProcessorAudioConnections.h"
 
 // ============================================================
@@ -78,8 +75,6 @@ AudioConnection usb_to_masterMix_R(usbIn, 1, masterMixR, 2);
 // --- Master mixers -> I2S codec output ---
 AudioConnection masterMixL_to_input_amplifier_L(masterMixL, 0, input_amplifier_L, 0);
 AudioConnection masterMixR_to_input_amplifier_R(masterMixR, 0, input_amplifier_R, 0);
-AudioConnection masterMixL_to_peak_L(input_amplifier_L, 0, peak_L, 0);
-AudioConnection masterMixR_to_peak_R(input_amplifier_R, 0, peak_R, 0);
 AudioConnection masterMixL_to_i2s1(input_amplifier_L, 0, i2s1, 0);
 AudioConnection masterMixR_to_i2s1(input_amplifier_R, 0, i2s1, 1);
 

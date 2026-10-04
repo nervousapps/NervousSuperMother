@@ -1,0 +1,37 @@
+Processing teensy41 (platform: teensy; board: teensy41; framework: arduino)
+--------------------------------------------------------------------------------
+Verbose mode can be enabled via `-v, --verbose` option
+CONFIGURATION: https://docs.platformio.org/page/boards/teensy/teensy41.html
+PLATFORM: Teensy (5.0.0) > Teensy 4.1
+HARDWARE: IMXRT1062 600MHz, 512KB RAM, 7.75MB Flash
+DEBUG: Current (jlink) External (jlink)
+PACKAGES: 
+ - framework-arduinoteensy @ 1.159.0 (1.59) 
+ - tool-teensy @ 1.159.0 (1.59) 
+ - toolchain-gccarmnoneeabi-teensy @ 1.110301.0 (11.3.1)
+LDF: Library Dependency Finder -> https://bit.ly/configure-pio-ldf
+LDF Modes: Finder ~ chain, Compatibility ~ soft
+Found 95 compatible libraries
+Scanning dependencies...
+Dependency Graph
+|-- ArduinoJson @ 6.21.6
+|-- LCDMenuLib2 @ 2.2.8
+|-- Audio @ 1.3
+|-- MIDI Library @ 5.0.2
+|-- NervousSuperMother @ 0.4.0
+|-- Wire @ 1.0
+|-- EEPROM @ 2.0
+|-- LiquidCrystal @ 1.0.7
+|-- SD @ 2.0.0
+Building in release mode
+Linking .pio/build/teensy41/firmware.elf
+Checking size .pio/build/teensy41/firmware.elf
+Advanced Memory Usage is available via "PlatformIO Home > Project Inspect"
+Calculating size .pio/build/teensy41/firmware.elf
+Building .pio/build/teensy41/firmware.hex
+teensy_size: Memory Usage on Teensy 4.1:
+teensy_size:   FLASH: code:169368, data:12248, headers:8844   free for files:7936004
+teensy_size:    RAM1: variables:123264, code:163064, padding:776   free for local variables:237184
+teensy_size:    RAM2: variables:287488  free for malloc/new:236800
+teensy_size:  EXTRAM: variables:36320
+========================= [SUCCESS] Took 8.02 seconds =========================

@@ -65,27 +65,4 @@ void write_special_char(long sc_index, bool inverted) {
   last_special_char_value = sc_index;
 }
 
-static void drawFullHeightGauge(byte percent, byte cursor_col) {
-  if (percent > 100)
-    percent = 100;
-
-  byte filledPixels = (percent * 16 + 50) / 100;
-  byte topFill = filledPixels > 8 ? filledPixels - 8 : 0;
-  byte bottomFill = filledPixels > 8 ? 8 : filledPixels;
-  byte topGlyph[8] = {};
-  byte bottomGlyph[8] = {};
-
-  for (byte pixel = 0; pixel < topFill; pixel++)
-    topGlyph[7 - pixel] = B11111;
-  for (byte pixel = 0; pixel < bottomFill; pixel++)
-    bottomGlyph[7 - pixel] = B11111;
-
-  device->defineCustomChar(0, topGlyph);
-  device->defineCustomChar(1, bottomGlyph);
-  lcd.setCursor(cursor_col, 0);
-  lcd.write((uint8_t)0);
-  lcd.setCursor(cursor_col, 1);
-  lcd.write((uint8_t)1);
-}
-
 #endif

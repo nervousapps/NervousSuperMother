@@ -136,7 +136,7 @@ static void openMenu(void) {
   previousMenuEncoder0 = 0;
   menuEncoder0Editing = false;
   menuEditorFunction = _LCDML_NO_FUNC;
-  LCDML.OTHER_setCursorToID(LCDML.MENU_getChilds() > 0 ? LCDML.MENU_getElementIDFromCursorPos() : 0);
+  LCDML.OTHER_jumpToID(LCDML.MENU_getChilds() > 0 ? LCDML.MENU_getElementIDFromCursorPos() : 0);
   menuActive = true;
 }
 

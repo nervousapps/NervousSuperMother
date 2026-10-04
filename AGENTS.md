@@ -1,18 +1,21 @@
 # PROJECT KNOWLEDGE BASE
 
+**Generated:** 2026-09-27 11:01 UTC
+**Commit:** aaf6af9
+**Branch:** effectprocessor
+
 > Firmware knowledge base for agents. The authoritative domain language and
 > rules are in `CONTEXT.md` (read it first); this file adds structure, entry
-> points, conventions, and gotchas. This is the repository's single agent
-> instruction file.
+> points, conventions, and gotchas. Sub-modules have their own `AGENTS.md`.
 
 ## OVERVIEW
 
-NervousSuperMother is Teensy 4.1 Eurorack firmware built with Arduino and
-PlatformIO, with an optional SuperDaddyBoard add-on. The `NervousSuperMother`
-singleton owns hardware I/O. SW3 (switch 2) switches between SamplePlayer and
-Effects UI modes; the audio graph stays active and only the control handlers
-change. Read `CONTEXT.md` first for authoritative domain language and system
-rules.
+NervousSuperMother is a Eurorack modular synthesizer motherboard firmware for
+the Teensy 4.1 (with optional SuperDaddyBoard add-on), built on the Arduino
+framework via PlatformIO. A single `NervousSuperMother` singleton manages all
+hardware I/O. The firmware runs two UI modes — **SamplePlayer** and **Effects** —
+toggled by SW3 (switch 2): sample-player audio stays audible in both; only the
+control-handler set is swapped.
 
 ## STRUCTURE
 ```
@@ -29,12 +32,12 @@ rules.
 │   ├── config.h                # STUB — config_t for unused AudioEffectModulatedDelay
 │   ├── display_utils.h         # LCD helpers (progress bar)
 │   ├── main_utils.h
-│   └── custom-objects/         # custom Audio Library effects + EXTMEM clip objects
-├── lib/NervousSuperMother/     # private PlatformIO library (deep+ LDF)
+│   └── custom-objects/         # custom Audio Library effects + EXTMEM clip objects (own AGENTS.md)
+├── lib/NervousSuperMother/     # private PlatformIO library (header-only, deep+ LDF)
 │   ├── NervousSuperMother.h    # singleton god-class (~556 lines), 7 input-type dispatch
 │   ├── library.json            # library manifest; deps: ResponsiveAnalogRead, Bounce, Encoder, LiquidCrystal
 │   ├── display/                # LCD driver (covered here)
-│   └── hardware/               # pin map and extracted per-input-type readers
+│   └── hardware/               # per-input-type readers (active refactor — own AGENTS.md)
 ├── docs/adr/                   # architecture decision records (ADR-0001: input readers)
 ├── test/                       # placeholder only — no tests configured
 ├── .codegraph/                 # generated codegraph index (not source)
@@ -55,7 +58,7 @@ rules.
 | Sample player mode | src/SamplePlayer.h | 8 players, EXTMEM clips, SD banks, MIDI triggers |
 | Effects mode | src/EffectsMenu.h, src/EffectsProcessor.h | reverb time/level/damping/send |
 | Hardware I/O singleton | lib/NervousSuperMother/NervousSuperMother.h | `init()`, `update()`, `setHandle*()` |
-| Input readers (not wired in) | lib/NervousSuperMother/hardware/ | `InputScanner` and per-type adapters; inline dispatch remains active |
+| Input readers (active refactor) | lib/NervousSuperMother/hardware/ | `InputScanner` seam; **ADR-0001 — not wired in** |
 | EXTMEM clip objects | src/custom-objects/ | `play_clip`, `record_clip`, `record_sample` |
 | Domain language/rules | CONTEXT.md | terminology + project rules (authoritative) |
 
@@ -81,16 +84,16 @@ rules.
   include sorting. Run `clang-format -i src/ lib/` before merging.
 - **Includes**: angle brackets for external/Arduino libs (`<Arduino.h>`,
   `<NervousSuperMother.h>`); quotes for project headers (`"HardwareControls.h"`).
-- **Library layout**: `lib/NervousSuperMother/` is a private PlatformIO library;
-  `library.json` is its manifest and PlatformIO uses `lib_ldf_mode: deep+`.
+- **Library layout**: `lib/NervousSuperMother/` is a private PlatformIO library
+  (header-only, `lib_ldf_mode: deep+`); `library.json` is its manifest.
 - **Naming**: classes PascalCase (`ButtonReader`); functions camelCase with
   French-influenced mixedCase (`updateEncodeursMaxValue`); variables camelCase
   with French suffixes; callback typedefs PascalCase+`Callback`.
 
 ## ANTI-PATTERNS (THIS PROJECT)
 - **God-class dispatch**: `NervousSuperMother.h` (~556 lines) uses a switch on 7
-  input-slot type tags in `readCurrentInput()`. Extracted per-type readers exist
-  but are **not wired in**.
+  input-slot type tags in `readCurrentInput()`. Being decomposed into per-type
+  readers (ADR-0001) but **not wired in** — see `hardware/AGENTS.md`.
 - **Parallel implementations**: until the readers are wired, input logic lives
   twice (inline methods + the unused readers); keep them consistent by hand.
 - **Heap leaks (known)**: `ButtonReader`/`EncoderReader` heap-allocate per slot.
@@ -121,19 +124,9 @@ clang-format -i src/ lib/  # format
 ```
 
 ## NOTES
-- The extracted readers implement `InputScanner` methods `read(typeIndex)`,
-  `reset()`, and `getValue(typeIndex)`. The next integration step is to create
-  one adapter per type in `init()`, route `setHandle*()` through the adapters,
-  and replace the inline `readCurrentInput()` switch before deleting duplicate
-  reader logic.
-- `ButtonReader` and `EncoderReader` allocate per-slot objects without freeing
-  them. `CVReader` applies a `value < 940` deadzone, and the encoder reader
-  resets its value after `getValue()`.
-- `display/Display.h` is the legacy free-function/global-`lcd` API;
-  `display/DisplayDriver.h` supports batching, double-width, and scrolling text.
-  Prefer `DisplayDriver` for new code.
-- Custom freeverb and plate-reverb implementations contain TODOs for moving a
-  data table to a separate file and scaling room-size/damping parameter ranges.
+- ADR-0001 (`docs/adr/0001-split-input-readers.md`) tracks the in-progress
+  extraction of the input readers; its "next step" is wiring them into the
+  god-class before deleting the inline methods.
 - EXTMEM clips: 4 clips × 7600 samples × 256 B ≈ 7.5 MB (within 8 MB PSRAM);
   banks are directories under `/SAMPLES/` on the SD card.
 - `.codegraph/`, `.omo/`, `.reports/`, `.scratch/`, `.vscode/` are working

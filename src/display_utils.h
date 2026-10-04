@@ -80,12 +80,12 @@ static void drawFullHeightGauge(byte percent, byte cursor_col) {
   for (byte pixel = 0; pixel < bottomFill; pixel++)
     bottomGlyph[7 - pixel] = B11111;
 
-  device->defineCustomChar(0, topGlyph);
-  device->defineCustomChar(1, bottomGlyph);
+  device->defineCustomChar(5, topGlyph);
+  device->defineCustomChar(6, bottomGlyph);
   lcd.setCursor(cursor_col, 0);
-  lcd.write((uint8_t)0);
+  lcd.write((uint8_t)5);
   lcd.setCursor(cursor_col, 1);
-  lcd.write((uint8_t)1);
+  lcd.write((uint8_t)6);
 }
 
 #endif

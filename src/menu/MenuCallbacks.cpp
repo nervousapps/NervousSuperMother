@@ -1,5 +1,7 @@
 #include "Settings.h"
 #include "SharedTypes.h"
+#include "AppState.h"
+#include "BankManager.h"
 #include "custom-objects/play_clip.h"
 #include "custom-objects/record_clip.h"
 #include "custom-objects/record_sample.h"
@@ -11,26 +13,21 @@
 #include <LiquidCrystal.h>
 #include <NervousSuperMother.h>
 #include <SD.h>
+#include <MIDI.h>
 
 extern LiquidCrystal lcd;
 extern LCDMenuLib2 LCDML;
-extern NervousSuperMother *device;
+// extern NervousSuperMother *device; - replaced with NervousSuperMother::getInstance()
 
-extern int totalDirectories;
-extern int numDirectory;
-extern int numFile;
-extern long player_index;
-extern bool hasSD;
-extern const char *sampleplayerBaseDir;
-extern char editableBank[8][100];
-extern Directories directoriesList[20];
+// SD/navigation state moved to AppState/BankManager
 extern AudioAmplifier *amplifiers;
 extern AudioMixer4 samplemixL;
 extern AudioMixer4 samplemixR;
 extern AudioPlayClip playclip1;
 extern AudioPlayClip playclip2;
 extern AudioRecordClip *recordclips;
-extern long loadingClipIndex;
+extern midi::MidiInterface<midi::SerialMIDI<HardwareSerial>> MIDI;
+// extern long loadingClipIndex; - moved to AppState
 extern void load_sd_sample(long clipIndex);
 extern void sampleplay(byte inputIndex);
 extern AudioPlaySdWav *playsdwavs;
@@ -53,9 +50,9 @@ extern void applyInputGain(float);
 #define INPUT_GAIN_MAX 5.0f
 
 static void setMenuEncoder0(long maxValue, long value) {
-  device->updateEncodeursMaxValue(0, maxValue);
-  device->updateEncodeursValue(0, value);
-  nmmEnc0Val = value;
+  NervousSuperMother::getInstance()->updateEncodeursMaxValue(0, maxValue);
+  NervousSuperMother::getInstance()->updateEncodeursValue(0, value);
+  appState().enc0Val = value;
 }
 
 static void drawMenuValueBar(byte percent, const char *valueLabel, bool playerScoped = false) {
@@ -63,14 +60,14 @@ static void drawMenuValueBar(byte percent, const char *valueLabel, bool playerSc
     percent = 100;
 
   byte barWidth = playerScoped ? 14 : 16;
-  device->drawBarGraph(1, 0, barWidth, percent);
+  NervousSuperMother::getInstance()->drawBarGraph(1, 0, barWidth, percent);
   lcd.setCursor(barWidth, 1);
   lcd.print(playerScoped ? "     " : "    ");
   lcd.setCursor(barWidth, 1);
   lcd.print(valueLabel);
   if (playerScoped) {
     lcd.setCursor(19, 1);
-    lcd.print(player_index + 1);
+    lcd.print(appState().playerIndex + 1);
   }
 }
 
@@ -78,7 +75,7 @@ static void drawMenuPanBar(byte percent, const char *valueLabel) {
   if (percent > 100)
     percent = 100;
 
-  device->allocateBarChars();
+  NervousSuperMother::getInstance()->allocateBarChars();
   for (byte column = 0; column < 13; column++) {
     lcd.setCursor(column, 1);
     lcd.write((uint8_t)0);
@@ -110,7 +107,7 @@ static void drawMenuPanBar(byte percent, const char *valueLabel) {
   lcd.setCursor(14, 1);
   lcd.print(valueLabel);
   lcd.setCursor(19, 1);
-  lcd.print(player_index + 1);
+  lcd.print(appState().playerIndex + 1);
 }
 
 // Helper: get player's clip
@@ -123,58 +120,58 @@ bool UI_menuFunctionHasPlayer(uint8_t functionId) {
 }
 
 void UI_menuSelectPlayer(uint8_t selectedPlayer) {
-  if (selectedPlayer >= 8 || selectedPlayer == player_index)
+  if (selectedPlayer >= 8 || selectedPlayer == appState().playerIndex)
     return;
 
-  player_index = selectedPlayer;
+  appState().playerIndex = selectedPlayer;
   uint8_t functionId = LCDML.FUNC_getID();
   long value = 0;
   const char *title = "";
 
   switch (functionId) {
   case 3:
-    value = (long)settings.getPlayerVolume(player_index);
+    value = (long)settings.getPlayerVolume(appState().playerIndex);
     title = "Vol P%ld";
     break;
   case 4:
-    value = (long)(settings.getPlayerPan(player_index) * 100.0f);
+    value = (long)(settings.getPlayerPan(appState().playerIndex) * 100.0f);
     title = "Pan P%ld";
     break;
   case 5:
     value =
-      (long)(((player_index < 4) ? settings.getSpeedMin1() : settings.getSpeedMin2()) * 100.0f);
+      (long)(((appState().playerIndex < 4) ? settings.getSpeedMin1() : settings.getSpeedMin2()) * 100.0f);
     title = "Speed P%ld";
     break;
   case 6:
-    value = (long)(getPlayerClip(player_index).getLoopStartNormalized() * 100.0f);
+    value = (long)(getPlayerClip(appState().playerIndex).getLoopStartNormalized() * 100.0f);
     title = "Loop Start P%ld";
     break;
   case 7:
-    value = (long)(getPlayerClip(player_index).getLoopEndNormalized() * 100.0f);
+    value = (long)(getPlayerClip(appState().playerIndex).getLoopEndNormalized() * 100.0f);
     title = "Loop End P%ld";
     break;
   case 8:
-    value = (long)(getPlayerClip(player_index).getLoopCrossFade() * 100.0f);
+    value = (long)(getPlayerClip(appState().playerIndex).getLoopCrossFade() * 100.0f);
     title = "Loop XFade P%ld";
     break;
   case 9:
-    value = getPlayerClip(player_index).isLooping() ? 1 : 0;
+    value = getPlayerClip(appState().playerIndex).isLooping() ? 1 : 0;
     title = "Loop Enable P%ld";
     break;
   default:
     return;
   }
 
-  nmmEnc0Val = value;
-  device->updateEncodeursValue(0, value);
+  appState().enc0Val = value;
+  NervousSuperMother::getInstance()->updateEncodeursValue(0, value);
   char label[21];
-  snprintf(label, sizeof(label), title, player_index + 1);
+  snprintf(label, sizeof(label), title, appState().playerIndex + 1);
   lcd.setCursor(0, 0);
   lcd.print("                    ");
   lcd.setCursor(0, 0);
   lcd.print(label);
   lcd.setCursor(19, 1);
-  lcd.print(player_index + 1);
+  lcd.print(appState().playerIndex + 1);
 }
 
 void UI_menuRefreshHardwareParameter(uint8_t functionId) {
@@ -182,19 +179,19 @@ void UI_menuRefreshHardwareParameter(uint8_t functionId) {
 
   switch (functionId) {
   case 4: {
-    float pan = settings.getPlayerPan(player_index);
+    float pan = settings.getPlayerPan(appState().playerIndex);
     snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(pan * 100.0f));
     drawMenuPanBar((byte)(100.0f - pan * 100.0f), valueLabel);
     break;
   }
   case 5: {
-    float speed = (player_index < 4) ? settings.getSpeedMin1() : settings.getSpeedMin2();
+    float speed = (appState().playerIndex < 4) ? settings.getSpeedMin1() : settings.getSpeedMin2();
     snprintf(valueLabel, sizeof(valueLabel), "%.2fx", speed);
     drawMenuValueBar((byte)(speed * 20.0f), valueLabel, true);
     break;
   }
   case 6: {
-    AudioPlayClip &clip = getPlayerClip(player_index);
+    AudioPlayClip &clip = getPlayerClip(appState().playerIndex);
     float loopStart = clip.getLoopStartNormalized();
     snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(loopStart * 100.0f));
     drawMenuValueBar((byte)(loopStart * 100.0f), valueLabel, true);
@@ -234,31 +231,31 @@ void UI_menuRefreshHardwareParameter(uint8_t functionId) {
 
 void UI_func_player_select(uint8_t param) {
   if (LCDML.FUNC_setup()) {
-    setMenuEncoder0(7, player_index);
+    setMenuEncoder0(7, appState().playerIndex);
     lcd.clear();
     lcd.setCursor(0, 0);
     char buf[21];
-    snprintf(buf, 21, "P%ld Bank:%s", player_index + 1,
-             directoriesList[numDirectory].directory.c_str());
+    snprintf(buf, 21, "P%ld Bank:%s", appState().playerIndex + 1,
+             banks().directoriesList[appState().numDirectory].directory.c_str());
     lcd.print(buf);
     lcd.setCursor(0, 1);
     lcd.print("Enc0:Select Player");
   }
 
   if (LCDML.FUNC_loop()) {
-    if (nmmEnc0Val != player_index) {
-      player_index = constrain(nmmEnc0Val, 0, 7);
-      device->updateEncodeursValue(0, player_index);
+    if (appState().enc0Val != appState().playerIndex) {
+      appState().playerIndex = constrain(appState().enc0Val, 0, 7);
+      NervousSuperMother::getInstance()->updateEncodeursValue(0, appState().playerIndex);
       char buf[21];
-      snprintf(buf, 21, "P%ld Bank:%s", player_index + 1,
-               directoriesList[numDirectory].directory.c_str());
+      snprintf(buf, 21, "P%ld Bank:%s", appState().playerIndex + 1,
+               banks().directoriesList[appState().numDirectory].directory.c_str());
       lcd.setCursor(0, 0);
       lcd.print(buf);
     }
 
     if (LCDML.BT_checkEnter()) {
-      // Lock selection - persist player_index
-      settings.getData().player_index = (int8_t)player_index;
+      // Lock selection - persist appState().playerIndex
+      settings.getData().player_index = (int8_t)appState().playerIndex;
       settings.save();
       lcd.setCursor(0, 1);
       lcd.print("LOCKED            ");
@@ -284,13 +281,13 @@ void UI_func_player_volume(uint8_t param) {
   static byte lastPercent = 255;
 
   if (LCDML.FUNC_setup()) {
-    int vol = (int)settings.getPlayerVolume(player_index);
+    int vol = (int)settings.getPlayerVolume(appState().playerIndex);
     setMenuEncoder0(100, vol);
-    lastEncVal = nmmEnc0Val;
+    lastEncVal = appState().enc0Val;
     lcd.clear();
     lcd.setCursor(0, 0);
     lcd.print("Vol P");
-    lcd.print(player_index + 1);
+    lcd.print(appState().playerIndex + 1);
     byte pct = (byte)vol;
     char valueLabel[6];
     snprintf(valueLabel, sizeof(valueLabel), "%u%%", pct);
@@ -299,11 +296,11 @@ void UI_func_player_volume(uint8_t param) {
   }
 
   if (LCDML.FUNC_loop()) {
-    if (nmmEnc0Val != lastEncVal) {
-      lastEncVal = nmmEnc0Val;
-      int vol = constrain(nmmEnc0Val, 0, 100);
-      settings.setPlayerVolume(player_index, (float)vol);
-      amplifiers[player_index].gain(vol / 10.0f);
+    if (appState().enc0Val != lastEncVal) {
+      lastEncVal = appState().enc0Val;
+      int vol = constrain(appState().enc0Val, 0, 100);
+      settings.setPlayerVolume(appState().playerIndex, (float)vol);
+      amplifiers[appState().playerIndex].gain(vol / 10.0f);
       byte pct = (byte)vol;
       if (pct != lastPercent) {
         char valueLabel[6];
@@ -332,24 +329,24 @@ void UI_func_player_pan(uint8_t param) {
   static long lastEncVal = -1;
 
   if (LCDML.FUNC_setup()) {
-    float pan = settings.getPlayerPan(player_index);
+    float pan = settings.getPlayerPan(appState().playerIndex);
     setMenuEncoder0(100, (long)(pan * 100));
-    lastEncVal = nmmEnc0Val;
+    lastEncVal = appState().enc0Val;
     lcd.clear();
     lcd.setCursor(0, 0);
     lcd.print("Pan P");
-    lcd.print(player_index + 1);
+    lcd.print(appState().playerIndex + 1);
     char valueLabel[6];
     snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(pan * 100));
     drawMenuPanBar((byte)(100 - (pan * 100)), valueLabel);
   }
 
   if (LCDML.FUNC_loop()) {
-    if (nmmEnc0Val != lastEncVal) {
-      lastEncVal = nmmEnc0Val;
-      float pan = constrain(nmmEnc0Val / 100.0f, 0.0f, 1.0f);
-      applyPan(player_index, pan);
-      settings.setPlayerPan(player_index, pan);
+    if (appState().enc0Val != lastEncVal) {
+      lastEncVal = appState().enc0Val;
+      float pan = constrain(appState().enc0Val / 100.0f, 0.0f, 1.0f);
+      applyPan(appState().playerIndex, pan);
+      settings.setPlayerPan(appState().playerIndex, pan);
       char valueLabel[6];
       snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(pan * 100));
       drawMenuPanBar((byte)(100 - (pan * 100)), valueLabel);
@@ -374,23 +371,23 @@ void UI_func_player_speed(uint8_t param) {
   static long lastEncVal = -1;
 
   if (LCDML.FUNC_setup()) {
-    float speed = (player_index < 4) ? settings.getSpeedMin1() : settings.getSpeedMin2();
+    float speed = (appState().playerIndex < 4) ? settings.getSpeedMin1() : settings.getSpeedMin2();
     setMenuEncoder0(500, (long)(speed * 100));
-    lastEncVal = nmmEnc0Val;
+    lastEncVal = appState().enc0Val;
     lcd.clear();
     lcd.setCursor(0, 0);
     lcd.print("Speed P");
-    lcd.print(player_index + 1);
+    lcd.print(appState().playerIndex + 1);
     char valueLabel[6];
     snprintf(valueLabel, sizeof(valueLabel), "%.2fx", speed);
     drawMenuValueBar((byte)(speed * 20), valueLabel, true);
   }
 
   if (LCDML.FUNC_loop()) {
-    if (nmmEnc0Val != lastEncVal) {
-      lastEncVal = nmmEnc0Val;
-      float speed = constrain(nmmEnc0Val / 100.0f, 0.0f, 5.0f);
-      if (player_index < 4) {
+    if (appState().enc0Val != lastEncVal) {
+      lastEncVal = appState().enc0Val;
+      float speed = constrain(appState().enc0Val / 100.0f, 0.0f, 5.0f);
+      if (appState().playerIndex < 4) {
         settings.setSpeedMin1(speed);
         playclip1.setSpeed(speed);
       } else {
@@ -421,13 +418,13 @@ void UI_func_loop_start(uint8_t param) {
   static long lastEncVal = -1;
 
   if (LCDML.FUNC_setup()) {
-    AudioPlayClip &clip = getPlayerClip(player_index);
+    AudioPlayClip &clip = getPlayerClip(appState().playerIndex);
     setMenuEncoder0(100, (long)(clip.getLoopStartNormalized() * 100));
-    lastEncVal = nmmEnc0Val;
+    lastEncVal = appState().enc0Val;
     lcd.clear();
     lcd.setCursor(0, 0);
     lcd.print("Loop Start P");
-    lcd.print(player_index + 1);
+    lcd.print(appState().playerIndex + 1);
     char valueLabel[6];
     snprintf(valueLabel, sizeof(valueLabel), "%u%%",
              (unsigned)(clip.getLoopStartNormalized() * 100));
@@ -435,10 +432,10 @@ void UI_func_loop_start(uint8_t param) {
   }
 
   if (LCDML.FUNC_loop()) {
-    if (nmmEnc0Val != lastEncVal) {
-      lastEncVal = nmmEnc0Val;
-      float pos = constrain(nmmEnc0Val / 100.0f, 0.0f, 1.0f);
-      AudioPlayClip &clip = getPlayerClip(player_index);
+    if (appState().enc0Val != lastEncVal) {
+      lastEncVal = appState().enc0Val;
+      float pos = constrain(appState().enc0Val / 100.0f, 0.0f, 1.0f);
+      AudioPlayClip &clip = getPlayerClip(appState().playerIndex);
       clip.setLoopStartPoint(pos);
       char valueLabel[6];
       snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(pos * 100));
@@ -464,23 +461,23 @@ void UI_func_loop_end(uint8_t param) {
   static long lastEncVal = -1;
 
   if (LCDML.FUNC_setup()) {
-    AudioPlayClip &clip = getPlayerClip(player_index);
+    AudioPlayClip &clip = getPlayerClip(appState().playerIndex);
     setMenuEncoder0(100, (long)(clip.getLoopEndNormalized() * 100));
-    lastEncVal = nmmEnc0Val;
+    lastEncVal = appState().enc0Val;
     lcd.clear();
     lcd.setCursor(0, 0);
     lcd.print("Loop End P");
-    lcd.print(player_index + 1);
+    lcd.print(appState().playerIndex + 1);
     char valueLabel[6];
     snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(clip.getLoopEndNormalized() * 100));
     drawMenuValueBar((byte)(clip.getLoopEndNormalized() * 100), valueLabel, true);
   }
 
   if (LCDML.FUNC_loop()) {
-    if (nmmEnc0Val != lastEncVal) {
-      lastEncVal = nmmEnc0Val;
-      float pos = constrain(nmmEnc0Val / 100.0f, 0.0f, 1.0f);
-      AudioPlayClip &clip = getPlayerClip(player_index);
+    if (appState().enc0Val != lastEncVal) {
+      lastEncVal = appState().enc0Val;
+      float pos = constrain(appState().enc0Val / 100.0f, 0.0f, 1.0f);
+      AudioPlayClip &clip = getPlayerClip(appState().playerIndex);
       clip.setLoopEndPoint(pos);
       char valueLabel[6];
       snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(pos * 100));
@@ -505,23 +502,23 @@ void UI_func_loop_crossfade(uint8_t param) {
   static long lastEncVal = -1;
 
   if (LCDML.FUNC_setup()) {
-    AudioPlayClip &clip = getPlayerClip(player_index);
+    AudioPlayClip &clip = getPlayerClip(appState().playerIndex);
     setMenuEncoder0(100, (long)(clip.getLoopCrossFade() * 100));
-    lastEncVal = nmmEnc0Val;
+    lastEncVal = appState().enc0Val;
     lcd.clear();
     lcd.setCursor(0, 0);
     lcd.print("Loop XFade P");
-    lcd.print(player_index + 1);
+    lcd.print(appState().playerIndex + 1);
     char valueLabel[6];
     snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(clip.getLoopCrossFade() * 100));
     drawMenuValueBar((byte)(clip.getLoopCrossFade() * 100), valueLabel, true);
   }
 
   if (LCDML.FUNC_loop()) {
-    if (nmmEnc0Val != lastEncVal) {
-      lastEncVal = nmmEnc0Val;
-      float ratio = constrain(nmmEnc0Val / 100.0f, 0.0f, 1.0f);
-      AudioPlayClip &clip = getPlayerClip(player_index);
+    if (appState().enc0Val != lastEncVal) {
+      lastEncVal = appState().enc0Val;
+      float ratio = constrain(appState().enc0Val / 100.0f, 0.0f, 1.0f);
+      AudioPlayClip &clip = getPlayerClip(appState().playerIndex);
       clip.setLoopCrossFade(ratio);
       char valueLabel[6];
       snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(ratio * 100));
@@ -546,20 +543,20 @@ void UI_func_loop_enabled(uint8_t param) {
   static bool lastLoopState = false;
 
   if (LCDML.FUNC_setup()) {
-    AudioPlayClip &clip = getPlayerClip(player_index);
+    AudioPlayClip &clip = getPlayerClip(appState().playerIndex);
     lastLoopState = clip.isLooping();
     setMenuEncoder0(1, lastLoopState ? 1 : 0);
     lcd.clear();
     lcd.setCursor(0, 0);
     lcd.print("Loop Enable P");
-    lcd.print(player_index + 1);
+    lcd.print(appState().playerIndex + 1);
     drawMenuValueBar(lastLoopState ? 100 : 0, lastLoopState ? "ON" : "OFF", true);
   }
 
   if (LCDML.FUNC_loop()) {
-    if (nmmEnc0Val != (lastLoopState ? 1 : 0)) {
-      lastLoopState = (nmmEnc0Val >= 1);
-      AudioPlayClip &clip = getPlayerClip(player_index);
+    if (appState().enc0Val != (lastLoopState ? 1 : 0)) {
+      lastLoopState = (appState().enc0Val >= 1);
+      AudioPlayClip &clip = getPlayerClip(appState().playerIndex);
       clip.loop(lastLoopState);
       drawMenuValueBar(lastLoopState ? 100 : 0, lastLoopState ? "ON" : "OFF", true);
     }
@@ -587,9 +584,9 @@ void UI_func_banks(uint8_t param) {
 
   if (LCDML.FUNC_setup()) {
     browserLevel = 0;
-    if (totalDirectories > 0) {
-      device->updateEncodeursMaxValue(0, totalDirectories - 1);
-      device->updateEncodeursValue(0, numDirectory);
+    if (banks().totalDirectories > 0) {
+      NervousSuperMother::getInstance()->updateEncodeursMaxValue(0, banks().totalDirectories - 1);
+      NervousSuperMother::getInstance()->updateEncodeursValue(0, appState().numDirectory);
     }
     lcd.clear();
     // Initial bank list render
@@ -599,38 +596,38 @@ void UI_func_banks(uint8_t param) {
   if (LCDML.FUNC_loop()) {
     if (browserLevel == 0) {
       // Directory selection on encoder 0
-      if (nmmEnc0Val != numDirectory) {
-        numDirectory = constrain(nmmEnc0Val, 0, totalDirectories - 1);
-        device->updateEncodeursValue(0, numDirectory);
+      if (appState().enc0Val != appState().numDirectory) {
+        appState().numDirectory = constrain(appState().enc0Val, 0, banks().totalDirectories - 1);
+        NervousSuperMother::getInstance()->updateEncodeursValue(0, appState().numDirectory);
         UI_func_banks_renderList();
       }
 
       if (LCDML.BT_checkEnter()) {
         // Go to file selection
         browserLevel = 1;
-        if (directoriesList[numDirectory].numberFile > 0) {
-          device->updateEncodeursMaxValue(0, directoriesList[numDirectory].numberFile - 1);
-          device->updateEncodeursValue(0, 0);
-          nmmEnc0Val = 0;
-          numFile = 0;
+        if (banks().directoriesList[appState().numDirectory].numberFile > 0) {
+          NervousSuperMother::getInstance()->updateEncodeursMaxValue(0, banks().directoriesList[appState().numDirectory].numberFile - 1);
+          NervousSuperMother::getInstance()->updateEncodeursValue(0, 0);
+          appState().enc0Val = 0;
+          appState().numFile = 0;
         }
         lcd.clear();
         lcd.setCursor(0, 0);
         lcd.print("FILE SELECT");
         lcd.setCursor(0, 1);
-        if (directoriesList[numDirectory].numberFile > 0) {
-          lcd.print(directoriesList[numDirectory].files[numFile].c_str());
+        if (banks().directoriesList[appState().numDirectory].numberFile > 0) {
+          lcd.print(banks().directoriesList[appState().numDirectory].files[appState().numFile].c_str());
         } else {
           lcd.print("No files");
         }
       }
     } else {
       // File selection on encoder 0
-      if (directoriesList[numDirectory].numberFile > 0 && nmmEnc0Val != numFile) {
-        numFile = constrain(nmmEnc0Val, 0, directoriesList[numDirectory].numberFile - 1);
-        device->updateEncodeursValue(0, numFile);
+      if (banks().directoriesList[appState().numDirectory].numberFile > 0 && appState().enc0Val != appState().numFile) {
+        appState().numFile = constrain(appState().enc0Val, 0, banks().directoriesList[appState().numDirectory].numberFile - 1);
+        NervousSuperMother::getInstance()->updateEncodeursValue(0, appState().numFile);
         lcd.setCursor(0, 1);
-        lcd.print(directoriesList[numDirectory].files[numFile].c_str());
+        lcd.print(banks().directoriesList[appState().numDirectory].files[appState().numFile].c_str());
         lcd.print("   ");
       }
     }
@@ -639,9 +636,9 @@ void UI_func_banks(uint8_t param) {
     if (LCDML.BT_checkQuit()) {
       if (browserLevel == 1) {
         browserLevel = 0;
-        device->updateEncodeursMaxValue(0, totalDirectories - 1);
-        device->updateEncodeursValue(0, numDirectory);
-        nmmEnc0Val = numDirectory;
+        NervousSuperMother::getInstance()->updateEncodeursMaxValue(0, banks().totalDirectories - 1);
+        NervousSuperMother::getInstance()->updateEncodeursValue(0, appState().numDirectory);
+        appState().enc0Val = appState().numDirectory;
         lcd.clear();
         UI_func_banks_renderList();
       } else {
@@ -652,8 +649,8 @@ void UI_func_banks(uint8_t param) {
 
   if (LCDML.FUNC_close()) {
     // Save directory selection
-    settings.getData().numDirectory = numDirectory;
-    settings.getData().numFile = numFile;
+    settings.getData().numDirectory = appState().numDirectory;
+    settings.getData().numFile = appState().numFile;
     settings.save();
   }
 }
@@ -665,7 +662,7 @@ void UI_func_banks(uint8_t param) {
 inline void UI_func_banks_renderList() {
   lcd.clear();
 
-  if (totalDirectories == 0) {
+  if (banks().totalDirectories == 0) {
     lcd.setCursor(1, 0);
     lcd.print("No banks found");
     return;
@@ -673,25 +670,25 @@ inline void UI_func_banks_renderList() {
 
   // Draw bank names starting at column 1 (leave col 0 for scrollbar)
   // Current bank (inverted)
-  device->defineCustomChar(7, inverted_numbers[numDirectory]);
+  NervousSuperMother::getInstance()->defineCustomChar(7, inverted_numbers[appState().numDirectory]);
   lcd.setCursor(1, 0);
   lcd.write((char)7); // inverted number
-  lcd.print(directoriesList[numDirectory].directory.c_str());
+  lcd.print(banks().directoriesList[appState().numDirectory].directory.c_str());
 
   // Next bank (normal)
-  if (numDirectory + 1 < totalDirectories) {
+  if (appState().numDirectory + 1 < banks().totalDirectories) {
     lcd.setCursor(1, 1);
-    lcd.print('0' + (numDirectory + 1 + 1)); // 1-based
-    lcd.print(directoriesList[numDirectory + 1].directory.c_str());
+    lcd.print('0' + (appState().numDirectory + 1 + 1)); // 1-based
+    lcd.print(banks().directoriesList[appState().numDirectory + 1].directory.c_str());
   }
 
   // Draw scrollbar on left (column 0)
   // For 2 rows, show position indicator
-  device->allocateBarChars();
+  NervousSuperMother::getInstance()->allocateBarChars();
   byte scrollPos = 0;
-  if (totalDirectories > 2) {
+  if (banks().totalDirectories > 2) {
     // Map current position to 0-4 (5 bar chars)
-    scrollPos = (byte)((numDirectory * 4) / (totalDirectories - 1));
+    scrollPos = (byte)((appState().numDirectory * 4) / (banks().totalDirectories - 1));
   }
 
   for (byte row = 0; row < 2; row++) {
@@ -712,12 +709,12 @@ inline void UI_func_banks_renderList() {
 
 void UI_func_trig_sample(uint8_t param) {
   if (LCDML.FUNC_setup()) {
-    device->updateEncodeursMaxValue(0, 7); // 8 triggers/samples
-    device->updateEncodeursValue(0, 0);
+    NervousSuperMother::getInstance()->updateEncodeursMaxValue(0, 7); // 8 triggers/samples
+    NervousSuperMother::getInstance()->updateEncodeursValue(0, 0);
     lcd.clear();
     lcd.setCursor(0, 0);
     lcd.print("Trig/Sample P");
-    lcd.print(player_index + 1);
+    lcd.print(appState().playerIndex + 1);
     lcd.setCursor(0, 1);
     lcd.print("Enc0:Trig  Enter:Map");
   }
@@ -753,7 +750,7 @@ static void buildPatchPath(byte patchSlot, char *patchPath, size_t patchPathSize
 static bool patchSlotExists(byte patchSlot) {
   char patchPath[32];
   buildPatchPath(patchSlot, patchPath, sizeof(patchPath));
-  return hasSD && SD.exists(patchPath);
+  return banks().hasSD && SD.exists(patchPath);
 }
 
 static void renderPatchSlotScreen(const char *action) {
@@ -806,21 +803,21 @@ static bool readPatchSamplePaths(const char *patchPath, char samplePaths[8][100]
 void UI_func_patch_load(uint8_t param) {
   if (LCDML.FUNC_setup()) {
     selectedPatchSlot = 0;
-    device->updateEncodeursMaxValue(0, PATCH_SLOT_COUNT - 1);
-    device->updateEncodeursValue(0, selectedPatchSlot);
-    nmmEnc0Val = selectedPatchSlot;
+    NervousSuperMother::getInstance()->updateEncodeursMaxValue(0, PATCH_SLOT_COUNT - 1);
+    NervousSuperMother::getInstance()->updateEncodeursValue(0, selectedPatchSlot);
+    appState().enc0Val = selectedPatchSlot;
     renderPatchSlotScreen("LOAD");
   }
 
   if (LCDML.FUNC_loop()) {
-    if (nmmEnc0Val != selectedPatchSlot) {
-      selectedPatchSlot = constrain(nmmEnc0Val, 0, PATCH_SLOT_COUNT - 1);
-      device->updateEncodeursValue(0, selectedPatchSlot);
+    if (appState().enc0Val != selectedPatchSlot) {
+      selectedPatchSlot = constrain(appState().enc0Val, 0, PATCH_SLOT_COUNT - 1);
+      NervousSuperMother::getInstance()->updateEncodeursValue(0, selectedPatchSlot);
       renderPatchSlotScreen("LOAD");
     }
 
     if (LCDML.BT_checkEnter()) {
-      if (patchSlotExists(selectedPatchSlot) && loadingClipIndex < 0) {
+      if (patchSlotExists(selectedPatchSlot) && appState().loadingClipIndex < 0) {
         char patchPath[32];
         buildPatchPath(selectedPatchSlot, patchPath, sizeof(patchPath));
         char samplePaths[8][100] = {};
@@ -848,26 +845,26 @@ void UI_func_patch_load(uint8_t param) {
 void UI_func_patch_save(uint8_t param) {
   if (LCDML.FUNC_setup()) {
     selectedPatchSlot = 0;
-    device->updateEncodeursMaxValue(0, PATCH_SLOT_COUNT - 1);
-    device->updateEncodeursValue(0, selectedPatchSlot);
-    nmmEnc0Val = selectedPatchSlot;
+    NervousSuperMother::getInstance()->updateEncodeursMaxValue(0, PATCH_SLOT_COUNT - 1);
+    NervousSuperMother::getInstance()->updateEncodeursValue(0, selectedPatchSlot);
+    appState().enc0Val = selectedPatchSlot;
     renderPatchSlotScreen("SAVE");
   }
 
   if (LCDML.FUNC_loop()) {
-    if (nmmEnc0Val != selectedPatchSlot) {
-      selectedPatchSlot = constrain(nmmEnc0Val, 0, PATCH_SLOT_COUNT - 1);
-      device->updateEncodeursValue(0, selectedPatchSlot);
+    if (appState().enc0Val != selectedPatchSlot) {
+      selectedPatchSlot = constrain(appState().enc0Val, 0, PATCH_SLOT_COUNT - 1);
+      NervousSuperMother::getInstance()->updateEncodeursValue(0, selectedPatchSlot);
       renderPatchSlotScreen("SAVE");
     }
 
     if (LCDML.BT_checkEnter()) {
       bool hasSamples = false;
-      bool saveReady = hasSD;
+      bool saveReady = banks().hasSD;
       for (byte player = 0; player < 8; player++) {
-        if (editableBank[player][0] != '\0') {
+        if (banks().editableBank[player][0] != '\0') {
           hasSamples = true;
-          if (!SD.exists(editableBank[player]))
+          if (!SD.exists(banks().editableBank[player]))
             saveReady = false;
         }
       }
@@ -876,7 +873,7 @@ void UI_func_patch_save(uint8_t param) {
 
       if (!saveReady) {
         lcd.setCursor(0, 1);
-        lcd.print(hasSD ? "No valid samples  " : "SD unavailable   ");
+        lcd.print(banks().hasSD ? "No valid samples  " : "SD unavailable   ");
       } else {
         if (!SD.exists(PATCH_DIRECTORY))
           SD.mkdir(PATCH_DIRECTORY);
@@ -889,7 +886,7 @@ void UI_func_patch_save(uint8_t param) {
         File patchFile = SD.open(patchPath, FILE_WRITE);
         if (patchFile) {
           for (byte player = 0; player < 8; player++)
-            patchFile.println(editableBank[player]);
+            patchFile.println(banks().editableBank[player]);
           patchFile.close();
           lcd.setCursor(0, 1);
           lcd.print("Patch saved       ");
@@ -916,7 +913,7 @@ void UI_func_reverb_time(uint8_t param) {
 
   if (LCDML.FUNC_setup()) {
     setMenuEncoder0(5000, (long)(settings.getFxReverbTime() * 1000)); // 0.1-5.0s in ms
-    lastEncVal = nmmEnc0Val;
+    lastEncVal = appState().enc0Val;
     lcd.clear();
     lcd.setCursor(0, 0);
     lcd.print("Reverb Time");
@@ -928,9 +925,9 @@ void UI_func_reverb_time(uint8_t param) {
   }
 
   if (LCDML.FUNC_loop()) {
-    if (nmmEnc0Val != lastEncVal) {
-      lastEncVal = nmmEnc0Val;
-      float reverbTime = constrain(nmmEnc0Val / 1000.0f, REVERB_TIME_MIN, REVERB_TIME_MAX);
+    if (appState().enc0Val != lastEncVal) {
+      lastEncVal = appState().enc0Val;
+      float reverbTime = constrain(appState().enc0Val / 1000.0f, REVERB_TIME_MIN, REVERB_TIME_MAX);
       applyReverbTime(reverbTime);
       char valueLabel[6];
       snprintf(valueLabel, sizeof(valueLabel), "%.1fs", reverbTime);
@@ -959,7 +956,7 @@ void UI_func_reverb_level(uint8_t param) {
 
   if (LCDML.FUNC_setup()) {
     setMenuEncoder0(255, (long)(settings.getFxReverbLevel() * 255)); // 0-1.0 mapped to 0-255
-    lastEncVal = nmmEnc0Val;
+    lastEncVal = appState().enc0Val;
     lcd.clear();
     lcd.setCursor(0, 0);
     lcd.print("Reverb Level");
@@ -969,9 +966,9 @@ void UI_func_reverb_level(uint8_t param) {
   }
 
   if (LCDML.FUNC_loop()) {
-    if (nmmEnc0Val != lastEncVal) {
-      lastEncVal = nmmEnc0Val;
-      float reverbLevel = constrain(nmmEnc0Val / 255.0f, LEVEL_MIN, LEVEL_MAX);
+    if (appState().enc0Val != lastEncVal) {
+      lastEncVal = appState().enc0Val;
+      float reverbLevel = constrain(appState().enc0Val / 255.0f, LEVEL_MIN, LEVEL_MAX);
       applyReverbLevel(reverbLevel);
       char valueLabel[6];
       snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(reverbLevel * 100));
@@ -998,7 +995,7 @@ void UI_func_reverb_damping(uint8_t param) {
 
   if (LCDML.FUNC_setup()) {
     setMenuEncoder0(255, (long)(settings.getFxReverbDamping() * 255));
-    lastEncVal = nmmEnc0Val;
+    lastEncVal = appState().enc0Val;
     lcd.clear();
     lcd.setCursor(0, 0);
     lcd.print("Reverb Damp");
@@ -1009,9 +1006,9 @@ void UI_func_reverb_damping(uint8_t param) {
   }
 
   if (LCDML.FUNC_loop()) {
-    if (nmmEnc0Val != lastEncVal) {
-      lastEncVal = nmmEnc0Val;
-      float reverbDamping = constrain(nmmEnc0Val / 255.0f, LEVEL_MIN, LEVEL_MAX);
+    if (appState().enc0Val != lastEncVal) {
+      lastEncVal = appState().enc0Val;
+      float reverbDamping = constrain(appState().enc0Val / 255.0f, LEVEL_MIN, LEVEL_MAX);
       applyReverbDamping(reverbDamping);
       char valueLabel[6];
       snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(reverbDamping * 100));
@@ -1038,11 +1035,11 @@ void UI_func_fx_send(uint8_t param) {
 
   if (LCDML.FUNC_setup()) {
     setMenuEncoder0(255, (long)(settings.getPlayerToFxSend() * 255));
-    lastEncVal = nmmEnc0Val;
+    lastEncVal = appState().enc0Val;
     lcd.clear();
     lcd.setCursor(0, 0);
     lcd.print("FX Send P");
-    lcd.print(player_index + 1);
+    lcd.print(appState().playerIndex + 1);
     char valueLabel[6];
     snprintf(valueLabel, sizeof(valueLabel), "%u%%",
              (unsigned)(settings.getPlayerToFxSend() * 100));
@@ -1050,9 +1047,9 @@ void UI_func_fx_send(uint8_t param) {
   }
 
   if (LCDML.FUNC_loop()) {
-    if (nmmEnc0Val != lastEncVal) {
-      lastEncVal = nmmEnc0Val;
-      float send = constrain(nmmEnc0Val / 255.0f, LEVEL_MIN, LEVEL_MAX);
+    if (appState().enc0Val != lastEncVal) {
+      lastEncVal = appState().enc0Val;
+      float send = constrain(appState().enc0Val / 255.0f, LEVEL_MIN, LEVEL_MAX);
       applySend(send);
       char valueLabel[6];
       snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(send * 100));
@@ -1079,7 +1076,7 @@ void UI_func_input_gain(uint8_t param) {
 
   if (LCDML.FUNC_setup()) {
     setMenuEncoder0(500, (long)(settings.getFxInputGain() * 100)); // 0.0-5.0
-    lastEncVal = nmmEnc0Val;
+    lastEncVal = appState().enc0Val;
     lcd.clear();
     lcd.setCursor(0, 0);
     lcd.print("Input Gain");
@@ -1089,9 +1086,9 @@ void UI_func_input_gain(uint8_t param) {
   }
 
   if (LCDML.FUNC_loop()) {
-    if (nmmEnc0Val != lastEncVal) {
-      lastEncVal = nmmEnc0Val;
-      float inputGain = constrain(nmmEnc0Val / 100.0f, 0.0f, INPUT_GAIN_MAX);
+    if (appState().enc0Val != lastEncVal) {
+      lastEncVal = appState().enc0Val;
+      float inputGain = constrain(appState().enc0Val / 100.0f, 0.0f, INPUT_GAIN_MAX);
       applyInputGain(inputGain);
       char valueLabel[6];
       snprintf(valueLabel, sizeof(valueLabel), "%.1f", inputGain);
@@ -1141,6 +1138,53 @@ void UI_func_save_settings(uint8_t param) {
 }
 
 // ============================================================
+// MIDI Channel FUNC
+// ============================================================
+
+void UI_func_midi_channel(uint8_t param) {
+  static long lastEncVal = -1;
+
+  if (LCDML.FUNC_setup()) {
+    NervousSuperMother::getInstance()->updateEncodeursMaxValue(0, 16);
+    NervousSuperMother::getInstance()->updateEncodeursValue(0, settings.getMidiChannel());
+    appState().enc0Val = settings.getMidiChannel();
+    lcd.clear();
+    lcd.setCursor(0, 0);
+    lcd.print("MIDI Channel");
+    char valueLabel[6];
+    snprintf(valueLabel, sizeof(valueLabel), "%d", (int)settings.getMidiChannel());
+    lcd.setCursor(0, 1);
+    lcd.print(valueLabel);
+    lastEncVal = appState().enc0Val;
+  }
+
+  if (LCDML.FUNC_loop()) {
+    if (appState().enc0Val != lastEncVal) {
+      lastEncVal = appState().enc0Val;
+      int channel = constrain(appState().enc0Val, 1, 16);
+      settings.setMidiChannel(channel);
+      char valueLabel[6];
+      snprintf(valueLabel, sizeof(valueLabel), "%d", channel);
+      lcd.setCursor(0, 1);
+      lcd.print("                ");
+      lcd.setCursor(0, 1);
+      lcd.print(valueLabel);
+    }
+
+    if (LCDML.BT_checkEnter() || LCDML.BT_checkQuit()) {
+      settings.save();
+      // Restart MIDI with new channel
+      MIDI.begin((byte)settings.getMidiChannel());
+      LCDML.FUNC_goBackToMenu();
+    }
+  }
+
+  if (LCDML.FUNC_close()) {
+    // Persisted on Enter/Quit
+  }
+}
+
+// ============================================================
 // Main Screen FUNC - idle screen with nav state machine
 // Button/encoder handling is in lcdml_menu_control()
 // ============================================================
@@ -1148,8 +1192,8 @@ void UI_func_save_settings(uint8_t param) {
 void UI_func_main_screen(uint8_t param) {
   if (LCDML.FUNC_setup()) {
     // Initialize encoder 1 for player selection (0-7)
-    device->updateEncodeursMaxValue(1, 7);
-    device->updateEncodeursValue(1, player_index);
+    NervousSuperMother::getInstance()->updateEncodeursMaxValue(1, 7);
+    NervousSuperMother::getInstance()->updateEncodeursValue(1, appState().playerIndex);
 
     // Initial display
     idle_render();

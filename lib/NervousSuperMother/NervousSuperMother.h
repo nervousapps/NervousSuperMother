@@ -35,6 +35,15 @@ private:
   byte triggerIndex;
   byte cvIndex;
 
+  // Hardware control arrays (pointers to globals defined in HardwareControls.cpp)
+  ResponsiveAnalogRead* analogControls;
+  ResponsiveAnalogRead* muxRead;
+  ResponsiveAnalogRead* volPot;
+  ResponsiveAnalogRead* cvControls;
+  Bounce* digitalButton;
+  Bounce* digitalTrigger;
+  Encoder* encodersKnob;
+
   SwitchReader switchReaders[ANALOG_CONTROL_PINS];
   MuxReader muxReader;
   ButtonReader buttonReaders[BUTTON_PINS];
@@ -64,6 +73,8 @@ public:
   void drawBarGraph(byte line, byte startCol, byte width, byte percent);
   void allocateBarChars();
   void defineCustomChar(byte slot, const byte bitmap[8]);
+  void beginCustomCharBatch();
+  void endCustomCharBatch();
   void writeChar(byte lcdRow, byte lcdCol, char c);
 
   void setHandlePress(byte inputIndex, PressCallback fptr);
@@ -251,6 +262,14 @@ inline void NervousSuperMother::allocateBarChars() {
 
 inline void NervousSuperMother::defineCustomChar(byte slot, const byte bitmap[8]) {
   this->displayDriver->defineCustomChar(slot, bitmap);
+}
+
+inline void NervousSuperMother::beginCustomCharBatch() {
+  this->displayDriver->beginCustomCharBatch();
+}
+
+inline void NervousSuperMother::endCustomCharBatch() {
+  this->displayDriver->endCustomCharBatch();
 }
 
 inline void NervousSuperMother::writeChar(byte lcdRow, byte lcdCol, char c) {

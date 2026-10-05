@@ -4,6 +4,7 @@
 #include "HardwareControls.h"
 #include "InputScanner.h"
 #include "InputTypes.h"
+#include <ResponsiveAnalogRead.h>
 
 class CVReader : public InputScanner {
 private:
@@ -13,9 +14,10 @@ private:
   unsigned int *valuesPrevious;
   CVChangeCallback *callbacks;
   byte count;
+  ResponsiveAnalogRead *controls;
 
 public:
-  CVReader() : count(CV_PINS) {
+  CVReader() : count(CV_PINS), controls(nullptr) {
     values = new unsigned int[CV_PINS];
     valuesPrevious = new unsigned int[CV_PINS];
     callbacks = new CVChangeCallback[CV_PINS];
@@ -32,12 +34,16 @@ public:
     delete[] callbacks;
   }
 
+  void init(ResponsiveAnalogRead *controls) {
+    this->controls = controls;
+  }
+
   void read(byte typeIndex) override {
-    if (typeIndex >= count)
+    if (typeIndex >= count || controls == nullptr)
       return;
-    cv_controls[typeIndex].update();
-    if (cv_controls[typeIndex].hasChanged()) {
-      int value = cv_controls[typeIndex].getValue();
+    controls[typeIndex].update();
+    if (controls[typeIndex].hasChanged()) {
+      int value = controls[typeIndex].getValue();
       if (abs((int)value - (int)values[typeIndex]) > HYSTERESIS_LSB) {
         values[typeIndex] = value;
       }

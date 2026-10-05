@@ -4,6 +4,7 @@
 #include "HardwareControls.h"
 #include "InputScanner.h"
 #include "InputTypes.h"
+#include <Bounce.h>
 #include <elapsedMillis.h>
 
 class ButtonReader : public InputScanner {
@@ -22,9 +23,10 @@ private:
   DoublePressCallback *doublePressCallbacks;
   elapsedMillis *pressTime;
   byte count;
+  Bounce *bounceButtons;
 
 public:
-  ButtonReader() : count(BUTTON_PINS) {
+  ButtonReader() : count(BUTTON_PINS), bounceButtons(nullptr) {
     buttons = new bool[BUTTON_PINS];
     pushed = new bool[BUTTON_PINS];
     previousPress = new bool[BUTTON_PINS];
@@ -56,14 +58,18 @@ public:
     delete[] pressTime;
   }
 
+  void init(Bounce *buttons) {
+    this->bounceButtons = buttons;
+  }
+
   void read(byte typeIndex) override {
-    if (typeIndex >= count)
+    if (typeIndex >= count || bounceButtons == nullptr)
       return;
     if (pressCallbacks[typeIndex] != nullptr || doublePressCallbacks[typeIndex] != nullptr ||
         longPressCallbacks[typeIndex] != nullptr) {
-      digital_button[typeIndex].update();
+      bounceButtons[typeIndex].update();
 
-      if (digital_button[typeIndex].fallingEdge()) {
+      if (bounceButtons[typeIndex].fallingEdge()) {
         pushed[typeIndex] = true;
         if (previousPress[typeIndex] && pressTime[typeIndex] <= DOUBLE_PRESS_TIME_MAX) {
           if (doublePressCallbacks[typeIndex] != nullptr) {
@@ -75,7 +81,7 @@ public:
         previousPress[typeIndex] = true;
       }
 
-      if (digital_button[typeIndex].risingEdge()) {
+      if (bounceButtons[typeIndex].risingEdge()) {
         if (!doublePressFired[typeIndex] && pressTime[typeIndex] > SHORT_PRESS_TIME_MIN &&
             pressTime[typeIndex] < SHORT_PRESS_TIME_MAX) {
           if (pressCallbacks[typeIndex] != nullptr) {

@@ -4,15 +4,17 @@
 #include "HardwareControls.h"
 #include "InputScanner.h"
 #include "InputTypes.h"
+#include <Bounce.h>
 
 class TriggerReader : public InputScanner {
 private:
   FallingTriggerCallback *fallingCallbacks;
   RisingTriggerCallback *risingCallbacks;
   byte count;
+  Bounce *bounceTriggers;
 
 public:
-  TriggerReader() : count(TRIGGER_PINS) {
+  TriggerReader() : count(TRIGGER_PINS), bounceTriggers(nullptr) {
     fallingCallbacks = new FallingTriggerCallback[TRIGGER_PINS];
     risingCallbacks = new RisingTriggerCallback[TRIGGER_PINS];
     for (byte i = 0; i < TRIGGER_PINS; i++) {
@@ -26,16 +28,20 @@ public:
     delete[] risingCallbacks;
   }
 
+  void init(Bounce *triggers) {
+    this->bounceTriggers = triggers;
+  }
+
   void read(byte typeIndex) override {
-    if (typeIndex >= count)
+    if (typeIndex >= count || bounceTriggers == nullptr)
       return;
-    digital_trigger[typeIndex].update();
-    if (digital_trigger[typeIndex].fallingEdge()) {
+    bounceTriggers[typeIndex].update();
+    if (bounceTriggers[typeIndex].fallingEdge()) {
       if (fallingCallbacks[typeIndex] != nullptr) {
         fallingCallbacks[typeIndex](typeIndex);
       }
     }
-    if (digital_trigger[typeIndex].risingEdge()) {
+    if (bounceTriggers[typeIndex].risingEdge()) {
       if (risingCallbacks[typeIndex] != nullptr) {
         risingCallbacks[typeIndex](typeIndex);
       }

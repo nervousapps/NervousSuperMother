@@ -5,37 +5,6 @@
 
 #define MIDI_CHANNEL 16
 const int chipSelect = BUILTIN_SDCARD;
-boolean hasSD = false;
-
-// SD card utils
-boolean openSDCard() {
-  int crashCountdown = 0;
-  if (!(SD.begin(chipSelect))) {
-    unsigned long lastAttempt = millis();
-    while (!(SD.begin(chipSelect))) {
-      if (millis() - lastAttempt >= 20) {
-        lastAttempt = millis();
-        crashCountdown++;
-        if (crashCountdown > 4) {
-          return false;
-        }
-      }
-    }
-  }
-  return true;
-}
-
-void init_sd_card() {
-#ifdef DEBUG
-  Serial.println("Initializing SD card...");
-#endif
-  hasSD = openSDCard();
-  if (!hasSD) {
-#ifdef DEBUG
-    Serial.println("initialization failed!");
-#endif
-  }
-}
 
 // Debug utils
 #if DEBUG

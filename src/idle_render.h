@@ -3,39 +3,25 @@
 
 #include "Settings.h"
 #include "SharedTypes.h"
+#include "AppState.h"
+#include "BankManager.h"
+#include "display_utils.h"
 #include <Arduino.h>
 #include <LCDMenuLib2.h>
 #include <LiquidCrystal.h>
 #include <NervousSuperMother.h>
 #include <ctype.h>
 
-extern byte inverted_numbers[8][8];
+// Forward declaration
+void load_sd_sample(long clipIndex);
 
 #ifndef DEVICE
 #define DEVICE
-extern NervousSuperMother *device;
+inline NervousSuperMother *device = NervousSuperMother::getInstance();
 #endif
 
 extern LiquidCrystal lcd;
 extern LCDMenuLib2 LCDML;
-
-extern char editableBank[8][100];
-extern long player_index;
-extern int numDirectory;
-extern int numFile;
-extern EXTMEM Directories directoriesList[20];
-extern int totalDirectories;
-extern float nmmMasterVolume;
-extern bool menuActive;
-extern const char *sampleplayerBaseDir;
-extern void load_sd_sample(long clipIndex);
-
-/**
- * Idle screen navigation state machine (3 states).
- * Encoder 1 + Button 1 navigate: PLAYER_SELECT -> BANK_SELECT -> SAMPLE_SELECT
- */
-enum IdleNavState : uint8_t { NAV_PLAYER_SELECT = 0, NAV_BANK_SELECT = 1, NAV_SAMPLE_SELECT = 2 };
-extern IdleNavState idleNavState;
 
 // Button 1 timing constants for double/long press detection (matching ButtonReader)
 static const unsigned long IDLE_BTN_DOUBLE_MAX = 400;
@@ -62,7 +48,7 @@ inline void clipLoadSpinnerUpdate();
  * Line 2: <sample name>                <player number>
  */
 inline void idle_render() {
-  if (menuActive)
+  if (appState().menuActive)
     return;
 
   char line1[67];
@@ -73,13 +59,13 @@ inline void idle_render() {
   line1[20] = '\0';
   line2[20] = '\0';
 
-  bool selectingBank = idleNavState == NAV_BANK_SELECT && totalDirectories > 0;
+  bool selectingBank = appState().idleNavState == NAV_BANK_SELECT && banks().totalDirectories > 0;
   bool selectingSample =
-    idleNavState == NAV_SAMPLE_SELECT && directoriesList[numDirectory].numberFile > 0;
+    appState().idleNavState == NAV_SAMPLE_SELECT && banks().directoriesList[appState().numDirectory].numberFile > 0;
   bool selectingList = selectingBank || selectingSample;
-  int itemCount = selectingBank ? totalDirectories
-                                : (selectingSample ? directoriesList[numDirectory].numberFile : 0);
-  int selectedIndex = selectingBank ? numDirectory : numFile;
+  int itemCount = selectingBank ? banks().totalDirectories
+                                : (selectingSample ? banks().directoriesList[appState().numDirectory].numberFile : 0);
+  int selectedIndex = selectingBank ? appState().numDirectory : appState().numFile;
   int firstVisibleIndex = selectingList ? (selectedIndex / 2) * 2 : 0;
 
   if (selectingList) {
@@ -88,8 +74,8 @@ inline void idle_render() {
       char *displayLine = row == 0 ? line1 : line2;
 
       if (itemIndex < itemCount) {
-        const char *name = selectingBank ? directoriesList[itemIndex].directory.c_str()
-                                         : directoriesList[numDirectory].files[itemIndex].c_str();
+        const char *name = selectingBank ? banks().directoriesList[itemIndex].directory.c_str()
+                                         : banks().directoriesList[appState().numDirectory].files[itemIndex].c_str();
         bool selected = itemIndex == selectedIndex;
         size_t nameLength = strlen(name);
         size_t maxNameLength = 18;
@@ -101,7 +87,7 @@ inline void idle_render() {
         }
       }
     }
-  } else if (idleNavState == NAV_PLAYER_SELECT) {
+  } else if (appState().idleNavState == NAV_PLAYER_SELECT) {
     memcpy(line1, "select", 6);
     memcpy(line2, "a player    ", 8);
     line2[12] = (char)0x7E;
@@ -109,10 +95,10 @@ inline void idle_render() {
     line2[14] = (char)0x7E;
     line2[15] = (char)0x7E;
   } else {
-    snprintf(line1, sizeof(line1), "->%s", directoriesList[numDirectory].directory.c_str());
+    snprintf(line1, sizeof(line1), "->%s", banks().directoriesList[appState().numDirectory].directory.c_str());
     const char *sampleName = "";
-    if (editableBank[player_index][0] != '\0') {
-      const char *path = editableBank[player_index];
+    if (banks().editableBank[appState().playerIndex][0] != '\0') {
+      const char *path = banks().editableBank[appState().playerIndex];
       const char *slash = strrchr(path, '/');
       sampleName = slash ? slash + 1 : path;
     }
@@ -123,32 +109,32 @@ inline void idle_render() {
   }
 
   // Player number at col 19: inverted when locked, normal when selecting the player.
-  bool playerLocked = (idleNavState == NAV_BANK_SELECT || idleNavState == NAV_SAMPLE_SELECT);
+  bool playerLocked = (appState().idleNavState == NAV_BANK_SELECT || appState().idleNavState == NAV_SAMPLE_SELECT);
   if (playerLocked) {
-    device->defineCustomChar(7, inverted_numbers[player_index]);
+    NervousSuperMother::getInstance()->defineCustomChar(7, inverted_numbers[appState().playerIndex]);
     line2[19] = (char)7;
   } else {
-    line2[19] = '0' + (player_index + 1);
+    line2[19] = '0' + (appState().playerIndex + 1);
   }
 
-  device->updateLine(1, line1);
-  device->updateLine(2, line2);
-  device->refreshDisplay(true);
+  NervousSuperMother::getInstance()->updateLine(1, line1);
+  NervousSuperMother::getInstance()->updateLine(2, line2);
+  NervousSuperMother::getInstance()->refreshDisplay(true);
 
   if (selectingList) {
     for (byte i = 0; i < 5; i++) {
-      device->defineCustomChar(i, idleScrollBarChars[i]);
+      NervousSuperMother::getInstance()->defineCustomChar(i, idleScrollBarChars[i]);
     }
-    device->writeChar(0, 0, (char)0);
-    device->writeChar(1, 0, (char)0);
+    NervousSuperMother::getInstance()->writeChar(0, 0, (char)0);
+    NervousSuperMother::getInstance()->writeChar(1, 0, (char)0);
 
     if (itemCount <= 1 || selectedIndex == 0) {
-      device->writeChar(0, 0, (char)1);
+      NervousSuperMother::getInstance()->writeChar(0, 0, (char)1);
     } else if (selectedIndex >= itemCount - 1) {
-      device->writeChar(1, 0, (char)4);
+      NervousSuperMother::getInstance()->writeChar(1, 0, (char)4);
     } else {
       uint8_t scrollPosition = (1.0f * 2 * 2 / (itemCount - 1)) * selectedIndex;
-      device->writeChar(scrollPosition / 2, 0, (char)((scrollPosition % 2) + 1));
+      NervousSuperMother::getInstance()->writeChar(scrollPosition / 2, 0, (char)((scrollPosition % 2) + 1));
     }
   }
 }
@@ -158,20 +144,20 @@ inline void idle_render() {
  * @param delta +1 for CW, -1 for CCW
  */
 inline void idleNavHandleEncoder(int8_t delta) {
-  switch (idleNavState) {
+  switch (appState().idleNavState) {
   case NAV_PLAYER_SELECT:
-    player_index = (player_index + delta + 8) % 8;
+    appState().playerIndex = (appState().playerIndex + delta + 8) % 8;
     break;
   case NAV_BANK_SELECT:
-    if (totalDirectories > 0) {
-      numDirectory = (numDirectory + delta + totalDirectories) % totalDirectories;
-      numFile = 0;
+    if (banks().totalDirectories > 0) {
+      appState().numDirectory = (appState().numDirectory + delta + banks().totalDirectories) % banks().totalDirectories;
+      appState().numFile = 0;
     }
     break;
   case NAV_SAMPLE_SELECT:
-    if (directoriesList[numDirectory].numberFile > 0) {
-      numFile = (numFile + delta + directoriesList[numDirectory].numberFile) %
-                directoriesList[numDirectory].numberFile;
+    if (banks().directoriesList[appState().numDirectory].numberFile > 0) {
+      appState().numFile = (appState().numFile + delta + banks().directoriesList[appState().numDirectory].numberFile) %
+                banks().directoriesList[appState().numDirectory].numberFile;
     }
     break;
   }
@@ -185,30 +171,30 @@ inline void idleNavHandleEncoder(int8_t delta) {
  * SAMPLE_SELECT: load sample to locked player
  */
 inline void idleNavHandleShortPress() {
-  switch (idleNavState) {
+  switch (appState().idleNavState) {
   case NAV_PLAYER_SELECT:
-    idleNavState = NAV_BANK_SELECT;
-    if (totalDirectories > 0) {
-      device->updateEncodeursMaxValue(1, totalDirectories - 1);
-      device->updateEncodeursValue(1, numDirectory);
+    appState().idleNavState = NAV_BANK_SELECT;
+    if (banks().totalDirectories > 0) {
+      NervousSuperMother::getInstance()->updateEncodeursMaxValue(1, banks().totalDirectories - 1);
+      NervousSuperMother::getInstance()->updateEncodeursValue(1, appState().numDirectory);
     }
     break;
   case NAV_BANK_SELECT:
-    idleNavState = NAV_SAMPLE_SELECT;
-    if (directoriesList[numDirectory].numberFile > 0) {
-      device->updateEncodeursMaxValue(1, directoriesList[numDirectory].numberFile - 1);
-      device->updateEncodeursValue(1, numFile);
+    appState().idleNavState = NAV_SAMPLE_SELECT;
+    if (banks().directoriesList[appState().numDirectory].numberFile > 0) {
+      NervousSuperMother::getInstance()->updateEncodeursMaxValue(1, banks().directoriesList[appState().numDirectory].numberFile - 1);
+      NervousSuperMother::getInstance()->updateEncodeursValue(1, appState().numFile);
     }
     break;
   case NAV_SAMPLE_SELECT:
-    if (directoriesList[numDirectory].numberFile > 0) {
-      snprintf(editableBank[player_index], sizeof(editableBank[player_index]), "%s%s/%s",
-               sampleplayerBaseDir, directoriesList[numDirectory].directory.c_str(),
-               directoriesList[numDirectory].files[numFile].c_str());
-      if (player_index < 4) {
-        load_sd_sample(player_index);
+    if (banks().directoriesList[appState().numDirectory].numberFile > 0) {
+      snprintf(banks().editableBank[appState().playerIndex], sizeof(banks().editableBank[appState().playerIndex]), "%s%s/%s",
+               banks().sampleplayerBaseDir, banks().directoriesList[appState().numDirectory].directory.c_str(),
+               banks().directoriesList[appState().numDirectory].files[appState().numFile].c_str());
+      if (appState().playerIndex < 4) {
+        load_sd_sample(appState().playerIndex);
       }
-      settings.getData().player_index = player_index;
+      settings.getData().player_index = appState().playerIndex;
       settings.save();
     }
     // Stay in SAMPLE_SELECT - bank and player remain locked
@@ -227,18 +213,18 @@ inline void idleNavHandleShortPress() {
  */
 inline void idleNavHandleDoublePress() {
   clipLoadSpinnerStop();
-  switch (idleNavState) {
+  switch (appState().idleNavState) {
   case NAV_SAMPLE_SELECT:
-    idleNavState = NAV_BANK_SELECT;
-    if (totalDirectories > 0) {
-      device->updateEncodeursMaxValue(1, totalDirectories - 1);
-      device->updateEncodeursValue(1, numDirectory);
+    appState().idleNavState = NAV_BANK_SELECT;
+    if (banks().totalDirectories > 0) {
+      NervousSuperMother::getInstance()->updateEncodeursMaxValue(1, banks().totalDirectories - 1);
+      NervousSuperMother::getInstance()->updateEncodeursValue(1, appState().numDirectory);
     }
     break;
   case NAV_BANK_SELECT:
-    idleNavState = NAV_PLAYER_SELECT;
-    device->updateEncodeursMaxValue(1, 7);
-    device->updateEncodeursValue(1, player_index);
+    appState().idleNavState = NAV_PLAYER_SELECT;
+    NervousSuperMother::getInstance()->updateEncodeursMaxValue(1, 7);
+    NervousSuperMother::getInstance()->updateEncodeursValue(1, appState().playerIndex);
     break;
   case NAV_PLAYER_SELECT:
   default:
@@ -252,11 +238,11 @@ inline void idleNavHandleDoublePress() {
  * Unlocks player and returns to PLAYER_SELECT from any locked state.
  */
 inline void idleNavHandleLongPress() {
-  if (idleNavState == NAV_SAMPLE_SELECT || idleNavState == NAV_BANK_SELECT) {
+  if (appState().idleNavState == NAV_SAMPLE_SELECT || appState().idleNavState == NAV_BANK_SELECT) {
     clipLoadSpinnerStop();
-    idleNavState = NAV_PLAYER_SELECT;
-    device->updateEncodeursMaxValue(1, 7);
-    device->updateEncodeursValue(1, player_index);
+    appState().idleNavState = NAV_PLAYER_SELECT;
+    NervousSuperMother::getInstance()->updateEncodeursMaxValue(1, 7);
+    NervousSuperMother::getInstance()->updateEncodeursValue(1, appState().playerIndex);
     idle_render();
   }
 }
@@ -282,6 +268,8 @@ inline void clipLoadSpinnerStop() {
   g_clipLoading = false;
   lcd.setCursor(19, 1);
   lcd.print(' ');
+  // Restore player number and idle screen
+  idle_render();
 }
 
 /**

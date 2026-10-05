@@ -6,7 +6,7 @@
 
 extern LCDMenuLib2_menu LCDML_0;
 
-#define _LCDML_DISP_cnt 22
+#define _LCDML_DISP_cnt 23
 
 // ROOT
 LCDML_add(0, LCDML_0, 1, "SamplePlayer", NULL);
@@ -21,19 +21,20 @@ LCDML_add(8, LCDML_0_1_2, 6, "Loop Crossfade", UI_func_loop_crossfade);
 LCDML_add(9, LCDML_0_1_2, 7, "Loop Enabled", UI_func_loop_enabled);
 LCDML_add(10, LCDML_0_1, 3, "Banks", UI_func_banks);
 LCDML_add(11, LCDML_0_1, 4, "Trig/Sample", UI_func_trig_sample);
-LCDML_add(20, LCDML_0_1, 5, "Patch", NULL);
-LCDML_add(21, LCDML_0_1_5, 1, "Load", UI_func_patch_load);
-LCDML_add(22, LCDML_0_1_5, 2, "Save", UI_func_patch_save);
+LCDML_add(12, LCDML_0_1, 5, "Patch", NULL);
+LCDML_add(13, LCDML_0_1_5, 1, "Load", UI_func_patch_load);
+LCDML_add(14, LCDML_0_1_5, 2, "Save", UI_func_patch_save);
 
-LCDML_add(12, LCDML_0, 2, "Effects", NULL);
-LCDML_add(13, LCDML_0_2, 1, "Reverb", NULL);
-LCDML_add(14, LCDML_0_2_1, 1, "Time", UI_func_reverb_time);
-LCDML_add(15, LCDML_0_2_1, 2, "Level", UI_func_reverb_level);
-LCDML_add(16, LCDML_0_2_1, 3, "Damping", UI_func_reverb_damping);
-LCDML_add(17, LCDML_0_2, 2, "Send", UI_func_fx_send);
-LCDML_add(18, LCDML_0_2, 3, "Input Gain", UI_func_input_gain);
+LCDML_add(15, LCDML_0, 2, "Effects", NULL);
+LCDML_add(16, LCDML_0_2, 1, "Reverb", NULL);
+LCDML_add(17, LCDML_0_2_1, 1, "Time", UI_func_reverb_time);
+LCDML_add(18, LCDML_0_2_1, 2, "Level", UI_func_reverb_level);
+LCDML_add(19, LCDML_0_2_1, 3, "Damping", UI_func_reverb_damping);
+LCDML_add(20, LCDML_0_2, 2, "Send", UI_func_fx_send);
+LCDML_add(21, LCDML_0_2, 3, "Input Gain", UI_func_input_gain);
 
-LCDML_add(19, LCDML_0, 3, "Save Settings", UI_func_save_settings);
+LCDML_add(22, LCDML_0, 3, "MIDI Channel", UI_func_midi_channel);
+LCDML_add(23, LCDML_0, 4, "Save Settings", UI_func_save_settings);
 
 LCDML_createMenu(_LCDML_DISP_cnt);
 

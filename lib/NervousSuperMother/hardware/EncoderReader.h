@@ -4,6 +4,7 @@
 #include "HardwareControls.h"
 #include "InputScanner.h"
 #include "InputTypes.h"
+#include <Encoder.h>
 
 class EncoderReader : public InputScanner {
 private:
@@ -14,9 +15,10 @@ private:
   EncoderChangeCallback *callbacks;
   long *maxValues;
   byte count;
+  Encoder *encoders;
 
 public:
-  EncoderReader() : count(NB_ENCODER) {
+  EncoderReader() : count(NB_ENCODER), encoders(nullptr) {
     values = new long[NB_ENCODER];
     valuesPrevious = new long[NB_ENCODER];
     callbacks = new EncoderChangeCallback[NB_ENCODER];
@@ -36,29 +38,33 @@ public:
     delete[] maxValues;
   }
 
+  void init(Encoder *encoders) {
+    this->encoders = encoders;
+  }
+
   void read(byte typeIndex) override {
-    if (typeIndex >= count)
+    if (typeIndex >= count || encoders == nullptr)
       return;
-    long encVal = encoders_knob[typeIndex].read();
+    long encVal = encoders[typeIndex].read();
     values[typeIndex] = encVal;
 
     if (maxValues[typeIndex] < 0) {
       if (values[typeIndex] < maxValues[typeIndex] - DEADZONE) {
         values[typeIndex] = 0;
-        encoders_knob[typeIndex].write(0);
+        encoders[typeIndex].write(0);
       }
       if (values[typeIndex] > DEADZONE) {
         values[typeIndex] = maxValues[typeIndex];
-        encoders_knob[typeIndex].write(maxValues[typeIndex]);
+        encoders[typeIndex].write(maxValues[typeIndex]);
       }
     } else {
       if (values[typeIndex] > maxValues[typeIndex] + DEADZONE) {
         values[typeIndex] = 0;
-        encoders_knob[typeIndex].write(0);
+        encoders[typeIndex].write(0);
       }
       if (values[typeIndex] < -DEADZONE) {
         values[typeIndex] = maxValues[typeIndex];
-        encoders_knob[typeIndex].write(maxValues[typeIndex]);
+        encoders[typeIndex].write(maxValues[typeIndex]);
       }
     }
 
@@ -86,9 +92,9 @@ public:
     if (typeIndex >= count)
       return;
     if (maxValues[typeIndex] < 0) {
-      encoders_knob[typeIndex].write(-(encoderValue * 4));
+      encoders[typeIndex].write(-(encoderValue * 4));
     } else {
-      encoders_knob[typeIndex].write(encoderValue * 4);
+      encoders[typeIndex].write(encoderValue * 4);
     }
   }
 

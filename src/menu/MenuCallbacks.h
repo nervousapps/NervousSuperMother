@@ -4,11 +4,6 @@
 #include <Arduino.h>
 #include <LCDMenuLib2.h>
 
-extern long nmmEnc0Val;
-extern long nmmEnc1Val;
-extern bool menuActive;
-extern float nmmMasterVolume;
-
 // SamplePlayer callbacks
 void UI_func_player_select(uint8_t param);
 void UI_func_player_volume(uint8_t param);
@@ -32,6 +27,7 @@ void UI_func_input_gain(uint8_t param);
 
 // Settings callback
 void UI_func_save_settings(uint8_t param);
+void UI_func_midi_channel(uint8_t param);
 
 // Main screen callback
 void UI_func_main_screen(uint8_t param);

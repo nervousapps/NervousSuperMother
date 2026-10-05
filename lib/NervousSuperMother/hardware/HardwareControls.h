@@ -37,25 +37,10 @@ const int TRIGGERS[TRIGGER_PINS] = {
 const int CV_PINS = 4;
 const int CVs[CV_PINS] = {CV1, CV2, CV3, CV4};
 
-// initialize the ReponsiveAnalogRead objects for switches
-extern ResponsiveAnalogRead analog_controls[];
-
-// initialize the ReponsiveAnalogRead objects for muxer controls
-extern ResponsiveAnalogRead mux_read;
-
-// initialize the ReponsiveAnalogRead objects for volume pot
-extern ResponsiveAnalogRead volPot;
-
-// initialize the CVs
-extern ResponsiveAnalogRead cv_controls[];
-
-// initialize the bounce objects
-extern Bounce digital_button[];
-
-extern Bounce digital_trigger[];
-
 const int NB_ENCODER = 2;
-extern Encoder encoders_knob[];
+
+// Hardware control objects are now owned by NervousSuperMother and injected into readers.
+// This header now only contains pin definitions and setup function.
 
 FLASHMEM inline void setup_hardware_controls() {
   // loop to configure input pins and internal pullup resisters for digital section

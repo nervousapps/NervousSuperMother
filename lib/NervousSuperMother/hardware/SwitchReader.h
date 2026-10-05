@@ -4,6 +4,7 @@
 #include "HardwareControls.h"
 #include "InputScanner.h"
 #include "InputTypes.h"
+#include <ResponsiveAnalogRead.h>
 
 class SwitchReader : public InputScanner {
 private:
@@ -13,9 +14,10 @@ private:
   bool *statesPrevious;
   SwitchChangeCallback *callbacks;
   byte count;
+  ResponsiveAnalogRead *controls;
 
 public:
-  SwitchReader() : count(ANALOG_CONTROL_PINS) {
+  SwitchReader() : count(ANALOG_CONTROL_PINS), controls(nullptr) {
     states = new bool[ANALOG_CONTROL_PINS];
     statesPrevious = new bool[ANALOG_CONTROL_PINS];
     callbacks = new SwitchChangeCallback[ANALOG_CONTROL_PINS];
@@ -32,12 +34,16 @@ public:
     delete[] callbacks;
   }
 
+  void init(ResponsiveAnalogRead *controls) {
+    this->controls = controls;
+  }
+
   void read(byte typeIndex) override {
-    if (typeIndex >= count)
+    if (typeIndex >= count || controls == nullptr)
       return;
-    analog_controls[typeIndex].update();
-    if (analog_controls[typeIndex].hasChanged()) {
-      int val = analog_controls[typeIndex].getValue();
+    controls[typeIndex].update();
+    if (controls[typeIndex].hasChanged()) {
+      int val = controls[typeIndex].getValue();
       if (val > DEADZONE) {
         states[typeIndex] = true;
       } else {

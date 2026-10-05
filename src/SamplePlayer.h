@@ -6,6 +6,8 @@
 #include "SamplePlayerScreens.h"
 #include "Settings.h"
 #include "SharedTypes.h"
+#include "AppState.h"
+#include "BankManager.h"
 #include "custom-objects/wav_clip_loader.h"
 #include "display_utils.h"
 #include "idle_render.h"
@@ -31,24 +33,8 @@ inline uint8_t getSw3() {
 
 #ifndef DEVICE
 #define DEVICE
-NervousSuperMother *device = NervousSuperMother::getInstance();
+inline NervousSuperMother *device = NervousSuperMother::getInstance();
 #endif
-
-extern bool menuActive;
-
-// Root file
-// Sample base dir on SD card
-const char *sampleplayerBaseDir = "/SAMPLES/";
-
-/** Menu variables */
-int sampleplayerStateEnc0 = 0;                 // Encoder 0 mode
-int sampleplayerStateEnc1 = 1;                 // Encoder 1 mode
-long player_index = 0;                         // Sample player index
-long enc0_value = 0;                           // Encoder 0 value (not selected)
-bool inverted = false;                         // Player index selected
-int numDirectory = 0;                          // Actual directory number
-int numFile = 0;                               // Actual file number
-IdleNavState idleNavState = NAV_PLAYER_SELECT; // Idle screen navigation state
 
 // i2s2 input gain (0-100), default 5; persists across volume mode entries
 // (i2s2VolumeValue removed - use settings.getFxInputGain() for FX input gain)
@@ -77,56 +63,25 @@ void applyPan(byte playerIndex, float pan) {
 // Per-player amplifier gain (default 5), restored on player select, persisted per player
 // (playerVolume, playerLoop removed - use settings.getPlayerVolume()/settings.getPlayerPan())
 
-/** SD fs variables */
-int totalDirectories = 0; // Total number of directories
-EXTMEM Directories directoriesList[20];
-
-/** Sample player variables */
-char editableBank[NB_PLAYERS][100] = {};
-
-/** Non-blocking loading animation state */
-struct LoadingAnimation {
-  elapsedMillis lastUpdate;
-  int charIndex;
-  bool active;
-};
-
-LoadingAnimation loadingAnimation = {0, 0, false};
-
-/** Non-blocking sample load success timeout */
-elapsedMillis sampleLoadSuccessTimer;
-bool sampleLoadSuccess = false;
-
-/** Loading state tracking */
-long loadingClipIndex = -1;
-int loadingRetryCount = 0;
-const char *loadingMessage = "!  Loading sample  !";
-WavClipLoader sampleClipLoader;
-char patchSamplePaths[NB_PLAYERS][100] = {};
-bool patchSampleLoadActive = false;
-byte nextPatchSampleIndex = 0;
-
-/**
- * Load a sample from the SD card.
- *
- * @param clipIndex the index of the clip to load
- *
- * @throws ErrorType if the sample fails to load
- */
 AudioPlayClip *getPatchPlayerClip(byte playerIndex);
 
 void load_sd_sample(long clipIndex) {
-  loadingClipIndex = clipIndex;
-  loadingRetryCount = 0;
+  appState().loadingClipIndex = clipIndex;
+  appState().loadingRetryCount = 0;
   AudioPlayClip *clip = getPatchPlayerClip(clipIndex);
   if (clip)
     clip->stop();
-  sampleClipLoader.begin(editableBank[clipIndex], recordclips[clipIndex].getClip(),
+  bool started = appState().sampleClipLoader.begin(banks().editableBank[clipIndex], recordclips[clipIndex].getClip(),
                          AUDIO_RECORD_CLIP_MAX_LENGTH);
+  if (!started) {
+    NervousSuperMother::getInstance()->updateLine(1, "! File not found  !");
+    NervousSuperMother::getInstance()->refreshDisplay(true);
+    return;
+  }
   // Initialize non-blocking loading animation
-  loadingAnimation.lastUpdate = 0;
-  loadingAnimation.charIndex = 0;
-  loadingAnimation.active = true;
+  appState().loadingAnimation.lastUpdate = 0;
+  appState().loadingAnimation.charIndex = 0;
+  appState().loadingAnimation.active = true;
   // Start EXTMEM clip-load spinner at col 19 row 2
   clipLoadSpinnerStart();
 }
@@ -147,9 +102,9 @@ AudioPlayClip *getPatchPlayerClip(byte playerIndex) {
 }
 
 void loadNextPatchSample() {
-  while (nextPatchSampleIndex < 4) {
-    byte playerIndex = nextPatchSampleIndex++;
-    if (patchSamplePaths[playerIndex][0] == '\0')
+  while (appState().nextPatchSampleIndex < 4) {
+    byte playerIndex = appState().nextPatchSampleIndex++;
+    if (appState().patchSamplePaths[playerIndex][0] == '\0')
       continue;
 
     AudioPlayClip *clip = getPatchPlayerClip(playerIndex);
@@ -158,24 +113,24 @@ void loadNextPatchSample() {
     return;
   }
 
-  patchSampleLoadActive = false;
-  memset(patchSamplePaths, 0, sizeof(patchSamplePaths));
+  appState().patchSampleLoadActive = false;
+  memset(appState().patchSamplePaths, 0, sizeof(appState().patchSamplePaths));
 }
 
 void loadPlayerPatchSamples(const char *const samplePaths[8]) {
-  memset(patchSamplePaths, 0, sizeof(patchSamplePaths));
+  memset(appState().patchSamplePaths, 0, sizeof(appState().patchSamplePaths));
   for (byte playerIndex = 0; playerIndex < NB_PLAYERS; playerIndex++) {
     if (samplePaths[playerIndex][0] == '\0')
       continue;
 
-    snprintf(patchSamplePaths[playerIndex], sizeof(patchSamplePaths[playerIndex]), "%s",
+    snprintf(appState().patchSamplePaths[playerIndex], sizeof(appState().patchSamplePaths[playerIndex]), "%s",
              samplePaths[playerIndex]);
-    snprintf(editableBank[playerIndex], sizeof(editableBank[playerIndex]), "%s",
+    snprintf(banks().editableBank[playerIndex], sizeof(banks().editableBank[playerIndex]), "%s",
              samplePaths[playerIndex]);
   }
 
-  patchSampleLoadActive = true;
-  nextPatchSampleIndex = 0;
+  appState().patchSampleLoadActive = true;
+  appState().nextPatchSampleIndex = 0;
   loadNextPatchSample();
 }
 
@@ -194,8 +149,8 @@ void sampleplay(byte inputIndex) {
     lcd.setCursor(18, 1);
     lcd.print("!");
   } else {
-    if (editableBank[4][0] != '\0')
-      playsdwavs[0].play(editableBank[4]);
+    if (banks().editableBank[4][0] != '\0')
+      playsdwavs[0].play(banks().editableBank[4]);
     lcd.setCursor(19, 1);
     lcd.print("!");
   }
@@ -213,6 +168,12 @@ void sampleplay(byte inputIndex) {
 void sampleclear(byte inputIndex) {
   lcd.setCursor(18 + int(inputIndex), 1);
   lcd.print(" ");
+}
+
+/** Switch handler */
+void setLoop1(byte inputIndex, bool value) {
+  playclip1.loop(value);
+  notifyHardwareParameter(-1, "LOP", value ? "ON" : "OFF", 0);
 }
 
 /** Sliders handlers */
@@ -329,96 +290,137 @@ void setLoopStartPoint2(byte inputIndex, unsigned int value, int diffToPrevious)
   notifyHardwareParameter(6, "LST", displayValue, (long)(valflo * 100.0f), 4);
 }
 
+// Pan handlers
 void setPan1(byte inputIndex, unsigned int value, int diffToPrevious) {
-  float pan = 1.0f - value / 127.0f;
-  applyPan(0, pan);
-  settings.setPlayer1Pan(pan);
+  // Contextual mapping: check shift modifiers for slider context
+  uint8_t ctx = getShiftModifiers();
+  (void)ctx; // Context used in T6 for parameter remapping
+  float valflo = float(value) / float(127);
+  // Invert for potentiometer wired with ends swapped
+  applyPan(0, 1.0f - valflo);
   char displayValue[5];
-  snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(pan * 100));
-  notifyHardwareParameter(4, "PAN", displayValue, (long)(pan * 100.0f), 0);
-  settings.save();
+  snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)((1.0f - valflo) * 100));
+  notifyHardwareParameter(4, "PAN", displayValue, (long)((1.0f - valflo) * 100.0f), 0);
 }
 
 void setPan2(byte inputIndex, unsigned int value, int diffToPrevious) {
-  float pan = 1.0f - value / 127.0f;
-  applyPan(1, pan);
-  settings.setPlayer2Pan(pan);
+  // Contextual mapping: check shift modifiers for slider context
+  uint8_t ctx = getShiftModifiers();
+  (void)ctx; // Context used in T6 for parameter remapping
+  float valflo = float(value) / float(127);
+  // Invert for potentiometer wired with ends swapped
+  applyPan(4, 1.0f - valflo);
   char displayValue[5];
-  snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(pan * 100));
-  notifyHardwareParameter(4, "PAN", displayValue, (long)(pan * 100.0f), 1);
-  settings.save();
+  snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)((1.0f - valflo) * 100));
+  notifyHardwareParameter(4, "PAN", displayValue, (long)((1.0f - valflo) * 100.0f), 4);
 }
 
-void setLoop1(byte inputIndex, bool value) {
-  playclip1.loop(value);
-  notifyHardwareParameter(-1, "LOP", value ? "ON" : "OFF", 0);
+/** File browser state machine */
+static byte fileBrowserLevel = 0; // 0 = directory, 1 = file
+
+void spFileBrowserUp() {
+  if (fileBrowserLevel == 1) {
+    fileBrowserLevel = 0;
+  }
 }
 
-/** Encoder 0 handlers — navigate screens with direction awareness.
- * EncoderReader passes an absolute, dedented value (abs(raw)/4) that wraps
- * between 0 and its configured max, so direction is derived from the delta
- * against the previous invocation, unwrapped at the boundary.
- */
-void spFileBrowserConfirm(); // defined below; confirms dir/file selection
-
-static byte fileBrowserLevel = 0; // 0 = pick directory, 1 = pick file
-
-/** Confirm the file-browser selection (dir -> file -> load into player). */
 void spFileBrowserConfirm() {
   if (fileBrowserLevel == 0) {
-    fileBrowserLevel = 1;
-    device->updateEncodeursMaxValue(1, directoriesList[numDirectory].numberFile - 1);
-    device->updateEncodeursValue(1, numFile);
-    return;
-  }
-
-  // Load selected file into current player (restores original bank behavior)
-  snprintf(editableBank[player_index], sizeof(editableBank[player_index]), "%s%s/%s",
-           sampleplayerBaseDir, directoriesList[numDirectory].directory.c_str(),
-           directoriesList[numDirectory].files[numFile].c_str());
-  if (!hasSD || !SD.exists(editableBank[player_index])) {
-    device->updateLine(1, "! No sample file !");
-  } else if (player_index < 4 && recordclips[player_index].getClip() == NULL) {
-    device->updateLine(1, "! EXTMEM alloc fail!");
-  } else if (player_index < 4) {
-    load_sd_sample(player_index);
+    // Enter directory
+    if (banks().directoriesList[appState().numDirectory].numberFile > 0) {
+      fileBrowserLevel = 1;
+      appState().numFile = 0;
+    }
   } else {
-    device->updateLine(1, "! Sample ready    !");
+    // Select file
+    snprintf(banks().editableBank[appState().playerIndex], sizeof(banks().editableBank[appState().playerIndex]), "%s%s/%s",
+             banks().sampleplayerBaseDir, banks().directoriesList[appState().numDirectory].directory.c_str(),
+             banks().directoriesList[appState().numDirectory].files[appState().numFile].c_str());
+    if (!banks().hasSD || !SD.exists(banks().editableBank[appState().playerIndex])) {
+      NervousSuperMother::getInstance()->updateLine(1, "! No sample file !");
+      return;
+    }
+    if (appState().playerIndex < 4) {
+      load_sd_sample(appState().playerIndex);
+    }
+    settings.getData().player_index = appState().playerIndex;
+    settings.save();
   }
-  settings.getData().player_index = player_index;
-  settings.save();
-
-  fileBrowserLevel = 0;
-  device->updateEncodeursMaxValue(1, totalDirectories - 1);
-  device->updateEncodeursValue(1, numDirectory);
-  // screenManager->popScreen() removed - LCDML handles navigation
 }
 
-void doublePressHandler1(byte inputIndex) {
-  // LCDML handles encoder 1 double press for menu navigation (see main.cpp)
-  (void)inputIndex;
+/** Non-blocking loading animation update */
+void updateLoadingAnimation() {
+  if (!appState().loadingAnimation.active || appState().loadingClipIndex < 0)
+    return;
+
+  appState().sampleClipLoader.update();
+  if (appState().sampleClipLoader.isFinished()) {
+    if (appState().sampleClipLoader.wasSuccessful()) {
+      appState().sampleLoadSuccess = true;
+      appState().sampleLoadSuccessTimer = 0;
+      // Set the clip on the AudioPlayClip object
+      AudioPlayClip *clip = getPatchPlayerClip(appState().loadingClipIndex);
+      if (clip) {
+        clip->setClip(recordclips[appState().loadingClipIndex].getClip(),
+                      appState().sampleClipLoader.lengthBlocks());
+      }
+    }
+    appState().loadingAnimation.active = false;
+    clipLoadSpinnerStop();
+  }
 }
 
-void simplePressHandler1(byte inputIndex) {
-  // LCDML handles encoder 1 press for menu navigation (see main.cpp)
-  (void)inputIndex;
+/**
+ * Initialize sample player banks from SD card.
+ */
+void initSpBanks() {
+  if (banks().hasSD) {
+    File root = SD.open(banks().sampleplayerBaseDir);
+    if (root) {
+      banks().listDirectories(root);
+    }
+  }
 }
 
-/** CVs handlers */
+/** MIDI note-off handler */
+void OnNoteOff(byte channel, byte note, byte velocity) {
+#ifdef DEBUG
+  String line = "MIDI " + String(channel) + " : " + String(note);
+  NervousSuperMother::getInstance()->updateLine(2, line);
+  Serial.println(line);
+#endif
+}
+
+/** MIDI note-on handler for sample playback */
+void OnNoteOn(byte channel, byte note, byte velocity) {
+  // Map MIDI notes 0-7 to sample players 0-7
+  if (note < 8) {
+    byte playerIndex = note;
+    if (banks().editableBank[playerIndex][0] != '\0') {
+      if (playerIndex < 4) {
+        AudioPlayClip *clip = getPatchPlayerClip(playerIndex);
+        clip->play();
+      } else {
+        if (playerIndex == 4 && banks().editableBank[4][0] != '\0')
+          playsdwavs[0].play(banks().editableBank[4]);
+      }
+    }
+  }
+}
+
+/** CV handler */
 void onCV(byte inputIndex, unsigned int value, int diffToPrevious) {
   Serial.print("CV : ");
   Serial.println(inputIndex);
-  float speedMin1Val = settings.getSpeedMin1();
-  float speedMin2Val = settings.getSpeedMin2();
   switch (inputIndex) {
   case 0:
-    playclip1.setSpeed(constrain(speedMin1Val + (1.0f - value / 1024.0f) * (5.0f - speedMin1Val),
-                                 speedMin1Val, 5.0f));
+    playclip1.setSpeed(
+      constrain(settings.getSpeedMin1() + (1.0f - value / 1024.0f) * (5.0f - settings.getSpeedMin1()), settings.getSpeedMin1(), 5.0f));
     break;
 
   case 1:
-    playclip2.setSpeed(constrain(speedMin2Val + (1.0f - value / 1024.0f) * (5.0f - speedMin2Val),
-                                 speedMin2Val, 5.0f));
+    playclip2.setSpeed(
+      constrain(settings.getSpeedMin2() + (1.0f - value / 1024.0f) * (5.0f - settings.getSpeedMin2()), settings.getSpeedMin2(), 5.0f));
     break;
 
   case 2:
@@ -432,241 +434,16 @@ void onCV(byte inputIndex, unsigned int value, int diffToPrevious) {
   settings.save();
 }
 
-/** MIDI handlers */
-void OnNoteOff(byte channel, byte note, byte velocity) {
-#ifdef DEBUG
-  String line = "MIDI " + String(channel) + " : " + String(note);
-  device->updateLine(2, line);
-  Serial.println(line);
-#endif
-}
-
-void OnNoteOn(byte channel, byte note, byte velocity) {
-  switch (note) {
-  case 0:
-    if (editableBank[0][0] != '\0')
-      playclip1.play();
-    break;
-
-  case 1:
-    if (editableBank[1][0] != '\0')
-      playclip2.play();
-    break;
-
-  case 2:
-    if (editableBank[2][0] != '\0')
-      playclip3.play();
-    break;
-
-  case 3:
-    if (editableBank[3][0] != '\0')
-      playclip4.play();
-    break;
-
-  case 4:
-    if (editableBank[4][0] != '\0')
-      playsdwavs[0].play(editableBank[4]);
-    break;
-
-  case 5:
-    if (editableBank[5][0] != '\0')
-      playsdwavs[1].play(editableBank[5]);
-    break;
-
-  case 6:
-    if (editableBank[6][0] != '\0')
-      playsdwavs[2].play(editableBank[6]);
-    break;
-
-  case 7:
-    if (editableBank[7][0] != '\0')
-      playsdwavs[3].play(editableBank[7]);
-    break;
-
-  default:
-    break;
-  }
-#ifdef DEBUG
-  String line = "MIDI " + String(channel) + " : " + String(note);
-  device->updateLine(2, line);
-  Serial.println(line);
-#endif
-}
-
-/** Update the non-blocking loading animation */
-void updateLoadingAnimation() {
-  if (!loadingAnimation.active || loadingClipIndex < 0)
-    return;
-
-  sampleClipLoader.update();
-  if (sampleClipLoader.isFinished()) {
-    AudioPlayClip *clip = getPatchPlayerClip(loadingClipIndex);
-    if (sampleClipLoader.wasSuccessful() && clip) {
-      clip->setClip(recordclips[loadingClipIndex].getClip(), sampleClipLoader.lengthBlocks());
-      sampleLoadSuccess = true;
-      sampleLoadSuccessTimer = 0;
-    } else {
-      lcd.setCursor(0, 0);
-      lcd.print("!Fail to load sample!");
-    }
-
-    loadingAnimation.active = false;
-    loadingClipIndex = -1;
-    // Stop EXTMEM clip-load spinner
-    clipLoadSpinnerStop();
-    device->refreshDisplay(true);
-    if (patchSampleLoadActive)
-      loadNextPatchSample();
-    return;
-  }
-}
-
-/**
- * T6: render a playhead bar with the loop region highlighted.
- *
- * Columns inside the loop region show the FULL bar char; outside EMPTY.
- * The playhead position is drawn as a solid block (0xFF) over the bar.
- *
- * @param line        LCD row (0 or 1)
- * @param startCol    first column of the bar
- * @param width       bar width in characters
- * @param playheadPos playhead position, 0..1 (playclip.getCurrentPosition())
- * @param loopStart   loop start, 0..1
- * @param loopEnd     loop end, 0..1
- */
-void renderPlayheadBar(byte line, byte startCol, byte width, float playheadPos, float loopStart,
-                       float loopEnd) {
-  loopStart = constrain(loopStart, 0.0f, 1.0f);
-  loopEnd = constrain(loopEnd, 0.0f, 1.0f);
-  playheadPos = constrain(playheadPos, 0.0f, 1.0f);
-
-  byte phCol = (byte)(playheadPos * (width - 1) + 0.5f);
-  for (byte i = 0; i < width; i++) {
-    float pos = (float)i / (float)(width - 1);
-    byte c = (pos >= loopStart && pos <= loopEnd) ? 4 : 0; // BAR_FULL / BAR_EMPTY
-    if (i == phCol)
-      c = 0xFF; // playhead marker: solid block overwrites the bar char
-    lcd.setCursor(startCol + i, line);
-    lcd.write(c);
-  }
-}
-
-// sp_render_callback removed (ScreenManager deleted)
-
-/**
- * Recursively lists all directories and files within a given directory.
- * Uses local reference parameters to avoid corrupting global navigation state during SD scan.
- *
- * @param dir The directory to list.
- * @param dirIdx Reference to directory index counter (local variable).
- * @param fileIdx Reference to file index counter (local variable).
- *
- * @throws ErrorType If there is an error accessing the directory.
- */
-void listDirectories(File dir, int &dirIdx, int &fileIdx) {
-  while (true) {
-    File entry = dir.openNextFile();
-    if (!entry) {
-      // no more files
-      directoriesList[dirIdx].numberFile = fileIdx;
-      break;
-    }
-    if (entry.isDirectory()) {
-      directoriesList[dirIdx].directory = String(entry.name());
-      fileIdx = 0;
-      Serial.print(entry.name());
-      Serial.println("/");
-      listDirectories(entry, dirIdx, fileIdx);
-      dirIdx++;
-    } else {
-      Serial.print("\t\t");
-      Serial.println(entry.name());
-      // files have sizes, directories do not
-      directoriesList[dirIdx].files[fileIdx] = String(entry.name());
-      fileIdx++;
-    }
-    entry.close();
-  }
-}
-
-/**
- * Initializes the sample player banks.
- *
- * @return void
- */
-void initSpBanks() {
-  if (hasSD) {
-    // Open file for reading
-    File root = SD.open(sampleplayerBaseDir);
-    int dirIdx = 0;
-    int fileIdx = 0;
-    listDirectories(root, dirIdx, fileIdx);
-
-    Serial.println(dirIdx);
-    totalDirectories = dirIdx;
-    for (int i = 0; i < dirIdx; i++) {
-      Serial.print(directoriesList[i].directory);
-      Serial.print(" -> ");
-      Serial.println(directoriesList[i].numberFile);
-      for (int j = 0; j < directoriesList[i].numberFile; j++) {
-        Serial.print("\t");
-        Serial.println(directoriesList[i].files[j]);
-      }
-    }
-    numFile = 0;
-    numDirectory = 0;
-  }
-  return;
-}
-
-/**
- * Initializes the SpAudio objects.
- */
-void initSpAudioObjects() {
-  // Set mixers gain
-  AudioNoInterrupts();
-  for (int i = 0; i < 4; i++) {
-    samplemixL.gain(i, 0.5);
-    samplemixR.gain(i, 0.5);
-    samplemixExtraL.gain(i, 0.5);
-    samplemixExtraR.gain(i, 0.5);
-  }
-
-  for (int i = 0; i < 8; i++) {
-    settings.setPlayerVolume(i, 5.0f);
-    amplifiers[i].gain(settings.getPlayerVolume(i) / 10.0f);
-    applyPan(i, settings.getPlayerPan(i));
-  }
-
-  sp_postmix_amp_L.gain(1.0f);
-  sp_postmix_amp_R.gain(1.0f);
-
-  // Unmute USB input channel (channel 2) on master mix
-  masterMixL.gain(2, 1.0f);
-  masterMixR.gain(2, 1.0f);
-
-  AudioInterrupts();
-}
-
-/**
- * Initializes the SP handlers for the device.
- *
- * @return void
- */
+/** Setup sample player handlers (triggers, CV, MIDI, etc.) */
 void initSpHandlers() {
-  device->setHandleRisingTrigger(0, sampleclear);
-  device->setHandleRisingTrigger(1, sampleclear);
-  device->setHandleFallingTrigger(0, sampleplay);
-  device->setHandleFallingTrigger(1, sampleplay);
+  NervousSuperMother::getInstance()->setHandleRisingTrigger(0, sampleclear);
+  NervousSuperMother::getInstance()->setHandleRisingTrigger(1, sampleclear);
+  NervousSuperMother::getInstance()->setHandleFallingTrigger(0, sampleplay);
+  NervousSuperMother::getInstance()->setHandleFallingTrigger(1, sampleplay);
 
   // Initialize encoder 1 for idle nav state machine (player select: 0-7)
-  device->updateEncodeursMaxValue(1, 7);
-  device->updateEncodeursValue(1, player_index);
-
-  // Encoder/press handlers for menu are now in main.cpp (LCDML)
-  // Old screen navigation handlers removed
-
-  // Mux handlers (SLIDE1-8, POT1-2) are now registered in main.cpp::setup()
+  NervousSuperMother::getInstance()->updateEncodeursMaxValue(1, 7);
+  NervousSuperMother::getInstance()->updateEncodeursValue(1, appState().playerIndex);
 
   device->setHandleCVChange(0, onCV);
   device->setHandleCVChange(1, onCV);
@@ -679,22 +456,32 @@ void initSpHandlers() {
   MIDI.setHandleNoteOn(OnNoteOn);
   usbMIDI.setHandleNoteOff(OnNoteOff);
   usbMIDI.setHandleNoteOn(OnNoteOn);
+
+  // Initialize MIDI with saved channel
+  MIDI.begin((byte)settings.getMidiChannel());
+  usbMIDI.begin();
 }
 
-/**
- * Initializes the sample player :
- *  -> Read SD card and fill banks
- *  -> Initialize audio objects
- *  -> Initialize device handlers
- *  -> Refresh the display
- *
- * @throws ErrorType description of error
- */
+/** Setup sample player audio objects */
 void setupSampleplayer() {
+  // Initialize player volumes and pan
+  for (int i = 0; i < 8; i++) {
+    amplifiers[i].gain(settings.getPlayerVolume(i) / 10.0f);
+    applyPan(i, settings.getPlayerPan(i));
+  }
+  playclip1.setSpeed(settings.getSpeedMin1());
+  playclip2.setSpeed(settings.getSpeedMin2());
+
+  // Initialize banks
   initSpBanks();
-  initSpAudioObjects();
+
+  // Initialize handlers (triggers, CV, MIDI, etc.)
   initSpHandlers();
-  device->refreshDisplay();
+
+  // Restore navigation state from settings
+  appState().playerIndex = settings.getData().player_index;
+  appState().numDirectory = (int)settings.getNumDirectory();
+  appState().numFile = (int)settings.getNumFile();
 }
 
 #endif

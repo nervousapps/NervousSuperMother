@@ -4,6 +4,7 @@
 #include "HardwareControls.h"
 #include "InputScanner.h"
 #include "InputTypes.h"
+#include <ResponsiveAnalogRead.h>
 
 class MuxReader : public InputScanner {
 private:
@@ -18,6 +19,7 @@ private:
   byte muxInput;
   unsigned long clockMux;
   byte count;
+  ResponsiveAnalogRead *muxRead;
 
   void selectChannel(byte channel) {
     digitalWrite(MS0, channel & B0001);
@@ -27,14 +29,16 @@ private:
   }
 
   void readChannel(byte typeIndex) {
-    mux_read.update();
-    if (mux_read.hasChanged()) {
-      int muxRead = mux_read.getValue();
-      if (muxRead > (rawValues[typeIndex] + HYSTERESIS) ||
-          muxRead < (rawValues[typeIndex] - HYSTERESIS)) {
-        rawValues[typeIndex] = muxRead;
-        muxRead = (muxRead >> BIT_SHIFT);
-        values[typeIndex] = muxRead;
+    if (muxRead == nullptr)
+      return;
+    muxRead->update();
+    if (muxRead->hasChanged()) {
+      int muxReadVal = muxRead->getValue();
+      if (muxReadVal > (rawValues[typeIndex] + HYSTERESIS) ||
+          muxReadVal < (rawValues[typeIndex] - HYSTERESIS)) {
+        rawValues[typeIndex] = muxReadVal;
+        muxReadVal = (muxReadVal >> BIT_SHIFT);
+        values[typeIndex] = muxReadVal;
         if (values[typeIndex] != valuesPrevious[typeIndex]) {
           if (callbacks[typeIndex] != nullptr) {
             callbacks[typeIndex](typeIndex, values[typeIndex],
@@ -47,7 +51,7 @@ private:
   }
 
 public:
-  MuxReader() : muxInput(0), clockMux(0), count(MnumControls) {
+  MuxReader() : muxInput(0), clockMux(0), count(MnumControls), muxRead(nullptr) {
     values = new unsigned int[MnumControls];
     valuesPrevious = new unsigned int[MnumControls];
     rawValues = new int[MnumControls]();
@@ -67,8 +71,12 @@ public:
     delete[] callbacks;
   }
 
+  void init(ResponsiveAnalogRead *muxRead) {
+    this->muxRead = muxRead;
+  }
+
   void read(byte typeIndex) override {
-    if (typeIndex >= count)
+    if (typeIndex >= count || muxRead == nullptr)
       return;
     // Select channel then read — callers using scan() benefit from 1ms
     // settling via pre-selection; direct read() relies on hysteresis + smoothing.
@@ -77,6 +85,8 @@ public:
   }
 
   void scan() {
+    if (muxRead == nullptr)
+      return;
     unsigned long now = micros();
     if (now - clockMux >= INTERVAL_US) {
       clockMux = now;

@@ -27,8 +27,6 @@
 #include "arm_math.h"
 #include "effect_modulated_delay.h"
 
-extern config_t configuration;
-
 /******************************************************************/
 
 // Based on;      A u d i o E f f e c t D e l a y

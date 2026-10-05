@@ -17,7 +17,7 @@ LCDMenuLib2 LCDML(LCDML_0, _LCDML_DISP_rows, _LCDML_DISP_cols, lcdml_menu_displa
                   lcdml_menu_control);
 
 void lcdml_menu_display(void) {
-  if (!menuActive)
+  if (!appState().menuActive)
     return;
 
   if (LCDML.DISP_checkMenuUpdate()) {
@@ -103,10 +103,12 @@ static bool menuEncoder0Editing = false;
 static uint8_t menuEditorFunction = _LCDML_NO_FUNC;
 static bool pendingButtonPress[2] = {false, false};
 static unsigned long pendingButtonPressAt[2] = {0, 0};
+static uint8_t savedMenuCursorID = 0; // Persisted menu cursor position
+static bool savedWasInFunction = false; // Whether we were in a function when exiting
 
 static void resetMenuEncoder0(void) {
-  device->updateEncodeursMaxValue(0, MENU_ENCODER_MAX);
-  device->updateEncodeursValue(0, 0);
+  NervousSuperMother::getInstance()->updateEncodeursMaxValue(0, MENU_ENCODER_MAX);
+  NervousSuperMother::getInstance()->updateEncodeursValue(0, 0);
   previousMenuEncoder0 = 0;
   menuEncoder0Editing = false;
   menuEditorFunction = _LCDML_NO_FUNC;
@@ -120,30 +122,38 @@ static void prepareMenuEditor(uint8_t functionId) {
   menuEditorFunction = functionId;
   LCDML.FUNC_setLoopInterval(20);
   if (UI_menuFunctionHasPlayer(functionId)) {
-    device->updateEncodeursMaxValue(1, 7);
-    device->updateEncodeursValue(1, player_index);
+    NervousSuperMother::getInstance()->updateEncodeursMaxValue(1, 7);
+    NervousSuperMother::getInstance()->updateEncodeursValue(1, appState().playerIndex);
   } else {
-    device->updateEncodeursMaxValue(1, 0);
-    device->updateEncodeursValue(1, 0);
+    NervousSuperMother::getInstance()->updateEncodeursMaxValue(1, 0);
+    NervousSuperMother::getInstance()->updateEncodeursValue(1, 0);
   }
 }
 
 static void openMenu(void) {
-  device->updateEncodeursMaxValue(0, MENU_ENCODER_MAX);
-  device->updateEncodeursValue(0, 0);
-  device->updateEncodeursMaxValue(1, 7);
-  device->updateEncodeursValue(1, player_index);
+  NervousSuperMother::getInstance()->updateEncodeursMaxValue(0, MENU_ENCODER_MAX);
+  NervousSuperMother::getInstance()->updateEncodeursValue(0, 0);
+  NervousSuperMother::getInstance()->updateEncodeursMaxValue(1, 7);
+  NervousSuperMother::getInstance()->updateEncodeursValue(1, appState().playerIndex);
   previousMenuEncoder0 = 0;
   menuEncoder0Editing = false;
   menuEditorFunction = _LCDML_NO_FUNC;
-  LCDML.OTHER_setCursorToID(LCDML.MENU_getChilds() > 0 ? LCDML.MENU_getElementIDFromCursorPos()
-                                                       : 0);
-  menuActive = true;
+  if (savedMenuCursorID != 0 && savedMenuCursorID != _LCDML_NO_FUNC) {
+    if (savedWasInFunction) {
+      LCDML.OTHER_jumpToID(savedMenuCursorID);
+    } else {
+      LCDML.OTHER_setCursorToID(savedMenuCursorID);
+    }
+  } else {
+    LCDML.OTHER_setCursorToID(LCDML.MENU_getChilds() > 0 ? LCDML.MENU_getElementIDFromCursorPos()
+                                                         : 0);
+  }
+  appState().menuActive = true;
 }
 
 static void menuEncoder0Changed(byte inputIndex, long value) {
-  nmmEnc0Val = value;
-  if (!menuActive)
+  appState().enc0Val = value;
+  if (!appState().menuActive)
     return;
 
   uint8_t functionId = LCDML.FUNC_getID();
@@ -172,31 +182,31 @@ static void menuEncoder0Changed(byte inputIndex, long value) {
 }
 
 static void menuEncoder1Changed(byte inputIndex, long value) {
-  nmmEnc1Val = value;
-  if (menuActive) {
+  appState().enc1Val = value;
+  if (appState().menuActive) {
     if (LCDML.FUNC_loop() && UI_menuFunctionHasPlayer(LCDML.FUNC_getID())) {
       UI_menuSelectPlayer(constrain(value, 0, 7));
     }
     return;
   }
 
-  switch (idleNavState) {
+  switch (appState().idleNavState) {
   case NAV_PLAYER_SELECT:
-    if (player_index != value) {
-      player_index = constrain(value, 0, 7);
+    if (appState().playerIndex != value) {
+      appState().playerIndex = constrain(value, 0, 7);
       idle_render();
     }
     break;
   case NAV_BANK_SELECT:
-    if (totalDirectories > 0 && numDirectory != value) {
-      numDirectory = constrain(value, 0, totalDirectories - 1);
-      numFile = 0;
+    if (banks().totalDirectories > 0 && appState().numDirectory != value) {
+      appState().numDirectory = constrain(value, 0, banks().totalDirectories - 1);
+      appState().numFile = 0;
       idle_render();
     }
     break;
   case NAV_SAMPLE_SELECT:
-    if (directoriesList[numDirectory].numberFile > 0 && numFile != value) {
-      numFile = constrain(value, 0, directoriesList[numDirectory].numberFile - 1);
+    if (banks().directoriesList[appState().numDirectory].numberFile > 0 && appState().numFile != value) {
+      appState().numFile = constrain(value, 0, banks().directoriesList[appState().numDirectory].numberFile - 1);
       idle_render();
     }
     break;
@@ -210,14 +220,14 @@ static void menuButton0Pressed(byte inputIndex) {
 
 static void menuButton0DoublePressed(byte inputIndex) {
   pendingButtonPress[0] = false;
-  if (menuActive) {
+  if (appState().menuActive) {
     LCDML.BT_quit();
     resetMenuEncoder0();
   }
 }
 
 static void menuButton1Pressed(byte inputIndex) {
-  if (!menuActive) {
+  if (!appState().menuActive) {
     pendingButtonPress[1] = true;
     pendingButtonPressAt[1] = millis();
   }
@@ -225,7 +235,7 @@ static void menuButton1Pressed(byte inputIndex) {
 
 static void menuButton1DoublePressed(byte inputIndex) {
   pendingButtonPress[1] = false;
-  if (!menuActive) {
+  if (!appState().menuActive) {
     idleNavHandleDoublePress();
   }
 }
@@ -233,23 +243,26 @@ static void menuButton1DoublePressed(byte inputIndex) {
 static void menuButton1LongPressed(byte inputIndex) {
   pendingButtonPress[1] = false;
   pendingButtonPress[0] = false;
-  if (!menuActive) {
+  if (!appState().menuActive) {
     idleNavHandleLongPress();
   }
-  menuActive = false;
+  // Save current menu cursor position and whether we were in a function
+  savedMenuCursorID = LCDML.MENU_getElementIDFromCursorPos();
+  savedWasInFunction = LCDML.FUNC_loop();
+  appState().menuActive = false;
   resetMenuEncoder0();
-  device->updateEncodeursMaxValue(1, 7);
-  device->updateEncodeursValue(1, player_index);
+  NervousSuperMother::getInstance()->updateEncodeursMaxValue(1, 7);
+  NervousSuperMother::getInstance()->updateEncodeursValue(1, appState().playerIndex);
   LCDML.OTHER_jumpToFunc(UI_func_main_screen);
   idle_render();
 }
 
 void lcdml_menu_control(void) {
   LCDML.BT_setup();
-  if (menuActive && LCDML.FUNC_loop()) {
+  if (appState().menuActive && LCDML.FUNC_loop()) {
     prepareMenuEditor(LCDML.FUNC_getID());
   }
-  if (menuActive && !LCDML.FUNC_loop() && menuEncoder0Editing) {
+  if (appState().menuActive && !LCDML.FUNC_loop() && menuEncoder0Editing) {
     resetMenuEncoder0();
   }
 
@@ -261,13 +274,14 @@ void lcdml_menu_control(void) {
 
     pendingButtonPress[button] = false;
     if (button == 0) {
-      if (menuActive) {
+      if (appState().menuActive) {
         LCDML.BT_enter();
-        resetMenuEncoder0();
+        // Do not reset encoder here - let menuEncoder0Changed track cursor naturally
+        // resetMenuEncoder0() is called on double-click (BT_quit) and function exit
       } else {
         openMenu();
       }
-    } else if (!menuActive) {
+    } else if (!appState().menuActive) {
       idleNavHandleShortPress();
     }
   }
@@ -277,11 +291,11 @@ void initLCDMenu(void) {
   LCDML_setup(_LCDML_DISP_cnt);
   LCDML.MENU_enRollover();
   LCDML.MENU_enScroll();
-  device->setHandlePress(0, menuButton0Pressed);
-  device->setHandleDoublePress(0, menuButton0DoublePressed);
-  device->setHandlePress(1, menuButton1Pressed);
-  device->setHandleDoublePress(1, menuButton1DoublePressed);
-  device->setHandleLongPress(1, menuButton1LongPressed);
-  device->setHandleEncoderChange(0, menuEncoder0Changed);
-  device->setHandleEncoderChange(1, menuEncoder1Changed);
+  NervousSuperMother::getInstance()->setHandlePress(0, menuButton0Pressed);
+  NervousSuperMother::getInstance()->setHandleDoublePress(0, menuButton0DoublePressed);
+  NervousSuperMother::getInstance()->setHandlePress(1, menuButton1Pressed);
+  NervousSuperMother::getInstance()->setHandleDoublePress(1, menuButton1DoublePressed);
+  NervousSuperMother::getInstance()->setHandleLongPress(1, menuButton1LongPressed);
+  NervousSuperMother::getInstance()->setHandleEncoderChange(0, menuEncoder0Changed);
+  NervousSuperMother::getInstance()->setHandleEncoderChange(1, menuEncoder1Changed);
 }

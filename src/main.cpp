@@ -7,7 +7,7 @@
 
 #ifndef DEVICE
 #define DEVICE
-NervousSuperMother *device = NervousSuperMother::getInstance();
+inline NervousSuperMother *device = NervousSuperMother::getInstance();
 #endif
 
 MIDI_CREATE_DEFAULT_INSTANCE();
@@ -18,23 +18,30 @@ MIDI_CREATE_DEFAULT_INSTANCE();
 #include "menu/MenuInit.h"
 #include "EffectsMenu.h"
 #include "idle_render.h"
+#include "AppState.h"
+#include "BankManager.h"
 // clang-format on
 
 float previousVolume = 0;
 
-bool menuActive = false;
-long nmmEnc0Val = 0;
-long nmmEnc1Val = 0;
-float nmmMasterVolume = 0.8f;
 bool hardwareParameterVisible = false;
 char hardwareParameterLabel[4] = {};
 char hardwareParameterValue[4] = {};
 unsigned long hardwareParameterChangedAt = 0;
 
+// Peak meter values for display refresh callback
+uint8_t g_leftPeak = 0;
+uint8_t g_rightPeak = 0;
+
 void renderHardwareParameterOverlay() {
+  // Draw peak meter at columns 16-17 (after buffered lines are written)
+  if (!appState().menuActive) {
+    drawDualPeakMeter(g_leftPeak, g_rightPeak);
+  }
+
   if (hardwareParameterVisible && millis() - hardwareParameterChangedAt >= 500) {
     hardwareParameterVisible = false;
-    if (!menuActive) {
+    if (!appState().menuActive) {
       lcd.setCursor(15, 0);
       lcd.print("   ");
       lcd.setCursor(15, 1);
@@ -43,7 +50,7 @@ void renderHardwareParameterOverlay() {
     return;
   }
 
-  if (menuActive || !hardwareParameterVisible) {
+  if (appState().menuActive || !hardwareParameterVisible) {
     return;
   }
 
@@ -55,19 +62,19 @@ void renderHardwareParameterOverlay() {
 
 void notifyHardwareParameter(int menuFunctionId, const char *label, const char *value,
                              long encoderValue, int hardwarePlayer) {
-  if (menuActive) {
+  if (appState().menuActive) {
     if (menuFunctionId < 0 || LCDML.FUNC_getID() != menuFunctionId) {
       return;
     }
-    if (menuFunctionId == 4 && hardwarePlayer != player_index) {
+    if (menuFunctionId == 4 && hardwarePlayer != appState().playerIndex) {
       return;
     }
     if ((menuFunctionId == 5 || menuFunctionId == 6) &&
-        ((hardwarePlayer == 0 && player_index >= 4) || (hardwarePlayer == 4 && player_index < 4))) {
+        ((hardwarePlayer == 0 && appState().playerIndex >= 4) || (hardwarePlayer == 4 && appState().playerIndex < 4))) {
       return;
     }
-    nmmEnc0Val = encoderValue;
-    device->updateEncodeursValue(0, encoderValue);
+    appState().enc0Val = encoderValue;
+    NervousSuperMother::getInstance()->updateEncodeursValue(0, encoderValue);
     UI_menuRefreshHardwareParameter(menuFunctionId);
     return;
   }
@@ -85,8 +92,9 @@ void onVolChange(float value) {
     return;
   }
   previousVolume = value;
-  nmmMasterVolume = constrain(value / 1024, 0.0f, 1.0f);
-  sgtl5000_1.volume(nmmMasterVolume);
+  float volume = constrain(value / 1024, 0.0f, 1.0f);
+  settings.setMasterVolume(volume);
+  sgtl5000_1.volume(settings.getMasterVolume());
   input_amplifier_L.gain(value / 500);
   input_amplifier_R.gain(value / 500);
   settings.save();
@@ -119,9 +127,12 @@ void applySettingsToAudio() {
   applySend(settings.getPlayerToFxSend());
   applyInputGain(settings.getFxInputGain());
 
+  // Master volume
+  sgtl5000_1.volume(settings.getMasterVolume());
+
   // Navigation state
-  numDirectory = (int)settings.getNumDirectory();
-  numFile = (int)settings.getNumFile();
+  appState().numDirectory = (int)settings.getNumDirectory();
+  appState().numFile = (int)settings.getNumFile();
 }
 
 void setup() {
@@ -132,7 +143,7 @@ void setup() {
 
   Serial.println("Ready!");
 
-  init_sd_card();
+  banks().init_sd_card();
 
   settings.load();
 
@@ -146,7 +157,7 @@ void setup() {
   AudioNoInterrupts();
 
   sgtl5000_1.enable();
-  sgtl5000_1.volume(0.8);
+  sgtl5000_1.volume(settings.getMasterVolume());
   sgtl5000_1.muteHeadphone();
   sgtl5000_1.inputSelect(AUDIO_INPUT_LINEIN);
   sgtl5000_1.audioPreProcessorEnable();
@@ -157,17 +168,17 @@ void setup() {
   AudioInterrupts();
 
   byte controls[7] = {2, 3, 1, 0, 4, 5, 6};
-  device->init(controls);
+  NervousSuperMother::getInstance()->init(controls);
 
-  device->setHandleVolChange(onVolChange);
+  NervousSuperMother::getInstance()->setHandleVolChange(onVolChange);
 
-  MIDI.begin(MIDI_CHANNEL);
+  MIDI.begin((byte)settings.getMidiChannel());
   usbMIDI.begin();
 
   lcd.setCursor(0, 0);
   lcd.print("! NervouSuperSynth !");
   for (int i = 0; i < 100; i++) {
-    device->drawBarGraph(1, 0, 20, i);
+    NervousSuperMother::getInstance()->drawBarGraph(1, 0, 20, i);
     delay(2);
   }
 
@@ -176,28 +187,28 @@ void setup() {
   setupEffectsProcessor();
 
   initLCDMenu();
-  device->setCustomDisplayRefresh(renderHardwareParameterOverlay);
+  NervousSuperMother::getInstance()->setCustomDisplayRefresh(renderHardwareParameterOverlay);
 
   // Jump to main screen (idle screen with nav state machine)
   LCDML.OTHER_jumpToFunc(UI_func_main_screen);
   idle_render();
 
-  device->setHandleMuxControlChange(SLIDE1, setStart1);
-  device->setHandleMuxControlChange(SLIDE2, setEnd1);
-  device->setHandleMuxControlChange(SLIDE3, setSpeed1);
-  device->setHandleMuxControlChange(SLIDE4, setLoopStartPoint1);
-  device->setHandleMuxControlChange(SLIDE5, setStart2);
-  device->setHandleMuxControlChange(SLIDE6, setEnd2);
-  device->setHandleMuxControlChange(SLIDE7, setSpeed2);
-  device->setHandleMuxControlChange(SLIDE8, setLoopStartPoint2);
-  device->setHandleMuxControlChange(POT1, setPan1);
-  device->setHandleMuxControlChange(POT2, setPan2);
+  NervousSuperMother::getInstance()->setHandleMuxControlChange(SLIDE1, setStart1);
+  NervousSuperMother::getInstance()->setHandleMuxControlChange(SLIDE2, setEnd1);
+  NervousSuperMother::getInstance()->setHandleMuxControlChange(SLIDE3, setSpeed1);
+  NervousSuperMother::getInstance()->setHandleMuxControlChange(SLIDE4, setLoopStartPoint1);
+  NervousSuperMother::getInstance()->setHandleMuxControlChange(SLIDE5, setStart2);
+  NervousSuperMother::getInstance()->setHandleMuxControlChange(SLIDE6, setEnd2);
+  NervousSuperMother::getInstance()->setHandleMuxControlChange(SLIDE7, setSpeed2);
+  NervousSuperMother::getInstance()->setHandleMuxControlChange(SLIDE8, setLoopStartPoint2);
+  NervousSuperMother::getInstance()->setHandleMuxControlChange(POT1, setPan1);
+  NervousSuperMother::getInstance()->setHandleMuxControlChange(POT2, setPan2);
 
-  device->setHandleMuxControlChange(SLIDE9, fxReverbDampingHandler);
-  device->setHandleMuxControlChange(SLIDE10, fxReverbTimeHandler);
-  device->setHandleMuxControlChange(POT4, fxPlayerToReverbSendHandler);
-  device->setHandleMuxControlChange(POT5, fxReverbLevelHandler);
-  device->setHandleMuxControlChange(POT3, fxInputGainHandler);
+  NervousSuperMother::getInstance()->setHandleMuxControlChange(SLIDE9, fxReverbDampingHandler);
+  NervousSuperMother::getInstance()->setHandleMuxControlChange(SLIDE10, fxReverbTimeHandler);
+  NervousSuperMother::getInstance()->setHandleMuxControlChange(POT4, fxPlayerToReverbSendHandler);
+  NervousSuperMother::getInstance()->setHandleMuxControlChange(POT5, fxReverbLevelHandler);
+  NervousSuperMother::getInstance()->setHandleMuxControlChange(POT3, fxInputGainHandler);
 
   // Encoder and button callbacks are registered by initLCDMenu().
 }
@@ -207,19 +218,15 @@ elapsedMillis fps;
 void loop() {
   MIDI.read();
   usbMIDI.read();
-  device->update();
+  NervousSuperMother::getInstance()->update();
   LCDML.loop();
 
-  if (!hardwareParameterVisible && !menuActive && fps > 24) {
+  if (!appState().menuActive && fps > 24) {
+    if (peak_L.available() || peak_R.available()) {
+      g_leftPeak = peak_L.available() ? peak_L.read() * 100.0 : 0;
+      g_rightPeak = peak_R.available() ? peak_R.read() * 100.0 : 0;
+    }
     fps = 0;
-    if (peak_L.available()) {
-      uint8_t leftPeak = peak_L.read() * 100.0;
-      drawFullHeightGauge((byte)leftPeak, 16);
-    }
-    if (peak_R.available()) {
-      uint8_t rightPeak = peak_R.read() * 100.0;
-      drawFullHeightGauge((byte)rightPeak, 17);
-    }
   }
 
   updateLoadingAnimation();

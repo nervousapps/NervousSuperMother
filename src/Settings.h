@@ -51,6 +51,8 @@ struct AppSettings {
   uint8_t fxReverbDamping; // 0-255 mapped to 0.0-1.0, default: 127 (0.5f)
   uint8_t playerToFxSend;  // 0-255 mapped to 0.0-1.0, default: 0 (0.0f)
   uint8_t fxInputGain;     // 0-255 mapped to 0.0-5.0, default: 51 (1.0f)
+  uint16_t nmmMasterVolume;  // 0-1023 mapped to 0.0-1.0, default: 819 (0.8f)
+  uint8_t midiChannel;       // 1-16 MIDI channel, default: 16
 
   // Per-player pan (0.0-1.0 mapped to 0-1023)
   uint16_t playerPan[8];
@@ -58,7 +60,7 @@ struct AppSettings {
   // Constructor to initialize defaults
   AppSettings() {
     magic = SETTINGS_MAGIC;
-    version = 4;
+    version = 5;
 
     // Player volumes default to 50%
     for (int i = 0; i < 8; i++) {
@@ -89,6 +91,8 @@ struct AppSettings {
     fxReverbDamping = 127; // 0.5f
     playerToFxSend = 0;    // 0.0f
     fxInputGain = 51;      // 1.0f (51/255 * 5.0 = 1.0)
+    nmmMasterVolume = 819;   // 0.8f (819/1023 ≈ 0.8)
+    midiChannel = 16;        // Default MIDI channel 16
   }
 };
 
@@ -122,9 +126,17 @@ public:
       for (int i = 0; i < 8; i++) {
         data.playerVolume[i] = constrain(data.playerVolume[i], 0, 10) * 10;
       }
-      data.version = 4;
+      // Migrate directly to v5 with nmmMasterVolume initialized
+      data.nmmMasterVolume = 819;
+      data.version = 5;
       EEPROM.put(EEPROM_SETTINGS_ADDR, data);
-    } else if (data.version != 4) {
+    } else if (data.version == 4) {
+      // Migration from v4 to v5: add nmmMasterVolume
+      data.nmmMasterVolume = 819;
+      data.midiChannel = 16;
+      data.version = 5;
+      EEPROM.put(EEPROM_SETTINGS_ADDR, data);
+    } else if (data.version != 5) {
       data = AppSettings();
     }
 
@@ -256,6 +268,22 @@ public:
   }
   void setFxInputGain(float value) {
     data.fxInputGain = (uint8_t)constrain(value / 5.0f * 255.0f, 0.0f, 255.0f);
+  }
+
+  // Master volume: 0.0-1.0 <-> uint16_t 0-1023
+  float getMasterVolume() const {
+    return data.nmmMasterVolume / 1023.0f;
+  }
+  void setMasterVolume(float value) {
+    data.nmmMasterVolume = (uint16_t)constrain(value * 1023.0f, 0.0f, 1023.0f);
+  }
+
+  // MIDI channel: 1-16 (uint8_t) <-> float (no scaling)
+  float getMidiChannel() const {
+    return (float)data.midiChannel;
+  }
+  void setMidiChannel(float value) {
+    data.midiChannel = (uint8_t)constrain(value + 0.5f, 1.0f, 16.0f);
   }
 
   // ============================================================

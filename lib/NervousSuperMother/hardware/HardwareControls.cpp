@@ -5,6 +5,7 @@
 #include "pins.h"
 #include "HardwareControls.h"
 
+// Global hardware control objects - defined here, injected into readers via NervousSuperMother
 ResponsiveAnalogRead analog_controls[] = {
     {ANALOG_CONTROL[0], true},
     {ANALOG_CONTROL[1], true},

@@ -94,30 +94,34 @@ public:
   void writeLineToLCD(byte lineIndex, byte lcdRow) {
     if (displayBatched)
       return;
-    char rendered[LCD_NB_COLUMNS + 1];
     size_t len = strlen(display_lines[lineIndex]);
-    if (len <= LCD_NB_COLUMNS) {
-      // Short string — display and pad with spaces to clear old content
-      for (byte i = 0; i < len; i++) {
-        rendered[i] = display_lines[lineIndex][i];
-      }
-      for (byte i = len; i < LCD_NB_COLUMNS; i++) {
-        rendered[i] = ' ';
-      }
-    } else {
-      // Long string — render scrolling window starting at scrollOffset
-      for (byte i = 0; i < LCD_NB_COLUMNS; i++) {
+    // Print columns 0-15
+    char part1[17];
+    for (byte i = 0; i < 16; i++) {
+      if (len <= LCD_NB_COLUMNS) {
+        part1[i] = (i < len) ? display_lines[lineIndex][i] : ' ';
+      } else {
         byte pos = scrollOffset[lineIndex] + i;
-        if (pos < len) {
-          rendered[i] = display_lines[lineIndex][pos];
-        } else {
-          rendered[i] = ' ';
-        }
+        part1[i] = (pos < len) ? display_lines[lineIndex][pos] : ' ';
       }
     }
-    rendered[LCD_NB_COLUMNS] = '\0';
+    part1[16] = '\0';
     lcdRef.setCursor(0, lcdRow);
-    lcdRef.print(rendered);
+    lcdRef.print(part1);
+    // Print columns 18-19
+    char part2[3];
+    for (byte i = 0; i < 2; i++) {
+      byte col = 18 + i;
+      if (len <= LCD_NB_COLUMNS) {
+        part2[i] = (col < len) ? display_lines[lineIndex][col] : ' ';
+      } else {
+        byte pos = scrollOffset[lineIndex] + col;
+        part2[i] = (pos < len) ? display_lines[lineIndex][pos] : ' ';
+      }
+    }
+    part2[2] = '\0';
+    lcdRef.setCursor(18, lcdRow);
+    lcdRef.print(part2);
   }
 
   void writeLineToLCDIfChanged(byte lineIndex, byte lcdRow) {

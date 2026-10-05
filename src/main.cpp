@@ -35,8 +35,9 @@ uint8_t g_rightPeak = 0;
 
 void renderHardwareParameterOverlay() {
   // Draw peak meter at columns 16-17 (after buffered lines are written)
+  // Hardware output has L/R swapped: peak_L = right speaker, peak_R = left speaker
   if (!appState().menuActive) {
-    drawDualPeakMeter(g_leftPeak, g_rightPeak);
+    drawDualPeakMeter(g_rightPeak, g_leftPeak);
   }
 
   if (hardwareParameterVisible && millis() - hardwareParameterChangedAt >= 500) {
@@ -221,10 +222,12 @@ void loop() {
   NervousSuperMother::getInstance()->update();
   LCDML.loop();
 
-  if (!appState().menuActive && fps > 24) {
-    if (peak_L.available() || peak_R.available()) {
-      g_leftPeak = peak_L.available() ? peak_L.read() * 100.0 : 0;
-      g_rightPeak = peak_R.available() ? peak_R.read() * 100.0 : 0;
+  if (!hardwareParameterVisible && !appState().menuActive && fps > 24) {
+    if (peak_L.available()) {
+      g_leftPeak = peak_L.read() * 100.0;
+    }
+    if (peak_R.available()) {
+      g_rightPeak = peak_R.read() * 100.0;
     }
     fps = 0;
   }

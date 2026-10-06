@@ -42,6 +42,10 @@ extern void applyReverbLevel(float);
 extern void applyReverbDamping(float);
 extern void applySend(float);
 extern void applyInputGain(float);
+extern void applyI2s2Volume(float);
+extern void applyI2s2FxSend(float);
+extern void applyUsbVolume(float);
+extern void applyUsbFxSend(float);
 
 #define REVERB_TIME_MIN 0.1f
 #define REVERB_TIME_MAX 5.0f
@@ -59,8 +63,9 @@ static void drawMenuValueBar(byte percent, const char *valueLabel, bool playerSc
   if (percent > 100)
     percent = 100;
 
+  // Horizontal scrollbar: track + thumb (slots 2,3), thumb moves left/right
   byte barWidth = playerScoped ? 14 : 16;
-  NervousSuperMother::getInstance()->drawBarGraph(1, 0, barWidth, percent);
+  NervousSuperMother::getInstance()->drawProgressbar(percent, barWidth);
   lcd.setCursor(barWidth, 1);
   lcd.print(playerScoped ? "     " : "    ");
   lcd.setCursor(barWidth, 1);
@@ -75,32 +80,9 @@ static void drawMenuPanBar(byte percent, const char *valueLabel) {
   if (percent > 100)
     percent = 100;
 
-  NervousSuperMother::getInstance()->allocateBarChars();
-  for (byte column = 0; column < 13; column++) {
-    lcd.setCursor(column, 1);
-    lcd.write((uint8_t)0);
-  }
-
-  lcd.setCursor(6, 1);
-  lcd.write('|');
-
-  byte distance = percent > 50 ? percent - 50 : 50 - percent;
-  byte filledUnits = (distance * 24 + 25) / 50;
-  byte fullCells = filledUnits / 4;
-  byte partialFill = filledUnits % 4;
-  bool fillRight = percent > 50;
-
-  for (byte cell = 0; cell < fullCells; cell++) {
-    byte column = fillRight ? 7 + cell : 5 - cell;
-    lcd.setCursor(column, 1);
-    lcd.write((uint8_t)4);
-  }
-
-  if (partialFill > 0 && fullCells < 6) {
-    byte column = fillRight ? 7 + fullCells : 5 - fullCells;
-    lcd.setCursor(column, 1);
-    lcd.write(partialFill);
-  }
+  // Horizontal scrollbar with center-origin: track + vertical bar thumb (slots 2,3)
+  // percent: 0 = full left, 50 = center, 100 = full right
+  NervousSuperMother::getInstance()->drawPanBar(percent, 14);
 
   lcd.setCursor(14, 1);
   lcd.print("     ");
@@ -181,7 +163,7 @@ void UI_menuRefreshHardwareParameter(uint8_t functionId) {
   case 4: {
     float pan = settings.getPlayerPan(appState().playerIndex);
     snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(pan * 100.0f));
-    drawMenuPanBar((byte)(100.0f - pan * 100.0f), valueLabel);
+    drawMenuPanBar((byte)(pan * 100.0f), valueLabel);
     break;
   }
   case 5: {
@@ -338,7 +320,7 @@ void UI_func_player_pan(uint8_t param) {
     lcd.print(appState().playerIndex + 1);
     char valueLabel[6];
     snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(pan * 100));
-    drawMenuPanBar((byte)(100 - (pan * 100)), valueLabel);
+    drawMenuPanBar((byte)(pan * 100.0f), valueLabel);
   }
 
   if (LCDML.FUNC_loop()) {
@@ -349,7 +331,7 @@ void UI_func_player_pan(uint8_t param) {
       settings.setPlayerPan(appState().playerIndex, pan);
       char valueLabel[6];
       snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(pan * 100));
-      drawMenuPanBar((byte)(100 - (pan * 100)), valueLabel);
+      drawMenuPanBar((byte)(pan * 100.0f), valueLabel);
     }
 
     if (LCDML.BT_checkEnter() || LCDML.BT_checkQuit()) {
@@ -1107,7 +1089,163 @@ void UI_func_input_gain(uint8_t param) {
 }
 
 // ============================================================
-// 16. Save Settings FUNC (Wave 6)
+// 16. I2S2 Volume FUNC (Wave 5)
+// ============================================================
+
+void UI_func_i2s2_volume(uint8_t param) {
+  static long lastEncVal = -1;
+
+  if (LCDML.FUNC_setup()) {
+    setMenuEncoder0(255, (long)(settings.getI2s2Volume() * 255)); // 0.0-1.0 mapped to 0-255
+    lastEncVal = appState().enc0Val;
+    lcd.clear();
+    lcd.setCursor(0, 0);
+    lcd.print("I2S2 Volume");
+    char valueLabel[6];
+    snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(settings.getI2s2Volume() * 100));
+    drawMenuValueBar((byte)(settings.getI2s2Volume() * 100), valueLabel);
+  }
+
+  if (LCDML.FUNC_loop()) {
+    if (appState().enc0Val != lastEncVal) {
+      lastEncVal = appState().enc0Val;
+      float volume = constrain(appState().enc0Val / 255.0f, LEVEL_MIN, LEVEL_MAX);
+      applyI2s2Volume(volume);
+      char valueLabel[6];
+      snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(volume * 100));
+      drawMenuValueBar((byte)(volume * 100), valueLabel);
+    }
+
+    if (LCDML.BT_checkEnter() || LCDML.BT_checkQuit()) {
+      settings.save();
+      LCDML.FUNC_goBackToMenu();
+    }
+  }
+
+  if (LCDML.FUNC_close()) {
+    // Persisted in loop
+  }
+}
+
+// ============================================================
+// 17. I2S2 FX Send FUNC (Wave 5)
+// ============================================================
+
+void UI_func_i2s2_fx_send(uint8_t param) {
+  static long lastEncVal = -1;
+
+  if (LCDML.FUNC_setup()) {
+    setMenuEncoder0(255, (long)(settings.getI2s2FxSend() * 255)); // 0.0-1.0 mapped to 0-255
+    lastEncVal = appState().enc0Val;
+    lcd.clear();
+    lcd.setCursor(0, 0);
+    lcd.print("I2S2 FX Send");
+    char valueLabel[6];
+    snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(settings.getI2s2FxSend() * 100));
+    drawMenuValueBar((byte)(settings.getI2s2FxSend() * 100), valueLabel);
+  }
+
+  if (LCDML.FUNC_loop()) {
+    if (appState().enc0Val != lastEncVal) {
+      lastEncVal = appState().enc0Val;
+      float send = constrain(appState().enc0Val / 255.0f, LEVEL_MIN, LEVEL_MAX);
+      applyI2s2FxSend(send);
+      char valueLabel[6];
+      snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(send * 100));
+      drawMenuValueBar((byte)(send * 100), valueLabel);
+    }
+
+    if (LCDML.BT_checkEnter() || LCDML.BT_checkQuit()) {
+      settings.save();
+      LCDML.FUNC_goBackToMenu();
+    }
+  }
+
+  if (LCDML.FUNC_close()) {
+    // Persisted in loop
+  }
+}
+
+// ============================================================
+// 18. USB Volume FUNC (Wave 5)
+// ============================================================
+
+void UI_func_usb_volume(uint8_t param) {
+  static long lastEncVal = -1;
+
+  if (LCDML.FUNC_setup()) {
+    setMenuEncoder0(255, (long)(settings.getUsbVolume() * 255)); // 0.0-1.0 mapped to 0-255
+    lastEncVal = appState().enc0Val;
+    lcd.clear();
+    lcd.setCursor(0, 0);
+    lcd.print("USB Volume");
+    char valueLabel[6];
+    snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(settings.getUsbVolume() * 100));
+    drawMenuValueBar((byte)(settings.getUsbVolume() * 100), valueLabel);
+  }
+
+  if (LCDML.FUNC_loop()) {
+    if (appState().enc0Val != lastEncVal) {
+      lastEncVal = appState().enc0Val;
+      float volume = constrain(appState().enc0Val / 255.0f, LEVEL_MIN, LEVEL_MAX);
+      applyUsbVolume(volume);
+      char valueLabel[6];
+      snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(volume * 100));
+      drawMenuValueBar((byte)(volume * 100), valueLabel);
+    }
+
+    if (LCDML.BT_checkEnter() || LCDML.BT_checkQuit()) {
+      settings.save();
+      LCDML.FUNC_goBackToMenu();
+    }
+  }
+
+  if (LCDML.FUNC_close()) {
+    // Persisted in loop
+  }
+}
+
+// ============================================================
+// 19. USB FX Send FUNC (Wave 5)
+// ============================================================
+
+void UI_func_usb_fx_send(uint8_t param) {
+  static long lastEncVal = -1;
+
+  if (LCDML.FUNC_setup()) {
+    setMenuEncoder0(255, (long)(settings.getUsbFxSend() * 255)); // 0.0-1.0 mapped to 0-255
+    lastEncVal = appState().enc0Val;
+    lcd.clear();
+    lcd.setCursor(0, 0);
+    lcd.print("USB FX Send");
+    char valueLabel[6];
+    snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(settings.getUsbFxSend() * 100));
+    drawMenuValueBar((byte)(settings.getUsbFxSend() * 100), valueLabel);
+  }
+
+  if (LCDML.FUNC_loop()) {
+    if (appState().enc0Val != lastEncVal) {
+      lastEncVal = appState().enc0Val;
+      float send = constrain(appState().enc0Val / 255.0f, LEVEL_MIN, LEVEL_MAX);
+      applyUsbFxSend(send);
+      char valueLabel[6];
+      snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(send * 100));
+      drawMenuValueBar((byte)(send * 100), valueLabel);
+    }
+
+    if (LCDML.BT_checkEnter() || LCDML.BT_checkQuit()) {
+      settings.save();
+      LCDML.FUNC_goBackToMenu();
+    }
+  }
+
+  if (LCDML.FUNC_close()) {
+    // Persisted in loop
+  }
+}
+
+// ============================================================
+// 20. Save Settings FUNC (Wave 6)
 // ============================================================
 
 void UI_func_save_settings(uint8_t param) {

@@ -55,13 +55,13 @@ static void fxPlayerToReverbSendHandler(byte inputIndex, unsigned int value, int
   settings.save();
 }
 
-static void fxInputGainHandler(byte inputIndex, unsigned int value, int diffToPrevious) {
-  // POT3 controls input gain: 0-5V
-  float inputGain = value / 127.0f * 5.0f;
-  applyInputGain(inputGain);
+static void fxI2s2FxSendHandler(byte inputIndex, unsigned int value, int diffToPrevious) {
+  // POT3 controls I2S2 FX send: 0-1
+  float send = value / 127.0f * LEVEL_MAX;
+  applyI2s2FxSend(send);
   char displayValue[6];
-  snprintf(displayValue, sizeof(displayValue), "%.1f", inputGain);
-  notifyHardwareParameter(18, "ING", displayValue, (long)(inputGain * 100.0f));
+  snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(send * 100.0f));
+  notifyHardwareParameter(19, "I2S", displayValue, (long)(send * 255.0f));
   settings.save();
 }
 

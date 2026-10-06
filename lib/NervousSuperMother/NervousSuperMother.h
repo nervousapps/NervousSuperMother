@@ -70,12 +70,14 @@ public:
   void updateEncodeursValue(byte inputIndex, long encoderValue);
   void updateLine(byte line_nb, String line);
   void refreshDisplay(bool force = false);
-  void drawBarGraph(byte line, byte startCol, byte width, byte percent);
+  void drawProgressbar(byte percent, byte barWidth = 20);
+  void drawPanBar(byte percent, byte barWidth = 20);
   void allocateBarChars();
   void defineCustomChar(byte slot, const byte bitmap[8]);
   void beginCustomCharBatch();
   void endCustomCharBatch();
   void writeChar(byte lcdRow, byte lcdCol, char c);
+  void updateOneChar(byte line_nb, char one_char, int index);
 
   void setHandlePress(byte inputIndex, PressCallback fptr);
   void setHandleLongPress(byte inputIndex, LongPressCallback fptr);
@@ -252,8 +254,12 @@ inline void NervousSuperMother::refreshDisplay(bool force) {
   this->displayDriver->refreshDisplay(force);
 }
 
-inline void NervousSuperMother::drawBarGraph(byte line, byte startCol, byte width, byte percent) {
-  this->displayDriver->drawBarGraph(line, startCol, width, percent);
+inline void NervousSuperMother::drawProgressbar(byte percent, byte barWidth) {
+  this->displayDriver->drawProgressbar(percent, barWidth);
+}
+
+inline void NervousSuperMother::drawPanBar(byte percent, byte barWidth) {
+  this->displayDriver->drawPanBar(percent, barWidth);
 }
 
 inline void NervousSuperMother::allocateBarChars() {
@@ -274,6 +280,10 @@ inline void NervousSuperMother::endCustomCharBatch() {
 
 inline void NervousSuperMother::writeChar(byte lcdRow, byte lcdCol, char c) {
   this->displayDriver->writeChar(lcdRow, lcdCol, c);
+}
+
+inline void NervousSuperMother::updateOneChar(byte line_nb, char one_char, int index) {
+  this->displayDriver->updateOneChar(line_nb, one_char, index);
 }
 
 #endif

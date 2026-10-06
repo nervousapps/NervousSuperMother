@@ -29,13 +29,6 @@ static const unsigned long IDLE_BTN_SHORT_MIN = 150;
 static const unsigned long IDLE_BTN_SHORT_MAX = 500;
 static const unsigned long IDLE_BTN_LONG_TIME = 800;
 
-static byte idleScrollBarChars[5][8] = {
-  {B10001, B10001, B10001, B10001, B10001, B10001, B10001, B10001},
-  {B11111, B11111, B10001, B10001, B10001, B10001, B10001, B10001},
-  {B10001, B10001, B11111, B11111, B10001, B10001, B10001, B10001},
-  {B10001, B10001, B10001, B10001, B11111, B11111, B10001, B10001},
-  {B10001, B10001, B10001, B10001, B10001, B10001, B11111, B11111}};
-
 // Forward declarations for spinner functions
 inline void clipLoadSpinnerStart();
 inline void clipLoadSpinnerStop();
@@ -46,6 +39,10 @@ inline void clipLoadSpinnerUpdate();
  * Called from main.cpp loop() when no LCDML menu is active.
  * Line 1: -><bank name>
  * Line 2: <sample name>                <player number>
+ * 
+ * Scrollbar (col 0) and inverted player number (col 19) are drawn by
+ * renderIdleOverlay() via customDisplayRefresh callback to avoid CGRAM
+ * conflicts with peak meter (slots 2,3,5,6) and bar graph (slots 0-4).
  */
 inline void idle_render() {
   if (appState().menuActive)
@@ -87,6 +84,9 @@ inline void idle_render() {
         }
       }
     }
+    // Column 0 reserved for scrollbar (drawn by overlay) - leave as space
+    line1[0] = ' ';
+    line2[0] = ' ';
   } else if (appState().idleNavState == NAV_PLAYER_SELECT) {
     memcpy(line1, "select", 6);
     memcpy(line2, "a player    ", 8);
@@ -94,6 +94,7 @@ inline void idle_render() {
     line2[13] = (char)0x7E;
     line2[14] = (char)0x7E;
     line2[15] = (char)0x7E;
+    // No scrollbar in PLAYER_SELECT - text uses column 0
   } else {
     snprintf(line1, sizeof(line1), "->%s", banks().directoriesList[appState().numDirectory].directory.c_str());
     const char *sampleName = "";
@@ -106,36 +107,99 @@ inline void idle_render() {
     if (nameLength > 18)
       nameLength = 18;
     memcpy(line2, sampleName, nameLength);
+    // No scrollbar in default mode - text uses column 0
   }
 
-  // Player number at col 19: inverted when locked, normal when selecting the player.
-  bool playerLocked = (appState().idleNavState == NAV_BANK_SELECT || appState().idleNavState == NAV_SAMPLE_SELECT);
-  if (playerLocked) {
-    NervousSuperMother::getInstance()->defineCustomChar(7, inverted_numbers[appState().playerIndex]);
-    line2[19] = (char)7;
-  } else {
-    line2[19] = '0' + (appState().playerIndex + 1);
-  }
+  // Column 19 reserved for player number (drawn by overlay) - leave as space
+  line1[19] = ' ';
+  line2[19] = ' ';
 
   NervousSuperMother::getInstance()->updateLine(1, line1);
   NervousSuperMother::getInstance()->updateLine(2, line2);
   NervousSuperMother::getInstance()->refreshDisplay(true);
 
-  if (selectingList) {
-    for (byte i = 0; i < 5; i++) {
-      NervousSuperMother::getInstance()->defineCustomChar(i, idleScrollBarChars[i]);
+  // Restore bar graph characters (slots 0-4) for peak meter / bar graph use after refresh
+  NervousSuperMother::getInstance()->allocateBarChars();
+}
+
+/**
+ * Draw idle screen overlay: scrollbar at col 0, player number at col 19.
+ * Called from renderHardwareParameterOverlay() via customDisplayRefresh.
+ * This runs AFTER peak meter, so we can safely load our CGRAM chars.
+ */
+inline void renderIdleOverlay() {
+  if (appState().menuActive)
+    return;
+
+  bool selectingBank = appState().idleNavState == NAV_BANK_SELECT && banks().totalDirectories > 0;
+  bool selectingSample =
+    appState().idleNavState == NAV_SAMPLE_SELECT && banks().directoriesList[appState().numDirectory].numberFile > 0;
+  bool selectingList = selectingBank || selectingSample;
+  int itemCount = selectingBank ? banks().totalDirectories
+                                : (selectingSample ? banks().directoriesList[appState().numDirectory].numberFile : 0);
+  int selectedIndex = selectingBank ? appState().numDirectory : appState().numFile;
+
+  // Draw scrollbar at column 0 if in list selection mode
+  // Uses 2 CGRAM slots: slot 0 = track (vertical bars), slot 1 = dynamic thumb
+  // Thumb has horizontal bar at computed position within 8-pixel character
+  if (selectingList && itemCount > 0) {
+    // Load track character (vertical bars) into slot 0 — cached to avoid
+    // rewriting CGRAM every frame (causes horizontal bar flicker)
+    static byte scrollbarTrack[8] = {
+      B10001, B10001, B10001, B10001, B10001, B10001, B10001, B10001
+    };
+    static bool idleTrackLoaded = false;
+    static int8_t lastIdleThumbPixel = -1;
+    if (!idleTrackLoaded) {
+      NervousSuperMother::getInstance()->defineCustomChar(0, scrollbarTrack);
+      idleTrackLoaded = true;
     }
+
+    // Compute thumb pixel position (0-15 across 2 rows x 8 pixels)
+    uint8_t thumbPixel;
+    if (itemCount <= 1) {
+      thumbPixel = 0;
+    } else {
+      thumbPixel = (15 * selectedIndex) / (itemCount - 1); // 0-15
+    }
+
+    // Only rebuild thumb character if position changed (avoids CGRAM flicker)
+    if (thumbPixel != (uint8_t)lastIdleThumbPixel) {
+      lastIdleThumbPixel = (int8_t)thumbPixel;
+      // Build thumb character: vertical bars with horizontal bar at thumbPixel
+      byte thumbChar[8];
+      uint8_t barRow = thumbPixel % 8; // 0-7 pixel position within 8-pixel char
+      if (itemCount > 20) {
+        // 1-pixel bar for large lists (more precise positioning)
+        for (uint8_t row = 0; row < 8; row++) {
+          thumbChar[row] = (row == barRow) ? B11111 : B10001;
+        }
+      } else {
+        // 2-pixel bar for small lists (more visible thumb)
+        if (barRow > 6) barRow = 6;
+        for (uint8_t row = 0; row < 8; row++) {
+          thumbChar[row] = (row == barRow || row == barRow + 1) ? B11111 : B10001;
+        }
+      }
+      NervousSuperMother::getInstance()->defineCustomChar(1, thumbChar);
+    }
+
+    // Draw track on both rows
     NervousSuperMother::getInstance()->writeChar(0, 0, (char)0);
     NervousSuperMother::getInstance()->writeChar(1, 0, (char)0);
 
-    if (itemCount <= 1 || selectedIndex == 0) {
-      NervousSuperMother::getInstance()->writeChar(0, 0, (char)1);
-    } else if (selectedIndex >= itemCount - 1) {
-      NervousSuperMother::getInstance()->writeChar(1, 0, (char)4);
-    } else {
-      uint8_t scrollPosition = (1.0f * 2 * 2 / (itemCount - 1)) * selectedIndex;
-      NervousSuperMother::getInstance()->writeChar(scrollPosition / 2, 0, (char)((scrollPosition % 2) + 1));
-    }
+    // Draw thumb at computed row (thumbPixel / 8 = 0 or 1)
+    uint8_t thumbRow = thumbPixel / 8;
+    NervousSuperMother::getInstance()->writeChar(thumbRow, 0, (char)1);
+  }
+
+  // Draw player number at column 19 (inverted when locked)
+  bool playerLocked = (appState().idleNavState == NAV_BANK_SELECT || appState().idleNavState == NAV_SAMPLE_SELECT);
+  if (playerLocked) {
+    NervousSuperMother::getInstance()->defineCustomChar(7, inverted_numbers[appState().playerIndex]);
+    NervousSuperMother::getInstance()->writeChar(1, 19, (char)7);
+  } else {
+    NervousSuperMother::getInstance()->writeChar(1, 19, '0' + (appState().playerIndex + 1));
   }
 }
 

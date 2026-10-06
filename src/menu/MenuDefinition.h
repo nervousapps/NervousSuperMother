@@ -6,7 +6,7 @@
 
 extern LCDMenuLib2_menu LCDML_0;
 
-#define _LCDML_DISP_cnt 23
+#define _LCDML_DISP_cnt 27
 
 // ROOT
 LCDML_add(0, LCDML_0, 1, "SamplePlayer", NULL);
@@ -32,9 +32,13 @@ LCDML_add(18, LCDML_0_2_1, 2, "Level", UI_func_reverb_level);
 LCDML_add(19, LCDML_0_2_1, 3, "Damping", UI_func_reverb_damping);
 LCDML_add(20, LCDML_0_2, 2, "Send", UI_func_fx_send);
 LCDML_add(21, LCDML_0_2, 3, "Input Gain", UI_func_input_gain);
+LCDML_add(22, LCDML_0_2, 4, "I2S2 Volume", UI_func_i2s2_volume);
+LCDML_add(23, LCDML_0_2, 5, "I2S2 FX Send", UI_func_i2s2_fx_send);
+LCDML_add(24, LCDML_0_2, 6, "USB Volume", UI_func_usb_volume);
+LCDML_add(25, LCDML_0_2, 7, "USB FX Send", UI_func_usb_fx_send);
 
-LCDML_add(22, LCDML_0, 3, "MIDI Channel", UI_func_midi_channel);
-LCDML_add(23, LCDML_0, 4, "Save Settings", UI_func_save_settings);
+LCDML_add(26, LCDML_0, 3, "MIDI Channel", UI_func_midi_channel);
+LCDML_add(27, LCDML_0, 4, "Save Settings", UI_func_save_settings);
 
 LCDML_createMenu(_LCDML_DISP_cnt);
 

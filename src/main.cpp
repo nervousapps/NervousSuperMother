@@ -34,9 +34,11 @@ uint8_t g_leftPeak = 0;
 uint8_t g_rightPeak = 0;
 
 void renderHardwareParameterOverlay() {
-  // Draw peak meter at columns 16-17 (after buffered lines are written)
-  // Hardware output has L/R swapped: peak_L = right speaker, peak_R = left speaker
+  // Draw idle screen overlay first (scrollbar at col 0, player number at col 19)
+  // Then draw peak meter LAST so its CGRAM glyphs (slots 2,3,4,5) persist
+  // Peak meter draws at columns 16,17 which are skipped by writeLineToLCD
   if (!appState().menuActive) {
+    renderIdleOverlay();
     drawDualPeakMeter(g_rightPeak, g_leftPeak);
   }
 
@@ -127,6 +129,10 @@ void applySettingsToAudio() {
   applyReverbDamping(settings.getFxReverbDamping());
   applySend(settings.getPlayerToFxSend());
   applyInputGain(settings.getFxInputGain());
+  applyI2s2Volume(settings.getI2s2Volume());
+  applyI2s2FxSend(settings.getI2s2FxSend());
+  applyUsbVolume(settings.getUsbVolume());
+  applyUsbFxSend(settings.getUsbFxSend());
 
   // Master volume
   sgtl5000_1.volume(settings.getMasterVolume());
@@ -178,9 +184,12 @@ void setup() {
 
   lcd.setCursor(0, 0);
   lcd.print("! NervouSuperSynth !");
-  for (int i = 0; i < 100; i++) {
-    NervousSuperMother::getInstance()->drawBarGraph(1, 0, 20, i);
-    delay(2);
+
+  // Boot animation: progress bar using setup_progressbar characters for 1.5s
+  setup_progressbar(lcd);
+  for (int i = 0; i <= 100; i++) {
+    NervousSuperMother::getInstance()->drawProgressbar(i);
+    delay(5); // 101 steps * 15ms = ~1.5s
   }
 
   setupSampleplayer();
@@ -209,7 +218,7 @@ void setup() {
   NervousSuperMother::getInstance()->setHandleMuxControlChange(SLIDE10, fxReverbTimeHandler);
   NervousSuperMother::getInstance()->setHandleMuxControlChange(POT4, fxPlayerToReverbSendHandler);
   NervousSuperMother::getInstance()->setHandleMuxControlChange(POT5, fxReverbLevelHandler);
-  NervousSuperMother::getInstance()->setHandleMuxControlChange(POT3, fxInputGainHandler);
+  NervousSuperMother::getInstance()->setHandleMuxControlChange(POT3, fxI2s2FxSendHandler);
 
   // Encoder and button callbacks are registered by initLCDMenu().
 }

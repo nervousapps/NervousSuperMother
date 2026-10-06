@@ -25,18 +25,15 @@ static const byte inverted_numbers[8][8] = {
   {B11111, B11011, B10101, B10101, B11011, B10101, B10101, B11011}, //  [7] 8 OP invers
 };
 
-FLASHMEM inline void customclear() {
-  // ensures all custom character slots are clear before new custom
-  // characters can be defined.
-  byte blank[8] = {B00000, B00000, B00000, B00000, B00000, B00000, B00000, B00000};
-  for (int i = 0; i < 8; i++) {
-    NervousSuperMother::getInstance()->defineCustomChar(i, blank);
-  }
-}
 
 FLASHMEM inline void inverted_number_set(long sc_index) {
-  customclear();
-  // arrays to form one set of custom characters
+  // Do NOT call customclear() - it would clear scrollbar (slots 0,1) and bar graph (slots 2,3)
+  // CGRAM allocation:
+  //  0 = scrollbar track
+  //  1 = scrollbar thumb
+  //  2-3 = bar graph / progress bar (empty/full)
+  //  7 = inverted numbers
+  //  4-6 = free for icons, double-height, etc.
 
   NervousSuperMother::getInstance()->allocateBarChars();
   NervousSuperMother::getInstance()->defineCustomChar(7, inverted_numbers[sc_index]);
@@ -64,72 +61,57 @@ inline void write_special_char(long sc_index, bool inverted) {
   last_special_char_value = sc_index;
 }
 
-inline void drawFullHeightGauge(byte percent, byte cursor_col) {
-  if (percent > 100)
-    percent = 100;
-
-  byte filledPixels = (percent * 16 + 50) / 100;
-  byte topFill = filledPixels > 8 ? filledPixels - 8 : 0;
-  byte bottomFill = filledPixels > 8 ? 8 : filledPixels;
-  byte topGlyph[8] = {};
-  byte bottomGlyph[8] = {};
-
-  for (byte pixel = 0; pixel < topFill; pixel++)
-    topGlyph[7 - pixel] = B11111;
-  for (byte pixel = 0; pixel < bottomFill; pixel++)
-    bottomGlyph[7 - pixel] = B11111;
-
-  NervousSuperMother::getInstance()->defineCustomChar(5, topGlyph);
-  NervousSuperMother::getInstance()->defineCustomChar(6, bottomGlyph);
-  lcd.setCursor(cursor_col, 0);
-  lcd.write((uint8_t)5);
-  lcd.setCursor(cursor_col, 1);
-  lcd.write((uint8_t)6);
-}
-
 inline void drawDualPeakMeter(byte leftPercent, byte rightPercent) {
   if (leftPercent > 100)
     leftPercent = 100;
   if (rightPercent > 100)
     rightPercent = 100;
 
+  // Map 0-100% to 0-16 filled pixels (2 rows x 8 pixels), filled bottom-to-top.
+  // Split into bottom (pixels 0-7) and top (pixels 8-15) fill levels.
   byte leftFilledPixels = (leftPercent * 16 + 50) / 100;
   byte leftTopFill = leftFilledPixels > 8 ? leftFilledPixels - 8 : 0;
   byte leftBottomFill = leftFilledPixels > 8 ? 8 : leftFilledPixels;
+
+  byte rightFilledPixels = (rightPercent * 16 + 50) / 100;
+  byte rightTopFill = rightFilledPixels > 8 ? rightFilledPixels - 8 : 0;
+  byte rightBottomFill = rightFilledPixels > 8 ? 8 : rightFilledPixels;
+
+  // Generate bar-graph characters bottom-to-top (row 7 down to row 0 filled).
+  // Slot 0 = track, 1 = thumb, 2-3 = left meter, 4-5 = right meter, 7 = numbers.
   byte leftTopGlyph[8] = {};
   byte leftBottomGlyph[8] = {};
+  byte rightTopGlyph[8] = {};
+  byte rightBottomGlyph[8] = {};
 
   for (byte pixel = 0; pixel < leftTopFill; pixel++)
     leftTopGlyph[7 - pixel] = B11111;
   for (byte pixel = 0; pixel < leftBottomFill; pixel++)
     leftBottomGlyph[7 - pixel] = B11111;
-
-  byte rightFilledPixels = (rightPercent * 16 + 50) / 100;
-  byte rightTopFill = rightFilledPixels > 8 ? rightFilledPixels - 8 : 0;
-  byte rightBottomFill = rightFilledPixels > 8 ? 8 : rightFilledPixels;
-  byte rightTopGlyph[8] = {};
-  byte rightBottomGlyph[8] = {};
-
   for (byte pixel = 0; pixel < rightTopFill; pixel++)
     rightTopGlyph[7 - pixel] = B11111;
   for (byte pixel = 0; pixel < rightBottomFill; pixel++)
     rightBottomGlyph[7 - pixel] = B11111;
 
+  // Load all 4 bar-graph chars in one batch (slots 2,3 for left; 4,5 for right)
   NervousSuperMother *dev = NervousSuperMother::getInstance();
   dev->beginCustomCharBatch();
   dev->defineCustomChar(2, leftTopGlyph);
   dev->defineCustomChar(3, leftBottomGlyph);
-  dev->defineCustomChar(5, rightTopGlyph);
-  dev->defineCustomChar(6, rightBottomGlyph);
+  dev->defineCustomChar(4, rightTopGlyph);
+  dev->defineCustomChar(5, rightBottomGlyph);
   dev->endCustomCharBatch();
+
+  // Column 16 = left meter, Column 17 = right meter
+  // Row 0 = top, Row 1 = bottom
   lcd.setCursor(16, 0);
-  lcd.write((uint8_t)2);
+  lcd.write((uint8_t)2);  // left top
   lcd.setCursor(16, 1);
-  lcd.write((uint8_t)3);
+  lcd.write((uint8_t)3);  // left bottom
   lcd.setCursor(17, 0);
-  lcd.write((uint8_t)5);
+  lcd.write((uint8_t)4);  // right top
   lcd.setCursor(17, 1);
-  lcd.write((uint8_t)6);
+  lcd.write((uint8_t)5);  // right bottom
 }
 
 #endif

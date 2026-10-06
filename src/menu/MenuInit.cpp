@@ -6,12 +6,10 @@ LCDMenuLib2_menu LCDML_0(255, 0, 0, NULL, NULL);
 
 #include "MenuDefinition.h"
 
-static byte menuScrollBarChars[5][8] = {
-  {B10001, B10001, B10001, B10001, B10001, B10001, B10001, B10001},
-  {B11111, B11111, B10001, B10001, B10001, B10001, B10001, B10001},
-  {B10001, B10001, B11111, B11111, B10001, B10001, B10001, B10001},
-  {B10001, B10001, B10001, B10001, B11111, B11111, B10001, B10001},
-  {B10001, B10001, B10001, B10001, B10001, B10001, B11111, B11111}};
+// Scrollbar track: vertical bars only (slot 0)
+static byte menuScrollBarTrack[8] = {
+  B10001, B10001, B10001, B10001, B10001, B10001, B10001, B10001
+};
 
 LCDMenuLib2 LCDML(LCDML_0, _LCDML_DISP_rows, _LCDML_DISP_cols, lcdml_menu_display, lcdml_menu_clear,
                   lcdml_menu_control);
@@ -67,28 +65,52 @@ void lcdml_menu_display(void) {
     }
 
     if (_LCDML_DISP_cfg_scrollbar == 1 && childCount > n_max && n_max > 0) {
-      for (uint8_t i = 0; i < 5; i++) {
-        lcd.createChar(i, menuScrollBarChars[i]);
+      // Load track character (vertical bars) into slot 0 — cached to avoid
+      // rewriting CGRAM every frame (causes horizontal bar flicker)
+      static bool menuTrackLoaded = false;
+      static int8_t lastMenuThumbPixel = -1;
+      if (!menuTrackLoaded) {
+        lcd.createChar(0, menuScrollBarTrack);
+        menuTrackLoaded = true;
       }
 
+      // Compute thumb position in pixels (0-15 across 2 rows x 8px each)
+      uint8_t cursorPositionAbs = LCDML.MENU_getCursorPosAbs();
+      uint8_t thumbPixel = (15 * cursorPositionAbs) / (childCount - 1); // 0-15
+
+      // Only rebuild thumb character if position changed (avoids CGRAM flicker)
+      if (thumbPixel != (uint8_t)lastMenuThumbPixel) {
+        lastMenuThumbPixel = (int8_t)thumbPixel;
+        // Build thumb character: vertical bars with horizontal bar at thumbPixel
+        byte thumbChar[8];
+        uint8_t barRow = thumbPixel % 8; // 0-7 pixel position within 8-pixel char
+        if (childCount > 20) {
+          // 1-pixel bar for large lists (more precise positioning)
+          for (uint8_t row = 0; row < 8; row++) {
+            thumbChar[row] = (row == barRow) ? B11111 : B10001;
+          }
+        } else {
+          // 2-pixel bar for small lists (more visible thumb)
+          if (barRow > 6) barRow = 6;
+          for (uint8_t row = 0; row < 8; row++) {
+            thumbChar[row] = (row == barRow || row == barRow + 1) ? B11111 : B10001;
+          }
+        }
+        // Load thumb into slot 1
+        lcd.createChar(1, thumbChar);
+      }
+
+      // Draw track on all visible rows
       for (uint8_t n = 0; n < n_max; n++) {
         lcd.setCursor(_LCDML_DISP_cols - 1, n);
         lcd.write((uint8_t)0);
       }
 
-      uint8_t cursorPositionAbs = LCDML.MENU_getCursorPosAbs();
-      if (cursorPositionAbs == 0) {
-        lcd.setCursor(_LCDML_DISP_cols - 1, 0);
-        lcd.write((uint8_t)1);
-      } else if (cursorPositionAbs >= childCount - 1) {
-        lcd.setCursor(_LCDML_DISP_cols - 1, n_max - 1);
-        lcd.write((uint8_t)4);
-      } else {
-        uint8_t scrollPosition =
-          (1.0f * n_max * _LCDML_DISP_rows / (childCount - 1)) * cursorPositionAbs;
-        lcd.setCursor(_LCDML_DISP_cols - 1, scrollPosition / n_max);
-        lcd.write((uint8_t)(scrollPosition % n_max) + 1);
-      }
+      // Draw thumb at computed row (thumbPixel / 8 = 0 or 1)
+      uint8_t thumbRow = thumbPixel / 8;
+      if (thumbRow >= n_max) thumbRow = n_max - 1;
+      lcd.setCursor(_LCDML_DISP_cols - 1, thumbRow);
+      lcd.write((uint8_t)1);
     }
   }
 }

@@ -54,6 +54,7 @@ AudioMixer4 effectInputMixL;
 AudioMixer4 effectInputMixR;
 
 // i2s2 line input -> effect input mixer (channel 0)
+// Gain is controlled by i2s2FxSend parameter (0.0-1.0)
 AudioConnection i2s2_to_effectInputMix_L(i2s2, 0, effectInputMixL, 0);
 AudioConnection i2s2_to_effectInputMix_R(i2s2, 1, effectInputMixR, 0);
 

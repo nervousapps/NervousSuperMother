@@ -32,6 +32,8 @@ NervousSuperMother *const fxDevice = NervousSuperMother::getInstance();
 #define LEVEL_MAX 1.0f
 #define LEVEL_DEFAULT 0.5f
 
+#define INPUT_GAIN_MAX 5.0f
+
 // ============================================================
 // REVERB PARAMETERS (loaded from Settings)
 // ============================================================
@@ -68,6 +70,30 @@ void applyInputGain(float value) {
   masterMixR.gain(1, settings.getFxInputGain());
 }
 
+void applyI2s2Volume(float value) {
+  settings.setI2s2Volume(constrain(value, 0.0f, 1.0f));
+  masterMixL.gain(1, settings.getI2s2Volume());
+  masterMixR.gain(1, settings.getI2s2Volume());
+}
+
+void applyI2s2FxSend(float value) {
+  settings.setI2s2FxSend(constrain(value, 0.0f, 1.0f));
+  effectInputMixL.gain(0, settings.getI2s2FxSend());
+  effectInputMixR.gain(0, settings.getI2s2FxSend());
+}
+
+void applyUsbVolume(float value) {
+  settings.setUsbVolume(constrain(value, 0.0f, 1.0f));
+  masterMixL.gain(2, settings.getUsbVolume());
+  masterMixR.gain(2, settings.getUsbVolume());
+}
+
+void applyUsbFxSend(float value) {
+  settings.setUsbFxSend(constrain(value, 0.0f, 1.0f));
+  effectInputMixL.gain(2, settings.getUsbFxSend());
+  effectInputMixR.gain(2, settings.getUsbFxSend());
+}
+
 // ============================================================
 // AUDIO INITIALIZATION
 // ============================================================
@@ -83,22 +109,30 @@ void initFxAudioObjects() {
   effectMixL.gain(0, 1.0f);
   effectMixR.gain(0, 1.0f);
 
-  // Initialize effect input mixer (sums line input + sample player send)
-  effectInputMixL.gain(0, 1.0f);                         // i2s2 line input (always routed)
+  // Initialize effect input mixer (sums i2s2 + sample player + usb)
+  //   channel 0: i2s2 line input (FX send)
+  //   channel 1: sample player send
+  //   channel 2: usb input (FX send)
+  effectInputMixL.gain(0, settings.getI2s2FxSend());     // i2s2 FX send
   effectInputMixL.gain(1, settings.getPlayerToFxSend()); // sample player send
-  effectInputMixR.gain(0, 1.0f);
+  effectInputMixL.gain(2, settings.getUsbFxSend());      // usb FX send
+  effectInputMixR.gain(0, settings.getI2s2FxSend());
   effectInputMixR.gain(1, settings.getPlayerToFxSend());
+  effectInputMixR.gain(2, settings.getUsbFxSend());
 
   // Initialize master mixers:
   //   channel 0: sample player passthrough
-  //   channel 1: direct i2s2 input (always on — i2s2 is also wired to effects)
+  //   channel 1: direct i2s2 input (dry)
+  //   channel 2: usb input (dry)
   //   channel 3: effectMix / reverb (fixed unity; level controlled by fxReverb_amplifier_L/R)
-  masterMixL.gain(0, 1.0f);                      // Sample player passthrough
-  masterMixL.gain(1, settings.getFxInputGain()); // Direct i2s2 input with gain
-  masterMixL.gain(3, 1.0f);                      // Reverb / effectMix level (fixed; amp set below)
-  masterMixR.gain(0, 1.0f);                      // Sample player passthrough
-  masterMixR.gain(1, settings.getFxInputGain()); // Direct i2s2 input with gain
-  masterMixR.gain(3, 1.0f);                      // Reverb / effectMix level (fixed; amp set below)
+  masterMixL.gain(0, 1.0f);                       // Sample player passthrough
+  masterMixL.gain(1, settings.getI2s2Volume());   // Direct i2s2 input (dry volume)
+  masterMixL.gain(2, settings.getUsbVolume());    // USB input (dry volume)
+  masterMixL.gain(3, 1.0f);                       // Reverb / effectMix level (fixed; amp set below)
+  masterMixR.gain(0, 1.0f);                       // Sample player passthrough
+  masterMixR.gain(1, settings.getI2s2Volume());   // Direct i2s2 input (dry volume)
+  masterMixR.gain(2, settings.getUsbVolume());    // USB input (dry volume)
+  masterMixR.gain(3, 1.0f);                       // Reverb / effectMix level (fixed; amp set below)
 
   fxReverb_amplifier_L.gain(settings.getFxReverbLevel());
   fxReverb_amplifier_R.gain(settings.getFxReverbLevel());

@@ -4,47 +4,28 @@
 #include <LiquidCrystal.h>
 #include <string.h>
 
-// Custom character definitions for progress bar.
-// Guarded: Display.h already defines these when both headers are included together.
-#ifndef PROGRESSBAR_CHARS_DEFINED
-#define PROGRESSBAR_CHARS_DEFINED
-static byte START_DIV_0_OF_1[8] = {B01111, B11000, B10000, B10000, B10000, B10000, B11000, B01111};
-static byte START_DIV_1_OF_1[8] = {B01111, B11000, B10011, B10111, B10111, B10011, B11000, B01111};
-static byte DIV_0_OF_2[8] = {B11111, B00000, B00000, B00000, B00000, B00000, B00000, B11111};
-static byte DIV_1_OF_2[8] = {B11111, B00000, B11000, B11000, B11000, B11000, B00000, B11111};
-static byte DIV_2_OF_2[8] = {B11111, B00000, B11011, B11011, B11011, B11011, B00000, B11111};
-static byte END_DIV_0_OF_1[8] = {B11110, B00011, B00001, B00001, B00001, B00001, B00011, B11110};
-static byte END_DIV_1_OF_1[8] = {B11110, B00011, B11001, B11101, B11101, B11001, B00011, B11110};
-#endif
+// CGRAM character bitmaps.
+// Allocation (HD44780: 8 slots, 0-7):
+//   0 = scrollbar track (vertical bars)
+//   1 = scrollbar thumb (vertical bar + horizontal bar)
+//   2 = horizontal scroll track (line at bottom)
+//   3 = horizontal scroll thumb (vertical bar)
+//   4 = icon/play/record/double-height-TOP
+//   5 = icon/stop/double-height-BOTTOM
+//   6 = icon/loop
+//   7 = inverted numbers
 
-// Bar graph fill-level characters (bottom-up fill: 0, 2, 4, 6, 8 filled rows).
-static byte BAR_EMPTY[8] = {B00000, B00000, B00000, B00000, B00000, B00000, B00000, B00000};
-static byte BAR_QUARTER[8] = {B00000, B00000, B00000, B00000, B00000, B00000, B11111, B11111};
-static byte BAR_HALF[8] = {B00000, B00000, B00000, B00000, B11111, B11111, B11111, B11111};
-static byte BAR_THREE_QUARTER[8] = {B00000, B00000, B11111, B11111, B11111, B11111, B11111, B11111};
-static byte BAR_FULL[8] = {B11111, B11111, B11111, B11111, B11111, B11111, B11111, B11111};
+// Vertical fill levels (bottom-up). Only 0 and 6 used by allocateBarChars().
+static byte VERTICAL_FILL_0[8] = {B00000, B00000, B00000, B00000, B00000, B00000, B00000, B00000};
+static byte VERTICAL_FILL_6[8] = {B00000, B00000, B11111, B11111, B11111, B11111, B11111, B11111};
 
-// Status icon characters.
-static byte PLAY_ICON[8] = {B00100, B01110, B11111, B11111, B11111, B01110, B00100, B00000};
-static byte STOP_ICON[8] = {B01110, B11111, B11111, B11111, B11111, B11111, B11111, B01110};
-static byte LOOP_ICON[8] = {B00100, B01110, B10001, B10001, B10011, B01100, B00100, B00000};
-static byte RECORD_ICON[8] = {B00100, B01110, B11111, B11111, B11111, B11111, B01110, B00100};
+// Horizontal scrollbar characters (2 slots: track + thumb)
+// Slot 2 = track (horizontal bars at top and bottom), Slot 3 = thumb (track + vertical bar at center)
+static byte HSCROLL_TRACK[8] = {B11111, B00000, B00000, B00000, B00000, B00000, B00000, B11111};
 
-// Double-height segment characters.
-static byte DH_TOP_LEFT[8] = {B11111, B11111, B11111, B11111, B00000, B00000, B00000, B00000};
-static byte DH_TOP_RIGHT[8] = {B11111, B11111, B11111, B11111, B00000, B00000, B00000, B00000};
-static byte DH_BOTTOM_LEFT[8] = {B00000, B00000, B00000, B00000, B11111, B11111, B11111, B11111};
-static byte DH_BOTTOM_RIGHT[8] = {B00000, B00000, B00000, B00000, B11111, B11111, B11111, B11111};
-
-// Setup progress bar characters on an LCD instance
+// Setup horizontal scrollbar track character in slot 2
 inline void setup_progressbar(LiquidCrystal &lcdRef) {
-  lcdRef.createChar(0, START_DIV_0_OF_1);
-  lcdRef.createChar(1, START_DIV_1_OF_1);
-  lcdRef.createChar(2, DIV_0_OF_2);
-  lcdRef.createChar(3, DIV_1_OF_2);
-  lcdRef.createChar(4, DIV_2_OF_2);
-  lcdRef.createChar(5, END_DIV_0_OF_1);
-  lcdRef.createChar(6, END_DIV_1_OF_1);
+  lcdRef.createChar(2, HSCROLL_TRACK);
 }
 
 class DisplayDriver {
@@ -171,36 +152,83 @@ public:
     lcdRef.print(c);
   }
 
-  void drawProgressbar(byte percent) {
+  // Draw a horizontal scrollbar on row 1 using slots 2 (track) and 3 (thumb).
+  // Track: horizontal bars at top and bottom. Thumb: vertical bar that moves pixel-by-pixel across the cell.
+  // Thumb is dynamically loaded based on column position to show vertical bar at correct position.
+  //
+  // barWidth limits the track and thumb to cols 0..(barWidth-1). When a percentage
+  // label is printed starting at barWidth, the visible bar must not extend past it.
+  void drawProgressbar(byte percent, byte barWidth = LCD_NB_COLUMNS) {
+    // Load track character into slot 2
+    beginCustomCharBatch();
+    defineCustomChar(2, HSCROLL_TRACK);
+    endCustomCharBatch();
     lcdRef.setCursor(0, 1);
-    byte nb_columns = map(percent, 0, 100, 0, LCD_NB_COLUMNS * 2 - 2);
-    for (byte i = 0; i < LCD_NB_COLUMNS; ++i) {
+    // Draw track from col 0 to col (barWidth-1)
+    for (byte i = 0; i < barWidth; ++i) {
       lcdRef.setCursor(i, 1);
-      if (i == 0) {
-        if (nb_columns > 0) {
-          lcdRef.write(1);
-          nb_columns -= 1;
-        } else {
-          lcdRef.write((byte)0);
-        }
-      } else if (i == LCD_NB_COLUMNS - 1) {
-        if (nb_columns > 0) {
-          lcdRef.write(6);
-        } else {
-          lcdRef.write(5);
-        }
+      lcdRef.write((uint8_t)2); // track
+    }
+    // Build thumb character; the vertical bar moves one pixel at a time across
+    // the 5 columns of its cell (barCol 0-4), then advances to the next cell
+    // (thumbCol), giving 100 pixel positions across barWidth columns x 5 pixels.
+    byte pixelPos = map(percent, 0, 100, 0, barWidth * 5 - 1); // 0 to (barWidth*5-1)
+    byte thumbCol = pixelPos / 5;  // 0..(barWidth-1) (character column)
+    byte barCol = pixelPos % 5;    // 0-4 (sub-column within the character)
+    byte thumbChar[8];
+    for (byte row = 0; row < 8; row++) {
+      if (row == 0 || row == 7) {
+        thumbChar[row] = B11111; // top/bottom horizontal bar
       } else {
-        if (nb_columns >= 2) {
-          lcdRef.write(4);
-          nb_columns -= 2;
-        } else if (nb_columns == 1) {
-          lcdRef.write(3);
-          nb_columns -= 1;
-        } else {
-          lcdRef.write(2);
-        }
+        thumbChar[row] = (1 << (4 - barCol)) | B00000; // vertical bar at barCol position
       }
     }
+    // Load thumb into slot 3
+    beginCustomCharBatch();
+    defineCustomChar(3, thumbChar);
+    endCustomCharBatch();
+    // Draw thumb at position
+    lcdRef.setCursor(thumbCol, 1);
+    lcdRef.write((uint8_t)3); // thumb
+  }
+
+  // Draw a pan bar on row 1 with vertical bar that moves left/right from center.
+  // percent: 0 = full left, 50 = center, 100 = full right.
+  //
+  // barWidth limits the track and thumb to cols 0..(barWidth-1). Pass 14 when a
+  // percentage label is printed at col 14.
+  void drawPanBar(byte percent, byte barWidth = LCD_NB_COLUMNS) {
+    // Load track character into slot 2
+    beginCustomCharBatch();
+    defineCustomChar(2, HSCROLL_TRACK);
+    endCustomCharBatch();
+    lcdRef.setCursor(0, 1);
+    // Draw track from col 0 to col (barWidth-1)
+    for (byte i = 0; i < barWidth; ++i) {
+      lcdRef.setCursor(i, 1);
+      lcdRef.write((uint8_t)2); // track
+    }
+    // Build thumb character; the vertical bar moves one pixel at a time across
+    // the 5 columns of its cell (barCol 0-4), then advances to the next cell
+    // (thumbCol), giving 100 pixel positions across barWidth columns x 5 pixels.
+    byte pixelPos = map(percent, 0, 100, 0, barWidth * 5 - 1); // 0 to (barWidth*5-1)
+    byte thumbCol = pixelPos / 5;  // 0..(barWidth-1) (character column)
+    byte barCol = pixelPos % 5;    // 0-4 (sub-column within the character)
+    byte thumbChar[8];
+    for (byte row = 0; row < 8; row++) {
+      if (row == 0 || row == 7) {
+        thumbChar[row] = B11111; // top/bottom horizontal bar
+      } else {
+        thumbChar[row] = (1 << (4 - barCol)); // vertical bar at barCol position
+      }
+    }
+    // Load thumb into slot 3
+    beginCustomCharBatch();
+    defineCustomChar(3, thumbChar);
+    endCustomCharBatch();
+    // Draw thumb at position
+    lcdRef.setCursor(thumbCol, 1);
+    lcdRef.write((uint8_t)3); // thumb (vertical bar)
   }
 
   void refreshDisplay(bool force = false) {
@@ -276,126 +304,26 @@ public:
   }
 
   void loadAllCustomChars() {
-    // HD44780 supports only CGRAM slots 0-7 (8 total). Progress bar chars
-    // occupy slots 0-6. Bar graph fill levels, icons, and double-height
-    // segments must be loaded on-demand via allocateBarChars(),
-    // allocateIconChars(), and allocateDoubleHeightChars() respectively,
-    // as they share slots with the progress bar set.
-    lcdRef.createChar(0, START_DIV_0_OF_1);
-    lcdRef.createChar(1, START_DIV_1_OF_1);
-    lcdRef.createChar(2, DIV_0_OF_2);
-    lcdRef.createChar(3, DIV_1_OF_2);
-    lcdRef.createChar(4, DIV_2_OF_2);
-    lcdRef.createChar(5, END_DIV_0_OF_1);
-    lcdRef.createChar(6, END_DIV_1_OF_1);
+    // HD44780 supports only CGRAM slots 0-7 (8 total).
+    //  0 = scrollbar track (vertical bars)
+    //  1 = scrollbar thumb (vertical bar + horizontal bar)
+    //  2-3 = bar graph / progress bar (empty/full)
+    //  4-6 = free for icons, double-height, record icon
+    //  7 = inverted numbers
+    // Scrollbar and bar chars are loaded on-demand.
+    allocateBarChars();
   }
 
-  // Bar graph chars at slots 0-4; overwrites progressbar chars.
-  // Use allocateBarChars() when bar graph is needed.
+  // Bar graph chars at slots 2-3 (2 vertical fill levels); slot 7 reserved for icons/inverted numbers.
+  // Slot 0 = scrollbar track, Slot 1 = scrollbar thumb.
+  // Use allocateBarChars() when bar graph/peak meter is needed.
   void allocateBarChars() {
     beginCustomCharBatch();
-    defineCustomChar(0, BAR_EMPTY);
-    defineCustomChar(1, BAR_QUARTER);
-    defineCustomChar(2, BAR_HALF);
-    defineCustomChar(3, BAR_THREE_QUARTER);
-    defineCustomChar(4, BAR_FULL);
+    defineCustomChar(2, VERTICAL_FILL_0);  // Empty
+    defineCustomChar(3, VERTICAL_FILL_6);  // Full
     endCustomCharBatch();
   }
 
-  // Icons at slots 5-7. RECORD_ICON (slot 16) overflows HD44780's 8 slots;
-  // load into slot 0 via allocateRecordIcon() when needed.
-  void allocateIconChars() {
-    beginCustomCharBatch();
-    defineCustomChar(5, PLAY_ICON);
-    defineCustomChar(6, STOP_ICON);
-    defineCustomChar(7, LOOP_ICON);
-    endCustomCharBatch();
-  }
-
-  // Load RECORD_ICON into slot 0 (overlaps BAR_EMPTY).
-  void allocateRecordIcon() {
-    beginCustomCharBatch();
-    defineCustomChar(0, RECORD_ICON);
-    endCustomCharBatch();
-  }
-
-  // Double-height segment chars at slots 0-3; shared with bar graph.
-  // Call only when rendering double-height text.
-  void allocateDoubleHeightChars() {
-    beginCustomCharBatch();
-    defineCustomChar(0, DH_TOP_LEFT);
-    defineCustomChar(1, DH_TOP_RIGHT);
-    defineCustomChar(2, DH_BOTTOM_LEFT);
-    defineCustomChar(3, DH_BOTTOM_RIGHT);
-    endCustomCharBatch();
-  }
-
-  // Render a bar graph: each column shows one of 5 fill levels (slots 0-4).
-  void drawBarGraph(byte line, byte startCol, byte width, byte percent) {
-    allocateBarChars();
-    if (width == 0)
-      return;
-    byte filled_chars = map(percent, 0, 100, 0, width * 4);
-    for (byte i = 0; i < width; i++) {
-      byte fill_nibble = 0;
-      if (filled_chars >= 4) {
-        fill_nibble = 4; // BAR_FULL
-        filled_chars -= 4;
-      } else if (filled_chars >= 3) {
-        fill_nibble = 3; // BAR_THREE_QUARTER
-        filled_chars -= 3;
-      } else if (filled_chars >= 2) {
-        fill_nibble = 2; // BAR_HALF
-        filled_chars -= 2;
-      } else if (filled_chars >= 1) {
-        fill_nibble = 1; // BAR_QUARTER
-        filled_chars -= 1;
-      } else {
-        fill_nibble = 0; // BAR_EMPTY
-      }
-      lcdRef.setCursor(startCol + i, line);
-      lcdRef.write(fill_nibble);
-    }
-  }
-
-  // Render text in double-height using DH_* border segments.
-  void drawDoubleHeight(byte line, const char *text, bool useFlash = false) {
-    allocateDoubleHeightChars();
-    // Flash support: toggle text visibility each frame.
-    // Since this is a blocking render, flash is noted but not fully implemented here.
-    if (useFlash) {
-      // TODO: In a non-blocking context, alternate between rendering and clearing
-      // to achieve a blinking effect (toggle every ~250ms).
-    }
-    byte rowTop = line * 2;
-    byte rowBottom = line * 2 + 1;
-    byte len = strlen(text);
-    // Upper row: DH_TOP_LEFT + text + DH_TOP_RIGHT
-    lcdRef.setCursor(0, rowTop);
-    lcdRef.write((byte)0); // DH_TOP_LEFT
-    for (byte i = 0; i < len && i < LCD_NB_COLUMNS - 2; i++) {
-      lcdRef.write(text[i]);
-    }
-    lcdRef.write((byte)1); // DH_TOP_RIGHT
-    // Lower row: DH_BOTTOM_LEFT + text + DH_BOTTOM_RIGHT
-    lcdRef.setCursor(0, rowBottom);
-    lcdRef.write((byte)2); // DH_BOTTOM_LEFT
-    for (byte i = 0; i < len && i < LCD_NB_COLUMNS - 2; i++) {
-      lcdRef.write(text[i]);
-    }
-    lcdRef.write((byte)3); // DH_BOTTOM_RIGHT
-  }
-
-  // Draw a status icon at (col, row).
-  // iconType: 0=PLAY(5), 1=STOP(6), 2=LOOP(7), 3=RECORD(0)
-  void drawIcon(byte col, byte row, byte iconType) {
-    allocateIconChars();
-    if (iconType == 3) {
-      allocateRecordIcon();
-    }
-    lcdRef.setCursor(col, row);
-    lcdRef.write(iconType == 3 ? 0 : 5 + iconType);
-  }
 };
 
 #endif

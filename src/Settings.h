@@ -50,9 +50,13 @@ struct AppSettings {
   uint8_t fxReverbLevel;   // 0-255 mapped to 0.0-1.0, default: 127 (0.5f)
   uint8_t fxReverbDamping; // 0-255 mapped to 0.0-1.0, default: 127 (0.5f)
   uint8_t playerToFxSend;  // 0-255 mapped to 0.0-1.0, default: 0 (0.0f)
-  uint8_t fxInputGain;     // 0-255 mapped to 0.0-5.0, default: 51 (1.0f)
-  uint16_t nmmMasterVolume;  // 0-1023 mapped to 0.0-1.0, default: 819 (0.8f)
-  uint8_t midiChannel;       // 1-16 MIDI channel, default: 16
+  uint8_t fxInputGain;      // 0-255 mapped to 0.0-5.0, default: 51 (1.0f)
+  uint8_t i2s2Volume;         // 0-255 mapped to 0.0-1.0, default: 127 (0.5f)
+  uint8_t i2s2FxSend;         // 0-255 mapped to 0.0-1.0, default: 0 (0.0f)
+  uint8_t usbVolume;          // 0-255 mapped to 0.0-1.0, default: 127 (0.5f)
+  uint8_t usbFxSend;          // 0-255 mapped to 0.0-1.0, default: 0 (0.0f)
+  uint16_t nmmMasterVolume;   // 0-1023 mapped to 0.0-1.0, default: 819 (0.8f)
+  uint8_t midiChannel;        // 1-16 MIDI channel, default: 16
 
   // Per-player pan (0.0-1.0 mapped to 0-1023)
   uint16_t playerPan[8];
@@ -86,11 +90,15 @@ struct AppSettings {
     player_index = 0;
 
     // Reverb defaults
-    fxReverbTime = 2500;   // 2.5f seconds
-    fxReverbLevel = 127;   // 0.5f
-    fxReverbDamping = 127; // 0.5f
-    playerToFxSend = 0;    // 0.0f
-    fxInputGain = 51;      // 1.0f (51/255 * 5.0 = 1.0)
+    fxReverbTime = 2500;     // 2.5f seconds
+    fxReverbLevel = 127;     // 0.5f
+    fxReverbDamping = 127;   // 0.5f
+    playerToFxSend = 0;      // 0.0f
+    fxInputGain = 51;        // 1.0f (51/255 * 5.0 = 1.0)
+    i2s2Volume = 127;        // 0.5f (127/255 = 0.5)
+    i2s2FxSend = 0;          // 0.0f
+    usbVolume = 127;         // 0.5f (127/255 = 0.5)
+    usbFxSend = 0;           // 0.0f
     nmmMasterVolume = 819;   // 0.8f (819/1023 ≈ 0.8)
     midiChannel = 16;        // Default MIDI channel 16
   }
@@ -268,6 +276,38 @@ public:
   }
   void setFxInputGain(float value) {
     data.fxInputGain = (uint8_t)constrain(value / 5.0f * 255.0f, 0.0f, 255.0f);
+  }
+
+  // I2S2 volume (dry): 0.0-1.0 <-> uint8_t 0-255
+  float getI2s2Volume() const {
+    return data.i2s2Volume / 255.0f;
+  }
+  void setI2s2Volume(float value) {
+    data.i2s2Volume = (uint8_t)constrain(value * 255.0f, 0.0f, 255.0f);
+  }
+
+  // I2S2 FX send: 0.0-1.0 <-> uint8_t 0-255
+  float getI2s2FxSend() const {
+    return data.i2s2FxSend / 255.0f;
+  }
+  void setI2s2FxSend(float value) {
+    data.i2s2FxSend = (uint8_t)constrain(value * 255.0f, 0.0f, 255.0f);
+  }
+
+  // USB volume (dry): 0.0-1.0 <-> uint8_t 0-255
+  float getUsbVolume() const {
+    return data.usbVolume / 255.0f;
+  }
+  void setUsbVolume(float value) {
+    data.usbVolume = (uint8_t)constrain(value * 255.0f, 0.0f, 255.0f);
+  }
+
+  // USB FX send: 0.0-1.0 <-> uint8_t 0-255
+  float getUsbFxSend() const {
+    return data.usbFxSend / 255.0f;
+  }
+  void setUsbFxSend(float value) {
+    data.usbFxSend = (uint8_t)constrain(value * 255.0f, 0.0f, 255.0f);
   }
 
   // Master volume: 0.0-1.0 <-> uint16_t 0-1023

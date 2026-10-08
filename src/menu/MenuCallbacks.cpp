@@ -17,7 +17,6 @@
 
 extern LiquidCrystal lcd;
 extern LCDMenuLib2 LCDML;
-// extern NervousSuperMother *device; - replaced with NervousSuperMother::getInstance()
 
 // SD/navigation state moved to AppState/BankManager
 extern AudioAmplifier *amplifiers;
@@ -1306,7 +1305,11 @@ void UI_func_midi_channel(uint8_t param) {
       lcd.setCursor(0, 1);
       lcd.print("                ");
       lcd.setCursor(0, 1);
+      lcd.print("[");
+      lcd.setCursor(2, 1);
       lcd.print(valueLabel);
+      lcd.setCursor(6, 1);
+      lcd.print("]");
     }
 
     if (LCDML.BT_checkEnter() || LCDML.BT_checkQuit()) {

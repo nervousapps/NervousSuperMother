@@ -7,9 +7,8 @@ LCDMenuLib2_menu LCDML_0(255, 0, 0, NULL, NULL);
 #include "MenuDefinition.h"
 
 // Scrollbar track: vertical bars only (slot 0)
-static byte menuScrollBarTrack[8] = {
-  B10001, B10001, B10001, B10001, B10001, B10001, B10001, B10001
-};
+static byte menuScrollBarTrack[8] = {B10001, B10001, B10001, B10001,
+                                     B10001, B10001, B10001, B10001};
 
 LCDMenuLib2 LCDML(LCDML_0, _LCDML_DISP_rows, _LCDML_DISP_cols, lcdml_menu_display, lcdml_menu_clear,
                   lcdml_menu_control);
@@ -91,7 +90,8 @@ void lcdml_menu_display(void) {
           }
         } else {
           // 2-pixel bar for small lists (more visible thumb)
-          if (barRow > 6) barRow = 6;
+          if (barRow > 6)
+            barRow = 6;
           for (uint8_t row = 0; row < 8; row++) {
             thumbChar[row] = (row == barRow || row == barRow + 1) ? B11111 : B10001;
           }
@@ -108,7 +108,8 @@ void lcdml_menu_display(void) {
 
       // Draw thumb at computed row (thumbPixel / 8 = 0 or 1)
       uint8_t thumbRow = thumbPixel / 8;
-      if (thumbRow >= n_max) thumbRow = n_max - 1;
+      if (thumbRow >= n_max)
+        thumbRow = n_max - 1;
       lcd.setCursor(_LCDML_DISP_cols - 1, thumbRow);
       lcd.write((uint8_t)1);
     }
@@ -125,7 +126,7 @@ static bool menuEncoder0Editing = false;
 static uint8_t menuEditorFunction = _LCDML_NO_FUNC;
 static bool pendingButtonPress[2] = {false, false};
 static unsigned long pendingButtonPressAt[2] = {0, 0};
-static uint8_t savedMenuCursorID = 0; // Persisted menu cursor position
+static uint8_t savedMenuCursorID = 0;   // Persisted menu cursor position
 static bool savedWasInFunction = false; // Whether we were in a function when exiting
 
 static void resetMenuEncoder0(void) {
@@ -227,8 +228,10 @@ static void menuEncoder1Changed(byte inputIndex, long value) {
     }
     break;
   case NAV_SAMPLE_SELECT:
-    if (banks().directoriesList[appState().numDirectory].numberFile > 0 && appState().numFile != value) {
-      appState().numFile = constrain(value, 0, banks().directoriesList[appState().numDirectory].numberFile - 1);
+    if (banks().directoriesList[appState().numDirectory].numberFile > 0 &&
+        appState().numFile != value) {
+      appState().numFile =
+        constrain(value, 0, banks().directoriesList[appState().numDirectory].numberFile - 1);
       idle_render();
     }
     break;

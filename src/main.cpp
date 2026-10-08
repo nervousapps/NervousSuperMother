@@ -185,16 +185,16 @@ void setup() {
   lcd.setCursor(0, 0);
   lcd.print("! NervouSuperSynth !");
 
+  setupSampleplayer();
+
+  setupEffectsProcessor();
+
   // Boot animation: progress bar using setup_progressbar characters for 1.5s
   setup_progressbar(lcd);
   for (int i = 0; i <= 100; i++) {
     NervousSuperMother::getInstance()->drawProgressbar(i);
-    delay(5); // 101 steps * 15ms = ~1.5s
+    delay(5);
   }
-
-  setupSampleplayer();
-
-  setupEffectsProcessor();
 
   initLCDMenu();
   NervousSuperMother::getInstance()->setCustomDisplayRefresh(renderHardwareParameterOverlay);

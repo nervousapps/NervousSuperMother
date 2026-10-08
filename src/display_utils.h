@@ -25,7 +25,6 @@ static const byte inverted_numbers[8][8] = {
   {B11111, B11011, B10101, B10101, B11011, B10101, B10101, B11011}, //  [7] 8 OP invers
 };
 
-
 FLASHMEM inline void inverted_number_set(long sc_index) {
   // Do NOT call customclear() - it would clear scrollbar (slots 0,1) and bar graph (slots 2,3)
   // CGRAM allocation:
@@ -68,50 +67,56 @@ inline void drawDualPeakMeter(byte leftPercent, byte rightPercent) {
     rightPercent = 100;
 
   // Map 0-100% to 0-16 filled pixels (2 rows x 8 pixels), filled bottom-to-top.
-  // Split into bottom (pixels 0-7) and top (pixels 8-15) fill levels.
   byte leftFilledPixels = (leftPercent * 16 + 50) / 100;
-  byte leftTopFill = leftFilledPixels > 8 ? leftFilledPixels - 8 : 0;
-  byte leftBottomFill = leftFilledPixels > 8 ? 8 : leftFilledPixels;
-
   byte rightFilledPixels = (rightPercent * 16 + 50) / 100;
-  byte rightTopFill = rightFilledPixels > 8 ? rightFilledPixels - 8 : 0;
-  byte rightBottomFill = rightFilledPixels > 8 ? 8 : rightFilledPixels;
 
-  // Generate bar-graph characters bottom-to-top (row 7 down to row 0 filled).
-  // Slot 0 = track, 1 = thumb, 2-3 = left meter, 4-5 = right meter, 7 = numbers.
-  byte leftTopGlyph[8] = {};
-  byte leftBottomGlyph[8] = {};
-  byte rightTopGlyph[8] = {};
-  byte rightBottomGlyph[8] = {};
+  // Cache: only rewrite CGRAM (slots 2-5) when filled pixel counts change.
+  // Each createChar takes ~300us; 4 chars = ~1200us of LCD busy time per frame.
+  static byte lastLeftFilledPixels = 255;
+  static byte lastRightFilledPixels = 255;
+  if (leftFilledPixels != lastLeftFilledPixels || rightFilledPixels != lastRightFilledPixels) {
+    lastLeftFilledPixels = leftFilledPixels;
+    lastRightFilledPixels = rightFilledPixels;
+    byte leftTopFill = leftFilledPixels > 8 ? leftFilledPixels - 8 : 0;
+    byte leftBottomFill = leftFilledPixels > 8 ? 8 : leftFilledPixels;
+    byte rightTopFill = rightFilledPixels > 8 ? rightFilledPixels - 8 : 0;
+    byte rightBottomFill = rightFilledPixels > 8 ? 8 : rightFilledPixels;
 
-  for (byte pixel = 0; pixel < leftTopFill; pixel++)
-    leftTopGlyph[7 - pixel] = B11111;
-  for (byte pixel = 0; pixel < leftBottomFill; pixel++)
-    leftBottomGlyph[7 - pixel] = B11111;
-  for (byte pixel = 0; pixel < rightTopFill; pixel++)
-    rightTopGlyph[7 - pixel] = B11111;
-  for (byte pixel = 0; pixel < rightBottomFill; pixel++)
-    rightBottomGlyph[7 - pixel] = B11111;
+    // Generate bar-graph characters bottom-to-top (row 7 down to row 0 filled).
+    byte leftTopGlyph[8] = {};
+    byte leftBottomGlyph[8] = {};
+    byte rightTopGlyph[8] = {};
+    byte rightBottomGlyph[8] = {};
 
-  // Load all 4 bar-graph chars in one batch (slots 2,3 for left; 4,5 for right)
-  NervousSuperMother *dev = NervousSuperMother::getInstance();
-  dev->beginCustomCharBatch();
-  dev->defineCustomChar(2, leftTopGlyph);
-  dev->defineCustomChar(3, leftBottomGlyph);
-  dev->defineCustomChar(4, rightTopGlyph);
-  dev->defineCustomChar(5, rightBottomGlyph);
-  dev->endCustomCharBatch();
+    for (byte pixel = 0; pixel < leftTopFill; pixel++)
+      leftTopGlyph[7 - pixel] = B11111;
+    for (byte pixel = 0; pixel < leftBottomFill; pixel++)
+      leftBottomGlyph[7 - pixel] = B11111;
+    for (byte pixel = 0; pixel < rightTopFill; pixel++)
+      rightTopGlyph[7 - pixel] = B11111;
+    for (byte pixel = 0; pixel < rightBottomFill; pixel++)
+      rightBottomGlyph[7 - pixel] = B11111;
+
+    // Load all 4 bar-graph chars in one batch (slots 2,3 for left; 4,5 for right)
+    NervousSuperMother *dev = NervousSuperMother::getInstance();
+    dev->beginCustomCharBatch();
+    dev->defineCustomChar(2, leftTopGlyph);
+    dev->defineCustomChar(3, leftBottomGlyph);
+    dev->defineCustomChar(4, rightTopGlyph);
+    dev->defineCustomChar(5, rightBottomGlyph);
+    dev->endCustomCharBatch();
+  }
 
   // Column 16 = left meter, Column 17 = right meter
   // Row 0 = top, Row 1 = bottom
   lcd.setCursor(16, 0);
-  lcd.write((uint8_t)2);  // left top
+  lcd.write((uint8_t)2); // left top
   lcd.setCursor(16, 1);
-  lcd.write((uint8_t)3);  // left bottom
+  lcd.write((uint8_t)3); // left bottom
   lcd.setCursor(17, 0);
-  lcd.write((uint8_t)4);  // right top
+  lcd.write((uint8_t)4); // right top
   lcd.setCursor(17, 1);
-  lcd.write((uint8_t)5);  // right bottom
+  lcd.write((uint8_t)5); // right bottom
 }
 
 #endif

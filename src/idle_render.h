@@ -1,10 +1,10 @@
 #ifndef IDLE_RENDER_H
 #define IDLE_RENDER_H
 
-#include "Settings.h"
-#include "SharedTypes.h"
 #include "AppState.h"
 #include "BankManager.h"
+#include "Settings.h"
+#include "SharedTypes.h"
 #include "display_utils.h"
 #include <Arduino.h>
 #include <LCDMenuLib2.h>
@@ -29,17 +29,48 @@ static const unsigned long IDLE_BTN_SHORT_MIN = 150;
 static const unsigned long IDLE_BTN_SHORT_MAX = 500;
 static const unsigned long IDLE_BTN_LONG_TIME = 800;
 
+// Dirty flag: renderIdleOverlay() skips ALL writes (CGRAM + LCD) when idle state
+// hasn't changed since the last explicit idle_render() call. idle_render() sets
+// this flag whenever the idle state changes (nav, selection, player index).
+inline bool &idleRedrawFlag() {
+  static bool needsRedraw = true;
+  return needsRedraw;
+}
+
 // Forward declarations for spinner functions
 inline void clipLoadSpinnerStart();
 inline void clipLoadSpinnerStop();
 inline void clipLoadSpinnerUpdate();
 
 /**
+ * Sync encoder 1 max value and current value to the idle nav state.
+ * Called from idle_render() to ensure the encoder is correctly configured
+ * when returning from the parameters menu (where encoder max was set to 127).
+ */
+inline void syncIdleEncoder1() {
+  bool selectingBank = appState().idleNavState == NAV_BANK_SELECT && banks().totalDirectories > 0;
+  bool selectingSample = appState().idleNavState == NAV_SAMPLE_SELECT &&
+                         banks().directoriesList[appState().numDirectory].numberFile > 0;
+
+  if (selectingBank) {
+    NervousSuperMother::getInstance()->updateEncodeursMaxValue(1, banks().totalDirectories - 1);
+    NervousSuperMother::getInstance()->updateEncodeursValue(1, appState().numDirectory);
+  } else if (selectingSample) {
+    NervousSuperMother::getInstance()->updateEncodeursMaxValue(
+      1, banks().directoriesList[appState().numDirectory].numberFile - 1);
+    NervousSuperMother::getInstance()->updateEncodeursValue(1, appState().numFile);
+  } else {
+    NervousSuperMother::getInstance()->updateEncodeursMaxValue(1, 7);
+    NervousSuperMother::getInstance()->updateEncodeursValue(1, appState().playerIndex);
+  }
+}
+
+/**
  * Draw the idle main screen (2 lines, stable).
  * Called from main.cpp loop() when no LCDML menu is active.
  * Line 1: -><bank name>
  * Line 2: <sample name>                <player number>
- * 
+ *
  * Scrollbar (col 0) and inverted player number (col 19) are drawn by
  * renderIdleOverlay() via customDisplayRefresh callback to avoid CGRAM
  * conflicts with peak meter (slots 2,3,5,6) and bar graph (slots 0-4).
@@ -48,6 +79,8 @@ inline void idle_render() {
   if (appState().menuActive)
     return;
 
+  idleRedrawFlag() = true;
+  syncIdleEncoder1();
   char line1[67];
   char line2[21];
   memset(line1, ' ', sizeof(line1) - 1);
@@ -57,11 +90,13 @@ inline void idle_render() {
   line2[20] = '\0';
 
   bool selectingBank = appState().idleNavState == NAV_BANK_SELECT && banks().totalDirectories > 0;
-  bool selectingSample =
-    appState().idleNavState == NAV_SAMPLE_SELECT && banks().directoriesList[appState().numDirectory].numberFile > 0;
+  bool selectingSample = appState().idleNavState == NAV_SAMPLE_SELECT &&
+                         banks().directoriesList[appState().numDirectory].numberFile > 0;
   bool selectingList = selectingBank || selectingSample;
-  int itemCount = selectingBank ? banks().totalDirectories
-                                : (selectingSample ? banks().directoriesList[appState().numDirectory].numberFile : 0);
+  int itemCount =
+    selectingBank
+      ? banks().totalDirectories
+      : (selectingSample ? banks().directoriesList[appState().numDirectory].numberFile : 0);
   int selectedIndex = selectingBank ? appState().numDirectory : appState().numFile;
   int firstVisibleIndex = selectingList ? (selectedIndex / 2) * 2 : 0;
 
@@ -71,8 +106,9 @@ inline void idle_render() {
       char *displayLine = row == 0 ? line1 : line2;
 
       if (itemIndex < itemCount) {
-        const char *name = selectingBank ? banks().directoriesList[itemIndex].directory.c_str()
-                                         : banks().directoriesList[appState().numDirectory].files[itemIndex].c_str();
+        const char *name =
+          selectingBank ? banks().directoriesList[itemIndex].directory.c_str()
+                        : banks().directoriesList[appState().numDirectory].files[itemIndex].c_str();
         bool selected = itemIndex == selectedIndex;
         size_t nameLength = strlen(name);
         size_t maxNameLength = 18;
@@ -96,7 +132,8 @@ inline void idle_render() {
     line2[15] = (char)0x7E;
     // No scrollbar in PLAYER_SELECT - text uses column 0
   } else {
-    snprintf(line1, sizeof(line1), "->%s", banks().directoriesList[appState().numDirectory].directory.c_str());
+    snprintf(line1, sizeof(line1), "->%s",
+             banks().directoriesList[appState().numDirectory].directory.c_str());
     const char *sampleName = "";
     if (banks().editableBank[appState().playerIndex][0] != '\0') {
       const char *path = banks().editableBank[appState().playerIndex];
@@ -131,13 +168,29 @@ inline void renderIdleOverlay() {
   if (appState().menuActive)
     return;
 
+  // Skip ALL writes when idle state hasn't changed since last idle_render().
+  // This eliminates per-frame writeChar calls that cause LCD display flicker.
+  if (!idleRedrawFlag())
+    return;
+  idleRedrawFlag() = false;
+
   bool selectingBank = appState().idleNavState == NAV_BANK_SELECT && banks().totalDirectories > 0;
-  bool selectingSample =
-    appState().idleNavState == NAV_SAMPLE_SELECT && banks().directoriesList[appState().numDirectory].numberFile > 0;
+  bool selectingSample = appState().idleNavState == NAV_SAMPLE_SELECT &&
+                         banks().directoriesList[appState().numDirectory].numberFile > 0;
   bool selectingList = selectingBank || selectingSample;
-  int itemCount = selectingBank ? banks().totalDirectories
-                                : (selectingSample ? banks().directoriesList[appState().numDirectory].numberFile : 0);
+  int itemCount =
+    selectingBank
+      ? banks().totalDirectories
+      : (selectingSample ? banks().directoriesList[appState().numDirectory].numberFile : 0);
   int selectedIndex = selectingBank ? appState().numDirectory : appState().numFile;
+
+  // CGRAM/LCD write caching for scrollbar overlay — all static, shared across
+  // calls and translation units (inline function with static locals).
+  static byte scrollbarTrack[8] = {B10001, B10001, B10001, B10001, B10001, B10001, B10001, B10001};
+  static bool idleTrackLoaded = false;
+  static int8_t lastIdleThumbPixel = -1;
+  static bool lastIdleLargeList = false;
+  static int8_t lastPlayerIndex = -1;
 
   // Draw scrollbar at column 0 if in list selection mode
   // Uses 2 CGRAM slots: slot 0 = track (vertical bars), slot 1 = dynamic thumb
@@ -145,11 +198,6 @@ inline void renderIdleOverlay() {
   if (selectingList && itemCount > 0) {
     // Load track character (vertical bars) into slot 0 — cached to avoid
     // rewriting CGRAM every frame (causes horizontal bar flicker)
-    static byte scrollbarTrack[8] = {
-      B10001, B10001, B10001, B10001, B10001, B10001, B10001, B10001
-    };
-    static bool idleTrackLoaded = false;
-    static int8_t lastIdleThumbPixel = -1;
     if (!idleTrackLoaded) {
       NervousSuperMother::getInstance()->defineCustomChar(0, scrollbarTrack);
       idleTrackLoaded = true;
@@ -163,9 +211,11 @@ inline void renderIdleOverlay() {
       thumbPixel = (15 * selectedIndex) / (itemCount - 1); // 0-15
     }
 
-    // Only rebuild thumb character if position changed (avoids CGRAM flicker)
-    if (thumbPixel != (uint8_t)lastIdleThumbPixel) {
+    // Only rebuild thumb character if position OR bar style changed (avoids CGRAM flicker)
+    bool largeList = itemCount > 20;
+    if (thumbPixel != (uint8_t)lastIdleThumbPixel || largeList != lastIdleLargeList) {
       lastIdleThumbPixel = (int8_t)thumbPixel;
+      lastIdleLargeList = largeList;
       // Build thumb character: vertical bars with horizontal bar at thumbPixel
       byte thumbChar[8];
       uint8_t barRow = thumbPixel % 8; // 0-7 pixel position within 8-pixel char
@@ -176,7 +226,8 @@ inline void renderIdleOverlay() {
         }
       } else {
         // 2-pixel bar for small lists (more visible thumb)
-        if (barRow > 6) barRow = 6;
+        if (barRow > 6)
+          barRow = 6;
         for (uint8_t row = 0; row < 8; row++) {
           thumbChar[row] = (row == barRow || row == barRow + 1) ? B11111 : B10001;
         }
@@ -191,12 +242,22 @@ inline void renderIdleOverlay() {
     // Draw thumb at computed row (thumbPixel / 8 = 0 or 1)
     uint8_t thumbRow = thumbPixel / 8;
     NervousSuperMother::getInstance()->writeChar(thumbRow, 0, (char)1);
+  } else {
+    // Scrollbar not drawn — reset thumb cache so it reloads next time
+    lastIdleThumbPixel = -1;
+    lastIdleLargeList = false;
   }
 
   // Draw player number at column 19 (inverted when locked)
-  bool playerLocked = (appState().idleNavState == NAV_BANK_SELECT || appState().idleNavState == NAV_SAMPLE_SELECT);
+  bool playerLocked =
+    (appState().idleNavState == NAV_BANK_SELECT || appState().idleNavState == NAV_SAMPLE_SELECT);
   if (playerLocked) {
-    NervousSuperMother::getInstance()->defineCustomChar(7, inverted_numbers[appState().playerIndex]);
+    // Only rewrite CGRAM slot 7 when player index changes (avoids flicker)
+    if ((int8_t)appState().playerIndex != lastPlayerIndex) {
+      lastPlayerIndex = (int8_t)appState().playerIndex;
+      NervousSuperMother::getInstance()->defineCustomChar(7,
+                                                          inverted_numbers[appState().playerIndex]);
+    }
     NervousSuperMother::getInstance()->writeChar(1, 19, (char)7);
   } else {
     NervousSuperMother::getInstance()->writeChar(1, 19, '0' + (appState().playerIndex + 1));
@@ -214,14 +275,16 @@ inline void idleNavHandleEncoder(int8_t delta) {
     break;
   case NAV_BANK_SELECT:
     if (banks().totalDirectories > 0) {
-      appState().numDirectory = (appState().numDirectory + delta + banks().totalDirectories) % banks().totalDirectories;
+      appState().numDirectory =
+        (appState().numDirectory + delta + banks().totalDirectories) % banks().totalDirectories;
       appState().numFile = 0;
     }
     break;
   case NAV_SAMPLE_SELECT:
     if (banks().directoriesList[appState().numDirectory].numberFile > 0) {
-      appState().numFile = (appState().numFile + delta + banks().directoriesList[appState().numDirectory].numberFile) %
-                banks().directoriesList[appState().numDirectory].numberFile;
+      appState().numFile =
+        (appState().numFile + delta + banks().directoriesList[appState().numDirectory].numberFile) %
+        banks().directoriesList[appState().numDirectory].numberFile;
     }
     break;
   }
@@ -246,14 +309,17 @@ inline void idleNavHandleShortPress() {
   case NAV_BANK_SELECT:
     appState().idleNavState = NAV_SAMPLE_SELECT;
     if (banks().directoriesList[appState().numDirectory].numberFile > 0) {
-      NervousSuperMother::getInstance()->updateEncodeursMaxValue(1, banks().directoriesList[appState().numDirectory].numberFile - 1);
+      NervousSuperMother::getInstance()->updateEncodeursMaxValue(
+        1, banks().directoriesList[appState().numDirectory].numberFile - 1);
       NervousSuperMother::getInstance()->updateEncodeursValue(1, appState().numFile);
     }
     break;
   case NAV_SAMPLE_SELECT:
     if (banks().directoriesList[appState().numDirectory].numberFile > 0) {
-      snprintf(banks().editableBank[appState().playerIndex], sizeof(banks().editableBank[appState().playerIndex]), "%s%s/%s",
-               banks().sampleplayerBaseDir, banks().directoriesList[appState().numDirectory].directory.c_str(),
+      snprintf(banks().editableBank[appState().playerIndex],
+               sizeof(banks().editableBank[appState().playerIndex]), "%s%s/%s",
+               banks().sampleplayerBaseDir,
+               banks().directoriesList[appState().numDirectory].directory.c_str(),
                banks().directoriesList[appState().numDirectory].files[appState().numFile].c_str());
       if (appState().playerIndex < 4) {
         load_sd_sample(appState().playerIndex);

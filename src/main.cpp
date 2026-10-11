@@ -90,12 +90,14 @@ void notifyHardwareParameter(int menuFunctionId, const char *label, const char *
   hardwareParameterChangedAt = millis();
 }
 
+#define MASTER_VOLUME_MAX 2.0f
+
 void onVolChange(float value) {
   if (abs(value - previousVolume) < 2.0f) {
     return;
   }
   previousVolume = value;
-  float volume = constrain(value / 1024, 0.0f, 1.0f);
+  float volume = constrain(value / 1024, 0.0f, MASTER_VOLUME_MAX);
   settings.setMasterVolume(volume);
   sgtl5000_1.volume(settings.getMasterVolume());
   input_amplifier_L.gain(value / 500);

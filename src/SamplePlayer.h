@@ -15,6 +15,8 @@
 #include <ArduinoJson.h>
 #include <NervousSuperMother.h>
 
+extern void applySend(float);
+
 // Replacement for screenManager->getShiftModifiers()
 // SW2 (switch 0) = bit 0, SW3 (switch 1) = bit 4
 static uint8_t g_shiftModifiers = 0;
@@ -117,7 +119,26 @@ void loadNextPatchSample() {
   memset(appState().patchSamplePaths, 0, sizeof(appState().patchSamplePaths));
 }
 
-void loadPlayerPatchSamples(const char *const samplePaths[8]) {
+void loadPlayerPatchSamples(const char *const samplePaths[8], const void *playerData) {
+  // Cast to our patch data structure (defined in MenuCallbacks.cpp)
+  // We need to match the layout: samplePath[100], volume, pan, speed, loopStart, loopEnd, loopXFade, loopEnabled, cvEnabled, fxSend, sampleStart, sampleEnd
+  struct PatchPlayerData {
+    char samplePath[100];
+    int volume;
+    int pan;
+    int speed;
+    int loopStart;
+    int loopEnd;
+    int loopXFade;
+    bool loopEnabled;
+    bool cvEnabled;
+    int fxSend;
+    int sampleStart;
+    int sampleEnd;
+  };
+  
+  const PatchPlayerData *patchData = static_cast<const PatchPlayerData *>(playerData);
+  
   memset(appState().patchSamplePaths, 0, sizeof(appState().patchSamplePaths));
   for (byte playerIndex = 0; playerIndex < NB_PLAYERS; playerIndex++) {
     if (samplePaths[playerIndex][0] == '\0')
@@ -127,6 +148,59 @@ void loadPlayerPatchSamples(const char *const samplePaths[8]) {
              samplePaths[playerIndex]);
     snprintf(banks().editableBank[playerIndex], sizeof(banks().editableBank[playerIndex]), "%s",
              samplePaths[playerIndex]);
+    
+    // Apply all player parameters from patch
+    if (patchData) {
+      const PatchPlayerData &data = patchData[playerIndex];
+      
+      // Volume
+      settings.setPlayerVolume(playerIndex, (float)data.volume);
+      amplifiers[playerIndex].gain(data.volume / 10.0f);
+      
+      // Pan
+      float pan = data.pan / 1023.0f;
+      applyPan(playerIndex, pan);
+      settings.setPlayerPan(playerIndex, pan);
+      
+      // Speed
+      float speed = data.speed / 100.0f;
+      if (playerIndex < 4) {
+        settings.setSpeedMin1(speed);
+        playclip1.setSpeed(speed);
+      } else {
+        settings.setSpeedMin2(speed);
+        playclip2.setSpeed(speed);
+      }
+      
+      // FX Send
+      float fxSend = data.fxSend / 255.0f;
+      applySend(fxSend);
+      settings.setPlayerToFxSend(fxSend);
+      
+      // CV Enabled - apply immediately to settings
+      settings.setPlayerCvEnabled(playerIndex, data.cvEnabled);
+      
+      // Apply immediately to existing clip if already loaded
+      AudioPlayClip *existingClip = getPatchPlayerClip(playerIndex);
+      if (existingClip && existingClip->getClipLength() > 0) {
+        existingClip->setStartPoint(data.sampleStart / 100.0f);
+        existingClip->setEndPoint(data.sampleEnd / 100.0f);
+        existingClip->setLoopStartPoint(data.loopStart / 100.0f);
+        existingClip->setLoopEndPoint(data.loopEnd / 100.0f);
+        existingClip->setLoopCrossFade(data.loopXFade / 100.0f);
+        existingClip->loop(data.loopEnabled);
+      }
+      
+      // Store for async loading path (when sample is not yet loaded)
+      appState().patchSampleLoadActive = true;
+      appState().patchSampleStart[playerIndex] = data.sampleStart / 100.0f;
+      appState().patchSampleEnd[playerIndex] = data.sampleEnd / 100.0f;
+      appState().patchLoopStart[playerIndex] = data.loopStart / 100.0f;
+      appState().patchLoopEnd[playerIndex] = data.loopEnd / 100.0f;
+      appState().patchLoopXFade[playerIndex] = data.loopXFade / 100.0f;
+      appState().patchLoopEnabled[playerIndex] = data.loopEnabled;
+      appState().patchCvEnabled[playerIndex] = data.cvEnabled;
+    }
   }
 
   appState().patchSampleLoadActive = true;
@@ -363,10 +437,24 @@ void updateLoadingAnimation() {
       if (clip) {
         clip->setClip(recordclips[appState().loadingClipIndex].getClip(),
                       appState().sampleClipLoader.lengthBlocks());
+        // Apply ALL player parameters from patch if loaded
+        if (appState().patchSampleLoadActive) {
+          clip->setStartPoint(appState().patchSampleStart[appState().loadingClipIndex]);
+          clip->setEndPoint(appState().patchSampleEnd[appState().loadingClipIndex]);
+          // Apply loop points
+          clip->setLoopStartPoint(appState().patchLoopStart[appState().loadingClipIndex]);
+          clip->setLoopEndPoint(appState().patchLoopEnd[appState().loadingClipIndex]);
+          clip->setLoopCrossFade(appState().patchLoopXFade[appState().loadingClipIndex]);
+          clip->loop(appState().patchLoopEnabled[appState().loadingClipIndex]);
+        }
       }
     }
     appState().loadingAnimation.active = false;
     clipLoadSpinnerStop();
+    // Continue loading next patch sample if any
+    if (appState().patchSampleLoadActive) {
+      loadNextPatchSample();
+    }
   }
 }
 

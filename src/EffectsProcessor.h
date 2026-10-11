@@ -29,7 +29,7 @@ NervousSuperMother *const fxDevice = NervousSuperMother::getInstance();
 #define REVERB_DAMPING_DEFAULT 0.5f
 
 #define LEVEL_MIN 0.0f
-#define LEVEL_MAX 1.0f
+#define LEVEL_MAX 2.0f
 #define LEVEL_DEFAULT 0.5f
 
 #define INPUT_GAIN_MAX 5.0f
@@ -71,7 +71,7 @@ void applyInputGain(float value) {
 }
 
 void applyI2s2Volume(float value) {
-  settings.setI2s2Volume(constrain(value, 0.0f, 1.0f));
+  settings.setI2s2Volume(constrain(value, 0.0f, LEVEL_MAX));
   masterMixL.gain(1, settings.getI2s2Volume());
   masterMixR.gain(1, settings.getI2s2Volume());
 }
@@ -83,7 +83,7 @@ void applyI2s2FxSend(float value) {
 }
 
 void applyUsbVolume(float value) {
-  settings.setUsbVolume(constrain(value, 0.0f, 1.0f));
+  settings.setUsbVolume(constrain(value, 0.0f, LEVEL_MAX));
   masterMixL.gain(2, settings.getUsbVolume());
   masterMixR.gain(2, settings.getUsbVolume());
 }

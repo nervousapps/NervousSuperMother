@@ -242,6 +242,13 @@ public:
   float getLoopEndNormalized() const {
     return clipLength > 0 ? (float)loopEndPoint / (float)clipLength : 0.0f;
   }
+  // Sample start/end point accessors (normalized 0..1)
+  float getStartPointNormalized() const {
+    return clipLength > 0 ? (float)startPoint / (float)clipLength : 0.0f;
+  }
+  float getEndPointNormalized() const {
+    return clipLength > 0 ? (float)endPoint / (float)clipLength : 1.0f;
+  }
 
 private:
   uint16_t calClipPosition(float position) {

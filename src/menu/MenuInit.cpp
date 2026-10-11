@@ -1,6 +1,7 @@
 #include "MenuInit.h"
 #include "idle_render.h"
 #include <hardware/HardwareControls.h>
+#include "menu/MenuCallbacks.h"
 
 LCDMenuLib2_menu LCDML_0(255, 0, 0, NULL, NULL);
 
@@ -129,12 +130,16 @@ static unsigned long pendingButtonPressAt[2] = {0, 0};
 static uint8_t savedMenuCursorID = 0;   // Persisted menu cursor position
 static bool savedWasInFunction = false; // Whether we were in a function when exiting
 
+long getPreviousMenuEncoder0() { return previousMenuEncoder0; }
+void setPreviousMenuEncoder0(long value) { previousMenuEncoder0 = value; }
+
 static void resetMenuEncoder0(void) {
   NervousSuperMother::getInstance()->updateEncodeursMaxValue(0, MENU_ENCODER_MAX);
   NervousSuperMother::getInstance()->updateEncodeursValue(0, 0);
   previousMenuEncoder0 = 0;
   menuEncoder0Editing = false;
   menuEditorFunction = _LCDML_NO_FUNC;
+  restoreSlide1Default();
 }
 
 static void prepareMenuEditor(uint8_t functionId) {
@@ -147,9 +152,15 @@ static void prepareMenuEditor(uint8_t functionId) {
   if (UI_menuFunctionHasPlayer(functionId)) {
     NervousSuperMother::getInstance()->updateEncodeursMaxValue(1, 7);
     NervousSuperMother::getInstance()->updateEncodeursValue(1, appState().playerIndex);
+    UI_menuRefreshHardwareParameter(functionId);
   } else {
     NervousSuperMother::getInstance()->updateEncodeursMaxValue(1, 0);
     NervousSuperMother::getInstance()->updateEncodeursValue(1, 0);
+  }
+  if (UI_menuFunctionHasSliderRemap(functionId)) {
+    remapSlide1ForMenuFunction(functionId);
+  } else {
+    restoreSlide1Default();
   }
 }
 

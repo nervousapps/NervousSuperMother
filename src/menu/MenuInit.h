@@ -19,4 +19,6 @@ void lcdml_menu_clear(void);
 void lcdml_menu_control(void);
 void initLCDMenu(void);
 
+void setPreviousMenuEncoder0(long value);
+
 #endif

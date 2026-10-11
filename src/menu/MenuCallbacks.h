@@ -13,6 +13,9 @@ void UI_func_loop_start(uint8_t param);
 void UI_func_loop_end(uint8_t param);
 void UI_func_loop_crossfade(uint8_t param);
 void UI_func_loop_enabled(uint8_t param);
+void UI_func_sample_start(uint8_t param);
+void UI_func_sample_end(uint8_t param);
+void UI_func_cv_enabled(uint8_t param);
 void UI_func_banks(uint8_t param);
 void UI_func_trig_sample(uint8_t param);
 void UI_func_patch_load(uint8_t param);
@@ -38,5 +41,8 @@ void UI_func_main_screen(uint8_t param);
 bool UI_menuFunctionHasPlayer(uint8_t functionId);
 void UI_menuSelectPlayer(uint8_t playerIndex);
 void UI_menuRefreshHardwareParameter(uint8_t functionId);
+void remapSlide1ForMenuFunction(uint8_t functionId);
+void restoreSlide1Default();
+bool UI_menuFunctionHasSliderRemap(uint8_t functionId);
 
 #endif

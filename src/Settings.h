@@ -61,6 +61,9 @@ struct AppSettings {
   // Per-player pan (0.0-1.0 mapped to 0-1023)
   uint16_t playerPan[8];
 
+  // Per-player CV enabled (default true)
+  bool playerCvEnabled[8];
+
   // Constructor to initialize defaults
   AppSettings() {
     magic = SETTINGS_MAGIC;
@@ -76,6 +79,10 @@ struct AppSettings {
     player2Pan = 512;
     for (int i = 0; i < 8; i++) {
       playerPan[i] = 512;
+    }
+    // CV enabled defaults to true
+    for (int i = 0; i < 8; i++) {
+      playerCvEnabled[i] = true;
     }
 
     // Speed defaults to 0
@@ -95,11 +102,11 @@ struct AppSettings {
     fxReverbDamping = 127;   // 0.5f
     playerToFxSend = 0;      // 0.0f
     fxInputGain = 51;        // 1.0f (51/255 * 5.0 = 1.0)
-    i2s2Volume = 127;        // 0.5f (127/255 = 0.5)
+    i2s2Volume = 64;         // 0.5f (64/127.5 = 0.5)
     i2s2FxSend = 0;          // 0.0f
-    usbVolume = 127;         // 0.5f (127/255 = 0.5)
+    usbVolume = 64;          // 0.5f (64/127.5 = 0.5)
     usbFxSend = 0;           // 0.0f
-    nmmMasterVolume = 819;   // 0.8f (819/1023 ≈ 0.8)
+    nmmMasterVolume = 409;   // 0.8f (409/511.5 = 0.8)
     midiChannel = 16;        // Default MIDI channel 16
   }
 };
@@ -135,12 +142,12 @@ public:
         data.playerVolume[i] = constrain(data.playerVolume[i], 0, 10) * 10;
       }
       // Migrate directly to v5 with nmmMasterVolume initialized
-      data.nmmMasterVolume = 819;
+      data.nmmMasterVolume = 409;
       data.version = 5;
       EEPROM.put(EEPROM_SETTINGS_ADDR, data);
     } else if (data.version == 4) {
       // Migration from v4 to v5: add nmmMasterVolume
-      data.nmmMasterVolume = 819;
+      data.nmmMasterVolume = 409;
       data.midiChannel = 16;
       data.version = 5;
       EEPROM.put(EEPROM_SETTINGS_ADDR, data);
@@ -270,6 +277,18 @@ public:
     data.playerToFxSend = (uint8_t)constrain(value * 255.0f, 0.0f, 255.0f);
   }
 
+  // CV enabled per player: bool <-> uint8_t 0/1
+  bool getPlayerCvEnabled(int index) const {
+    if (index < 0 || index >= 8)
+      return true;
+    return data.playerCvEnabled[index];
+  }
+  void setPlayerCvEnabled(int index, bool value) {
+    if (index < 0 || index >= 8)
+      return;
+    data.playerCvEnabled[index] = value;
+  }
+
   // FX input gain: 0.0-5.0 <-> uint8_t 0-255 (scaled by 5.0)
   float getFxInputGain() const {
     return data.fxInputGain / 255.0f * 5.0f;
@@ -278,12 +297,12 @@ public:
     data.fxInputGain = (uint8_t)constrain(value / 5.0f * 255.0f, 0.0f, 255.0f);
   }
 
-  // I2S2 volume (dry): 0.0-1.0 <-> uint8_t 0-255
+  // I2S2 volume (dry): 0.0-2.0 <-> uint8_t 0-255
   float getI2s2Volume() const {
-    return data.i2s2Volume / 255.0f;
+    return data.i2s2Volume / 127.5f;
   }
   void setI2s2Volume(float value) {
-    data.i2s2Volume = (uint8_t)constrain(value * 255.0f, 0.0f, 255.0f);
+    data.i2s2Volume = (uint8_t)constrain(value * 127.5f, 0.0f, 255.0f);
   }
 
   // I2S2 FX send: 0.0-1.0 <-> uint8_t 0-255
@@ -294,12 +313,12 @@ public:
     data.i2s2FxSend = (uint8_t)constrain(value * 255.0f, 0.0f, 255.0f);
   }
 
-  // USB volume (dry): 0.0-1.0 <-> uint8_t 0-255
+  // USB volume (dry): 0.0-2.0 <-> uint8_t 0-255
   float getUsbVolume() const {
-    return data.usbVolume / 255.0f;
+    return data.usbVolume / 127.5f;
   }
   void setUsbVolume(float value) {
-    data.usbVolume = (uint8_t)constrain(value * 255.0f, 0.0f, 255.0f);
+    data.usbVolume = (uint8_t)constrain(value * 127.5f, 0.0f, 255.0f);
   }
 
   // USB FX send: 0.0-1.0 <-> uint8_t 0-255
@@ -310,12 +329,12 @@ public:
     data.usbFxSend = (uint8_t)constrain(value * 255.0f, 0.0f, 255.0f);
   }
 
-  // Master volume: 0.0-1.0 <-> uint16_t 0-1023
+  // Master volume: 0.0-2.0 <-> uint16_t 0-1023
   float getMasterVolume() const {
-    return data.nmmMasterVolume / 1023.0f;
+    return data.nmmMasterVolume / 511.5f;
   }
   void setMasterVolume(float value) {
-    data.nmmMasterVolume = (uint16_t)constrain(value * 1023.0f, 0.0f, 1023.0f);
+    data.nmmMasterVolume = (uint16_t)constrain(value * 511.5f, 0.0f, 1023.0f);
   }
 
   // MIDI channel: 1-16 (uint8_t) <-> float (no scaling)

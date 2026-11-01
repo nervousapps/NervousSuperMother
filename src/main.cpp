@@ -39,7 +39,7 @@ void renderHardwareParameterOverlay() {
   // Peak meter draws at columns 16,17 which are skipped by writeLineToLCD
   if (!appState().menuActive) {
     renderIdleOverlay();
-    drawDualPeakMeter(g_rightPeak, g_leftPeak);
+    drawDualPeakMeter(g_leftPeak, g_rightPeak);
   }
 
   if (hardwareParameterVisible && millis() - hardwareParameterChangedAt >= 500) {

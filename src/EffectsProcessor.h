@@ -120,19 +120,17 @@ void initFxAudioObjects() {
   effectInputMixR.gain(1, settings.getPlayerToFxSend());
   effectInputMixR.gain(2, settings.getUsbFxSend());
 
-  // Initialize master mixers:
-  //   channel 0: sample player passthrough
-  //   channel 1: direct i2s2 input (dry)
-  //   channel 2: usb input (dry)
-  //   channel 3: effectMix / reverb (fixed unity; level controlled by fxReverb_amplifier_L/R)
-  masterMixL.gain(0, 1.0f);                       // Sample player passthrough
-  masterMixL.gain(1, settings.getI2s2Volume());   // Direct i2s2 input (dry volume)
-  masterMixL.gain(2, settings.getUsbVolume());    // USB input (dry volume)
-  masterMixL.gain(3, 1.0f);                       // Reverb / effectMix level (fixed; amp set below)
-  masterMixR.gain(0, 1.0f);                       // Sample player passthrough
-  masterMixR.gain(1, settings.getI2s2Volume());   // Direct i2s2 input (dry volume)
-  masterMixR.gain(2, settings.getUsbVolume());    // USB input (dry volume)
-  masterMixR.gain(3, 1.0f);                       // Reverb / effectMix level (fixed; amp set below)
+  // Initialize master mixers via apply functions (single source of truth)
+  //   channel 0: sample player passthrough (1.0 = full level)
+  //   channel 1: direct i2s2 input (dry) - controlled by applyI2s2Volume
+  //   channel 2: usb input (dry) - controlled by applyUsbVolume
+  //   channel 3: effectMix / reverb (1.0 = full level)
+  masterMixL.gain(0, 1.0f);
+  masterMixL.gain(3, 1.0f);
+  masterMixR.gain(0, 1.0f);
+  masterMixR.gain(3, 1.0f);
+  applyI2s2Volume(settings.getI2s2Volume());
+  applyUsbVolume(settings.getUsbVolume());
 
   fxReverb_amplifier_L.gain(settings.getFxReverbLevel());
   fxReverb_amplifier_R.gain(settings.getFxReverbLevel());

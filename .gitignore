@@ -7,5 +7,5 @@
 .claude
 agent
 skills-lock.json
-.DS_Store
+.DS*
 *launch.json

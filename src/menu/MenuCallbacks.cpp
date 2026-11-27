@@ -1308,19 +1308,34 @@ void UI_func_patch_save(uint8_t param) {
             // Get current settings for this player
             int volume = (int)settings.getPlayerVolume(player);
             int pan = (int)(settings.getPlayerPan(player) * 1023.0f);
-            float speed = (player < 4) ? settings.getSpeedMin1() : settings.getSpeedMin2();
-            int speedInt = (int)(speed * 100.0f);
             
-            // Get loop points from the clip
-            AudioPlayClip &clip = getPlayerClip(player);
-            int loopStart = (int)(clip.getLoopStartNormalized() * 100.0f);
-            int loopEnd = (int)(clip.getLoopEndNormalized() * 100.0f);
-            int loopXFade = (int)(clip.getLoopCrossFade() * 100.0f);
-            int loopEnabled = clip.isLooping() ? 1 : 0;
+            // Speed: per-player for clip players (0-3), global for SD players (4-7)
+            float speed;
+            int speedInt;
+            if (player < 4) {
+              speed = settings.getSpeedMin1(); // Currently global for players 0-3
+              speedInt = (int)(speed * 100.0f);
+            } else {
+              speed = settings.getSpeedMin2(); // Currently global for players 4-7
+              speedInt = (int)(speed * 100.0f);
+            }
+            
+            // Get loop points from the clip (only valid for players 0-3)
+            int loopStart = 0, loopEnd = 100, loopXFade = 0, loopEnabled = 0;
+            int sampleStart = 0, sampleEnd = 100;
+            if (player < 4) {
+              AudioPlayClip &clip = getPlayerClip(player);
+              loopStart = (int)(clip.getLoopStartNormalized() * 100.0f);
+              loopEnd = (int)(clip.getLoopEndNormalized() * 100.0f);
+              loopXFade = (int)(clip.getLoopCrossFade() * 100.0f);
+              loopEnabled = clip.isLooping() ? 1 : 0;
+              sampleStart = (int)(clip.getStartPointNormalized() * 100.0f);
+              sampleEnd = (int)(clip.getEndPointNormalized() * 100.0f);
+            }
+            
             int cvEnabled = settings.getPlayerCvEnabled(player) ? 1 : 0;
+            // FX Send is global, but we save it per-player for compatibility
             int fxSend = (int)(settings.getPlayerToFxSend() * 255.0f);
-            int sampleStart = (int)(clip.getStartPointNormalized() * 100.0f);
-            int sampleEnd = (int)(clip.getEndPointNormalized() * 100.0f);
             
             snprintf(line, sizeof(line), "%s|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d",
                      banks().editableBank[player],
@@ -1330,6 +1345,7 @@ void UI_func_patch_save(uint8_t param) {
                      sampleStart, sampleEnd);
             patchFile.println(line);
           }
+          patchFile.flush(); // Ensure data is written to SD
           patchFile.close();
           lcd.setCursor(0, 1);
           lcd.print("Patch saved       ");

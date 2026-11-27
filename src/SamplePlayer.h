@@ -116,6 +116,7 @@ void loadNextPatchSample() {
   }
 
   appState().patchSampleLoadActive = false;
+  appState().loadingClipIndex = -1; // Reset so new loads can start
   memset(appState().patchSamplePaths, 0, sizeof(appState().patchSamplePaths));
 }
 
@@ -162,20 +163,24 @@ void loadPlayerPatchSamples(const char *const samplePaths[8], const void *player
       applyPan(playerIndex, pan);
       settings.setPlayerPan(playerIndex, pan);
       
-      // Speed
+      // Speed - apply to the correct clip for this player
       float speed = data.speed / 100.0f;
       if (playerIndex < 4) {
         settings.setSpeedMin1(speed);
-        playclip1.setSpeed(speed);
+        AudioPlayClip *clip = getPatchPlayerClip(playerIndex);
+        if (clip) clip->setSpeed(speed);
       } else {
         settings.setSpeedMin2(speed);
-        playclip2.setSpeed(speed);
+        // Players 4-7 use playsdwavs (SD streaming), no clip speed control
       }
       
-      // FX Send
-      float fxSend = data.fxSend / 255.0f;
-      applySend(fxSend);
-      settings.setPlayerToFxSend(fxSend);
+      // FX Send - global setting, apply once (use first player's value or last)
+      // Only apply on player 0 to avoid redundant calls
+      if (playerIndex == 0) {
+        float fxSend = data.fxSend / 255.0f;
+        applySend(fxSend);
+        settings.setPlayerToFxSend(fxSend);
+      }
       
       // CV Enabled - apply immediately to settings
       settings.setPlayerCvEnabled(playerIndex, data.cvEnabled);
@@ -451,6 +456,8 @@ void updateLoadingAnimation() {
     }
     appState().loadingAnimation.active = false;
     clipLoadSpinnerStop();
+    // Reset loadingClipIndex so new loads can start (both patch and single-sample loads)
+    appState().loadingClipIndex = -1;
     // Continue loading next patch sample if any
     if (appState().patchSampleLoadActive) {
       loadNextPatchSample();

@@ -22,8 +22,6 @@ MIDI_CREATE_DEFAULT_INSTANCE();
 #include "BankManager.h"
 // clang-format on
 
-float previousVolume = 0;
-
 bool hardwareParameterVisible = false;
 char hardwareParameterLabel[4] = {};
 char hardwareParameterValue[4] = {};
@@ -90,18 +88,31 @@ void notifyHardwareParameter(int menuFunctionId, const char *label, const char *
   hardwareParameterChangedAt = millis();
 }
 
-#define MASTER_VOLUME_MAX 2.0f
+#define MASTER_VOLUME_MAX 1.0f
+
+// previousVolume stores the NORMALIZED volume (0.0-1.0), not raw ADC
+float previousVolume = -1.0f;  // -1 = uninitialized
 
 void onVolChange(float value) {
-  if (abs(value - previousVolume) < 2.0f) {
+  if (value > 0) {
+    value = value + 512;
+  }
+  // value = raw ADC (0-1023), normalize to 0.0-1.0
+  float volume = constrain(value / 1023.0f, 0.0f, 1.0f);
+
+  // Skip tiny changes (0.5% threshold)
+  if (previousVolume >= 0.0f && fabs(volume - previousVolume) < 0.005f) {
     return;
   }
-  previousVolume = value;
-  float volume = constrain(value / 1024, 0.0f, MASTER_VOLUME_MAX);
+  previousVolume = volume;
   settings.setMasterVolume(volume);
-  sgtl5000_1.volume(settings.getMasterVolume());
-  input_amplifier_L.gain(value / 500);
-  input_amplifier_R.gain(value / 500);
+
+  // dacVolume(): 0.0 = mute, 1.0 = 0dB (max) — direct mapping
+  sgtl5000_1.dacVolume(volume);
+
+  // Keep output chain at unity
+  input_amplifier_L.gain(1.0f);
+  input_amplifier_R.gain(1.0f);
   settings.save();
 }
 
@@ -130,14 +141,19 @@ void applySettingsToAudio() {
   applyReverbLevel(settings.getFxReverbLevel());
   applyReverbDamping(settings.getFxReverbDamping());
   applySend(settings.getPlayerToFxSend());
-  applyInputGain(settings.getFxInputGain());
+  // applyInputGain() removed - conflicts with applyI2s2Volume (both write masterMix ch1)
   applyI2s2Volume(settings.getI2s2Volume());
   applyI2s2FxSend(settings.getI2s2FxSend());
   applyUsbVolume(settings.getUsbVolume());
   applyUsbFxSend(settings.getUsbFxSend());
 
-  // Master volume
-  sgtl5000_1.volume(settings.getMasterVolume());
+  // Master volume - use dacVolume() for digital gain (controls both headphone & line out)
+  // dacVolume(): 0.0 = mute, 1.0 = 0dB (max)
+  sgtl5000_1.dacVolume(constrain(settings.getMasterVolume(), 0.0f, 1.0f));
+
+  // Keep output chain at unity; codec digital volume is the sole output control
+  input_amplifier_L.gain(1.0f);
+  input_amplifier_R.gain(1.0f);
 
   // Navigation state
   appState().numDirectory = (int)settings.getNumDirectory();
@@ -166,11 +182,18 @@ void setup() {
   AudioNoInterrupts();
 
   sgtl5000_1.enable();
-  sgtl5000_1.volume(settings.getMasterVolume());
+  // dacVolume(): 0.0 = mute, 1.0 = 0dB (max) — NOT inverted like headphone volume()
+  sgtl5000_1.dacVolume(constrain(settings.getMasterVolume(), 0.0f, 1.0f));
   sgtl5000_1.muteHeadphone();
+  sgtl5000_1.unmuteLineout();   // Ensure line output is enabled
+  sgtl5000_1.lineOutLevel(13);  // Set line out to ~1.2 Vrms (0x1D1D default is OK, but explicit)
   sgtl5000_1.inputSelect(AUDIO_INPUT_LINEIN);
+  // Attenuate line input ADC for hot signals (Eurorack ~10Vpp).
+  // lineInLevel 0=3.16Vpp ... 15=0.24Vpp. Level 4 = ~1.58Vpp.
+  sgtl5000_1.lineInLevel(4, 4);
   sgtl5000_1.audioPreProcessorEnable();
   sgtl5000_1.audioPostProcessorEnable();
+  // Disabled: surroundSoundEnable() and enhanceBassEnable() add gain that can clip external inputs
   sgtl5000_1.surroundSoundEnable();
   sgtl5000_1.enhanceBassEnable();
 

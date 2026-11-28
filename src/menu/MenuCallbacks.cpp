@@ -205,7 +205,7 @@ void UI_menuSelectPlayer(uint8_t selectedPlayer) {
 void UI_menuRefreshHardwareParameter(uint8_t functionId) {
   char valueLabel[6];
 
-  // Clip param functions (6-11) only valid for players 0-3
+  // Clip param functions (7-12) only valid for players 0-3
   if (UI_menuFunctionIsClipParam(functionId) && appState().playerIndex >= 4) {
     lcd.setCursor(0, 0);
     lcd.print("N/A for SD player ");
@@ -214,89 +214,112 @@ void UI_menuRefreshHardwareParameter(uint8_t functionId) {
     return;
   }
 
+  // IDs match the LCDML_add IDs in MenuDefinition.h
   switch (functionId) {
-  case 4: {
+  case 4: { // Volume
+    int vol = (int)settings.getPlayerVolume(appState().playerIndex);
+    snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)vol);
+    drawMenuValueBar((byte)vol, valueLabel, true);
+    break;
+  }
+  case 5: { // Pan
     float pan = settings.getPlayerPan(appState().playerIndex);
     snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(pan * 100.0f));
     drawMenuPanBar((byte)(pan * 100.0f), valueLabel);
     break;
   }
-  case 5: {
-    float speed = settings.getSpeedMin1(); // Only players 0-3 reach here
+  case 6: { // Speed (only players 0-3 reach here)
+    float speed = settings.getSpeedMin1();
     snprintf(valueLabel, sizeof(valueLabel), "%.2fx", speed);
     drawMenuValueBar((byte)(speed * 20.0f), valueLabel, true);
     break;
   }
-  case 6: {
+  case 7: { // Loop Start
     AudioPlayClip &clip = getPlayerClip(appState().playerIndex);
     float loopStart = clip.getLoopStartNormalized();
     snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(loopStart * 100.0f));
     drawMenuValueBar((byte)(loopStart * 100.0f), valueLabel, true);
     break;
   }
-  case 7: {
+  case 8: { // Loop End
     AudioPlayClip &clip = getPlayerClip(appState().playerIndex);
     float loopEnd = clip.getLoopEndNormalized();
     snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(loopEnd * 100.0f));
     drawMenuValueBar((byte)(loopEnd * 100.0f), valueLabel, true);
     break;
   }
-  case 8: {
+  case 9: { // Loop Crossfade
     AudioPlayClip &clip = getPlayerClip(appState().playerIndex);
     float loopXFade = clip.getLoopCrossFade();
     snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(loopXFade * 100.0f));
     drawMenuValueBar((byte)(loopXFade * 100.0f), valueLabel, true);
     break;
   }
-  case 9: {
+  case 10: { // Loop Enabled
     AudioPlayClip &clip = getPlayerClip(appState().playerIndex);
     snprintf(valueLabel, sizeof(valueLabel), "%s", clip.isLooping() ? "ON" : "OFF");
     drawMenuValueBar(clip.isLooping() ? 100 : 0, valueLabel, true);
     break;
   }
-  case 10: {
+  case 11: { // Sample Start
     AudioPlayClip &clip = getPlayerClip(appState().playerIndex);
     float sampleStart = clip.getStartPointNormalized();
     snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(sampleStart * 100.0f));
     drawMenuValueBar((byte)(sampleStart * 100.0f), valueLabel, true);
     break;
   }
-  case 11: {
+  case 12: { // Sample End
     AudioPlayClip &clip = getPlayerClip(appState().playerIndex);
     float sampleEnd = clip.getEndPointNormalized();
     snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(sampleEnd * 100.0f));
     drawMenuValueBar((byte)(sampleEnd * 100.0f), valueLabel, true);
     break;
   }
-  case 12: {
+  case 13: { // CV Enabled
     snprintf(valueLabel, sizeof(valueLabel), "%s", settings.getPlayerCvEnabled(appState().playerIndex) ? "ON" : "OFF");
     drawMenuValueBar(settings.getPlayerCvEnabled(appState().playerIndex) ? 100 : 0, valueLabel, true);
     break;
   }
-  case 14:
+  case 16: // Reverb Time
     snprintf(valueLabel, sizeof(valueLabel), "%.1fs", settings.getFxReverbTime());
     drawMenuValueBar((byte)((settings.getFxReverbTime() - REVERB_TIME_MIN) * 100.0f /
                             (REVERB_TIME_MAX - REVERB_TIME_MIN)),
                      valueLabel);
     break;
-  case 15:
+  case 17: // Reverb Level
     snprintf(valueLabel, sizeof(valueLabel), "%u%%",
              (unsigned)(settings.getFxReverbLevel() * 100.0f));
     drawMenuValueBar((byte)(settings.getFxReverbLevel() * 100.0f), valueLabel);
     break;
-  case 16:
+  case 18: // Reverb Damping
     snprintf(valueLabel, sizeof(valueLabel), "%u%%",
              (unsigned)(settings.getFxReverbDamping() * 100.0f));
     drawMenuValueBar((byte)(settings.getFxReverbDamping() * 100.0f), valueLabel);
     break;
-  case 17:
+  case 19: // FX Send
     snprintf(valueLabel, sizeof(valueLabel), "%u%%",
              (unsigned)(settings.getPlayerToFxSend() * 100.0f));
     drawMenuValueBar((byte)(settings.getPlayerToFxSend() * 100.0f), valueLabel);
     break;
-  case 18:
+  case 20: // Input Gain
     snprintf(valueLabel, sizeof(valueLabel), "%.1f", settings.getFxInputGain());
     drawMenuValueBar((byte)(settings.getFxInputGain() * 100.0f / INPUT_GAIN_MAX), valueLabel);
+    break;
+  case 21: // I2S2 Volume (0.0-2.0, bar shows 50% per 1.0)
+    snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(settings.getI2s2Volume() * 100));
+    drawMenuValueBar((byte)(settings.getI2s2Volume() * 50), valueLabel);
+    break;
+  case 22: // I2S2 FX Send
+    snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(settings.getI2s2FxSend() * 100));
+    drawMenuValueBar((byte)(settings.getI2s2FxSend() * 100), valueLabel);
+    break;
+  case 23: // USB Volume (0.0-2.0, bar shows 50% per 1.0)
+    snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(settings.getUsbVolume() * 100));
+    drawMenuValueBar((byte)(settings.getUsbVolume() * 50), valueLabel);
+    break;
+  case 24: // USB FX Send
+    snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(settings.getUsbFxSend() * 100));
+    drawMenuValueBar((byte)(settings.getUsbFxSend() * 100), valueLabel);
     break;
   }
 }
@@ -1061,37 +1084,6 @@ static void renderPatchSlotScreen(const char *action) {
   }
 }
 
-static bool readPatchSamplePaths(const char *patchPath, char samplePaths[8][100]) {
-  File patchFile = SD.open(patchPath, FILE_READ);
-  if (!patchFile)
-    return false;
-
-  bool valid = true;
-  for (byte player = 0; player < 8; player++) {
-    if (!patchFile.available()) {
-      valid = false;
-      break;
-    }
-
-    String samplePath = patchFile.readStringUntil('\n');
-    samplePath.trim();
-    if (samplePath.length() >= sizeof(samplePaths[player])) {
-      valid = false;
-      break;
-    }
-    if (samplePath.length() > 0 &&
-        (!samplePath.startsWith("/SAMPLES/") || !SD.exists(samplePath.c_str()) ||
-         (player < 4 && recordclips[player].getClip() == NULL))) {
-      valid = false;
-      break;
-    }
-    snprintf(samplePaths[player], sizeof(samplePaths[player]), "%s", samplePath.c_str());
-  }
-
-  patchFile.close();
-  return valid;
-}
-
 // New format: reads all player parameters from patch file
 // Format per line: sample_path|volume|pan|speed|loop_start|loop_end|loop_xfade|loop_enabled|cv_enabled|fx_send|sample_start|sample_end
 static bool readPatchPlayerData(const char *patchPath, PatchPlayerData playerData[8]) {
@@ -1113,7 +1105,7 @@ static bool readPatchPlayerData(const char *patchPath, PatchPlayerData playerDat
     char samplePath[100] = {};
     
     // Parse first line (player 0)
-    for (int i = 0; i <= firstLine.length(); i++) {
+    for (unsigned int i = 0; i <= firstLine.length(); i++) {
       char c = (i < firstLine.length()) ? firstLine.charAt(i) : '|';
       if (c == '|' || i == firstLine.length()) {
         String fieldStr = firstLine.substring(pipeIdx, i);
@@ -1150,7 +1142,7 @@ static bool readPatchPlayerData(const char *patchPath, PatchPlayerData playerDat
       pipeIdx = 0;
       field = 0;
       char sp[100] = {};
-      for (int i = 0; i <= line.length(); i++) {
+      for (unsigned int i = 0; i <= line.length(); i++) {
         char c = (i < line.length()) ? line.charAt(i) : '|';
         if (c == '|' || i == line.length()) {
           String fieldStr = line.substring(pipeIdx, i);
@@ -1233,6 +1225,7 @@ void UI_func_patch_load(uint8_t param) {
     }
 
     if (LCDML.BT_checkEnter()) {
+      bool patchLoaded = false;
       if (patchSlotExists(selectedPatchSlot) && appState().loadingClipIndex < 0) {
         char patchPath[32];
         buildPatchPath(selectedPatchSlot, patchPath, sizeof(patchPath));
@@ -1242,6 +1235,11 @@ void UI_func_patch_load(uint8_t param) {
           for (byte player = 0; player < 8; player++)
             samplePathPointers[player] = playerData[player].samplePath;
           loadPlayerPatchSamples(samplePathPointers, playerData);
+          lcd.clear();
+          lcd.setCursor((20 - strlen("PATCH LOADED")) / 2, 0);
+          lcd.print("PATCH LOADED");
+          delay(800);
+          patchLoaded = true;
         } else {
           lcd.clear();
           lcd.print("Patch invalid/missing");
@@ -1250,7 +1248,10 @@ void UI_func_patch_load(uint8_t param) {
         lcd.setCursor(0, 1);
         lcd.print("Empty slot        ");
       }
-      LCDML.FUNC_goBackToMenu();
+      if (patchLoaded)
+        renderPatchSlotScreen("LOAD"); // stay on the load patch screen
+      else
+        LCDML.FUNC_goBackToMenu();
     }
 
     if (LCDML.BT_checkQuit())
@@ -1977,7 +1978,7 @@ static void slide1_cv_enabled(byte inputIndex, unsigned int value, int diffToPre
   notifyHardwareParameter(13, "CVE", displayValue, enabled ? 1 : 0, player);
 }
 
-// Effects parameter handlers (global, except FX Send which is per-player)
+// Effects/Inputs parameter handlers (global, except FX Send which is per-player)
 static void slide1_reverb_time(byte inputIndex, unsigned int value, int diffToPrevious) {
   float reverbTime = float(value) / 127.0f * REVERB_TIME_MAX; // 0-5.0s
   applyReverbTime(reverbTime);

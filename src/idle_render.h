@@ -24,8 +24,8 @@ extern LiquidCrystal lcd;
 extern LCDMenuLib2 LCDML;
 
 // Button 1 timing constants for double/long press detection (matching ButtonReader)
-static const unsigned long IDLE_BTN_DOUBLE_MAX = 400;
-static const unsigned long IDLE_BTN_SHORT_MIN = 150;
+static const unsigned long IDLE_BTN_DOUBLE_MAX = 300;
+static const unsigned long IDLE_BTN_SHORT_MIN = 30;
 static const unsigned long IDLE_BTN_SHORT_MAX = 500;
 static const unsigned long IDLE_BTN_LONG_TIME = 800;
 

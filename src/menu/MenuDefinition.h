@@ -4,7 +4,7 @@
 #include "MenuCallbacks.h"
 #include <LCDMenuLib2.h>
 
-#define _LCDML_DISP_cnt 26
+#define _LCDML_DISP_cnt 27
 
 // ROOT
 LCDML_add(0, LCDML_0, 1, "Patch", NULL);
@@ -28,14 +28,16 @@ LCDML_add(16, LCDML_0_3_1, 1, "Time", UI_func_reverb_time);
 LCDML_add(17, LCDML_0_3_1, 2, "Level", UI_func_reverb_level);
 LCDML_add(18, LCDML_0_3_1, 3, "Damping", UI_func_reverb_damping);
 LCDML_add(19, LCDML_0_3, 2, "Send", UI_func_fx_send);
-LCDML_add(20, LCDML_0_3, 3, "Input Gain", UI_func_input_gain);
-LCDML_add(21, LCDML_0_3, 4, "I2S2 Volume", UI_func_i2s2_volume);
-LCDML_add(22, LCDML_0_3, 5, "I2S2 FX Send", UI_func_i2s2_fx_send);
-LCDML_add(23, LCDML_0_3, 6, "USB Volume", UI_func_usb_volume);
-LCDML_add(24, LCDML_0_3, 7, "USB FX Send", UI_func_usb_fx_send);
+LCDML_add(22, LCDML_0_3, 3, "I2S2 FX Send", UI_func_i2s2_fx_send);
+LCDML_add(24, LCDML_0_3, 4, "USB FX Send", UI_func_usb_fx_send);
 
-LCDML_add(25, LCDML_0, 5, "MIDI Channel", UI_func_midi_channel);
-LCDML_add(26, LCDML_0, 6, "Save Settings", UI_func_save_settings);
+LCDML_add(25, LCDML_0, 4, "Inputs", NULL);
+LCDML_add(20, LCDML_0_4, 1, "Input Gain", UI_func_input_gain);
+LCDML_add(21, LCDML_0_4, 2, "I2S2 Volume", UI_func_i2s2_volume);
+LCDML_add(23, LCDML_0_4, 3, "USB Volume", UI_func_usb_volume);
+
+LCDML_add(26, LCDML_0, 5, "MIDI Channel", UI_func_midi_channel);
+LCDML_add(27, LCDML_0, 6, "Save Settings", UI_func_save_settings);
 
 LCDML_createMenu(_LCDML_DISP_cnt);
 

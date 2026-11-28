@@ -67,11 +67,11 @@ void notifyHardwareParameter(int menuFunctionId, const char *label, const char *
     if (menuFunctionId < 0 || LCDML.FUNC_getID() != menuFunctionId) {
       return;
     }
-    if (menuFunctionId == 4 && hardwarePlayer != appState().playerIndex) {
-      return;
-    }
-    if ((menuFunctionId == 5 || menuFunctionId == 6) &&
-        ((hardwarePlayer == 0 && appState().playerIndex >= 4) || (hardwarePlayer == 4 && appState().playerIndex < 4))) {
+    // Per-player pages (Players submenu + FX Send) only sync when the hardware
+    // control belongs to the same player group (0-3 vs 4-7) as the menu player
+    if (UI_menuFunctionHasPlayer(menuFunctionId) && hardwarePlayer >= 0 &&
+        ((hardwarePlayer == 0 && appState().playerIndex >= 4) ||
+         (hardwarePlayer == 4 && appState().playerIndex < 4))) {
       return;
     }
     appState().enc0Val = encoderValue;
@@ -218,7 +218,7 @@ void setup() {
   setup_progressbar(lcd);
   for (int i = 0; i <= 100; i++) {
     NervousSuperMother::getInstance()->drawProgressbar(i);
-    delay(5);
+    delay(1);
   }
 
   initLCDMenu();

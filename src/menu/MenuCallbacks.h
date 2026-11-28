@@ -26,11 +26,13 @@ void UI_func_reverb_time(uint8_t param);
 void UI_func_reverb_level(uint8_t param);
 void UI_func_reverb_damping(uint8_t param);
 void UI_func_fx_send(uint8_t param);
+void UI_func_i2s2_fx_send(uint8_t param);
+void UI_func_usb_fx_send(uint8_t param);
+
+// Inputs callbacks
 void UI_func_input_gain(uint8_t param);
 void UI_func_i2s2_volume(uint8_t param);
-void UI_func_i2s2_fx_send(uint8_t param);
 void UI_func_usb_volume(uint8_t param);
-void UI_func_usb_fx_send(uint8_t param);
 
 // Settings callback
 void UI_func_save_settings(uint8_t param);

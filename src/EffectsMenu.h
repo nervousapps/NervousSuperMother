@@ -21,7 +21,7 @@ static void fxReverbTimeHandler(byte inputIndex, unsigned int value, int diffToP
   applyReverbTime(reverbTime);
   char displayValue[6];
   snprintf(displayValue, sizeof(displayValue), "%.1fs", reverbTime);
-  notifyHardwareParameter(14, "TIM", displayValue, (long)(reverbTime * 1000.0f));
+  notifyHardwareParameter(16, "TIM", displayValue, (long)(reverbTime * 1000.0f));
   settings.save();
 }
 
@@ -31,7 +31,7 @@ static void fxReverbLevelHandler(byte inputIndex, unsigned int value, int diffTo
   applyReverbLevel(reverbLevel);
   char displayValue[6];
   snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(reverbLevel * 100.0f));
-  notifyHardwareParameter(15, "LVL", displayValue, (long)(reverbLevel * 255.0f));
+  notifyHardwareParameter(17, "LVL", displayValue, (long)(reverbLevel * 255.0f));
   settings.save();
 }
 
@@ -41,7 +41,7 @@ static void fxReverbDampingHandler(byte inputIndex, unsigned int value, int diff
   applyReverbDamping(reverbDamping);
   char displayValue[6];
   snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(reverbDamping * 100.0f));
-  notifyHardwareParameter(16, "DMP", displayValue, (long)(reverbDamping * 255.0f));
+  notifyHardwareParameter(18, "DMP", displayValue, (long)(reverbDamping * 255.0f));
   settings.save();
 }
 
@@ -51,7 +51,7 @@ static void fxPlayerToReverbSendHandler(byte inputIndex, unsigned int value, int
   applySend(send);
   char displayValue[6];
   snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(send * 100.0f));
-  notifyHardwareParameter(17, "SND", displayValue, (long)(send * 255.0f));
+  notifyHardwareParameter(19, "SND", displayValue, (long)(send * 255.0f));
   settings.save();
 }
 
@@ -61,7 +61,7 @@ static void fxI2s2FxSendHandler(byte inputIndex, unsigned int value, int diffToP
   applyI2s2FxSend(send);
   char displayValue[6];
   snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(send * 100.0f));
-  notifyHardwareParameter(19, "I2S", displayValue, (long)(send * 255.0f));
+  notifyHardwareParameter(22, "I2S", displayValue, (long)(send * 255.0f));
   settings.save();
 }
 

@@ -9,8 +9,8 @@
 
 class ButtonReader : public InputScanner {
 private:
-  static constexpr unsigned long DOUBLE_PRESS_TIME_MAX = 400;
-  static constexpr unsigned long SHORT_PRESS_TIME_MIN = 150;
+  static constexpr unsigned long DOUBLE_PRESS_TIME_MAX = 300;
+  static constexpr unsigned long SHORT_PRESS_TIME_MIN = 30; // Bounce debounces at 5ms, so quick taps still register
   static constexpr unsigned long SHORT_PRESS_TIME_MAX = 500;
   static constexpr unsigned long LONG_PRESS_TIME = 800;
 

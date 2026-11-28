@@ -252,7 +252,7 @@ void sampleclear(byte inputIndex) {
 /** Switch handler */
 void setLoop1(byte inputIndex, bool value) {
   playclip1.loop(value);
-  notifyHardwareParameter(-1, "LOP", value ? "ON" : "OFF", 0);
+  notifyHardwareParameter(10, "LOP", value ? "ON" : "OFF", value ? 1 : 0);
 }
 
 /** Sliders handlers */
@@ -266,7 +266,7 @@ void setSpeed1(byte inputIndex, unsigned int value, int diffToPrevious) {
   playclip1.setSpeed(speed);
   char displayValue[5];
   snprintf(displayValue, sizeof(displayValue), "%.1f", speed);
-  notifyHardwareParameter(5, "SPD", displayValue, (long)(speed * 100.0f), 0);
+  notifyHardwareParameter(6, "SPD", displayValue, (long)(speed * 100.0f), 0);
   settings.save();
 }
 
@@ -275,7 +275,7 @@ void setStart1(byte inputIndex, unsigned int value, int diffToPrevious) {
   playclip1.setStartPoint(valflo);
   char displayValue[5];
   snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(valflo * 100));
-  notifyHardwareParameter(-1, "STA", displayValue, 0);
+  notifyHardwareParameter(11, "STA", displayValue, (long)(valflo * 100.0f));
 }
 
 void setEnd1(byte inputIndex, unsigned int value, int diffToPrevious) {
@@ -286,7 +286,7 @@ void setEnd1(byte inputIndex, unsigned int value, int diffToPrevious) {
   playclip1.setEndPoint(valflo);
   char displayValue[5];
   snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(valflo * 100));
-  notifyHardwareParameter(-1, "END", displayValue, 0);
+  notifyHardwareParameter(12, "END", displayValue, (long)(valflo * 100.0f));
 }
 
 void setLoopStartPoint1(byte inputIndex, unsigned int value, int diffToPrevious) {
@@ -297,7 +297,7 @@ void setLoopStartPoint1(byte inputIndex, unsigned int value, int diffToPrevious)
   playclip1.setLoopStartPoint(valflo);
   char displayValue[5];
   snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(valflo * 100));
-  notifyHardwareParameter(6, "LST", displayValue, (long)(valflo * 100.0f), 0);
+  notifyHardwareParameter(7, "LST", displayValue, (long)(valflo * 100.0f), 0);
 }
 
 void setLoopEndPoint1(byte inputIndex, unsigned int value, int diffToPrevious) {
@@ -308,7 +308,7 @@ void setLoopEndPoint1(byte inputIndex, unsigned int value, int diffToPrevious) {
   playclip1.setLoopEndPoint(valflo);
   char displayValue[5];
   snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(valflo * 100));
-  notifyHardwareParameter(-1, "LND", displayValue, 0);
+  notifyHardwareParameter(8, "LND", displayValue, (long)(valflo * 100.0f));
 }
 
 void setLoopCrossfade1(byte inputIndex, unsigned int value, int diffToPrevious) {
@@ -319,7 +319,7 @@ void setLoopCrossfade1(byte inputIndex, unsigned int value, int diffToPrevious) 
   playclip1.setLoopCrossFade(valflo);
   char displayValue[5];
   snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(valflo * 100));
-  notifyHardwareParameter(-1, "XFD", displayValue, 0);
+  notifyHardwareParameter(9, "XFD", displayValue, (long)(valflo * 100.0f));
 }
 
 // Player 2 slider handlers (mirrors player 1 on slides 5-8)
@@ -331,7 +331,7 @@ void setStart2(byte inputIndex, unsigned int value, int diffToPrevious) {
   playclip2.setStartPoint(valflo);
   char displayValue[5];
   snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(valflo * 100));
-  notifyHardwareParameter(-1, "STA", displayValue, 0);
+  notifyHardwareParameter(11, "STA", displayValue, (long)(valflo * 100.0f));
 }
 
 void setEnd2(byte inputIndex, unsigned int value, int diffToPrevious) {
@@ -342,7 +342,7 @@ void setEnd2(byte inputIndex, unsigned int value, int diffToPrevious) {
   playclip2.setEndPoint(valflo);
   char displayValue[5];
   snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(valflo * 100));
-  notifyHardwareParameter(-1, "END", displayValue, 0);
+  notifyHardwareParameter(12, "END", displayValue, (long)(valflo * 100.0f));
 }
 
 void setSpeed2(byte inputIndex, unsigned int value, int diffToPrevious) {
@@ -354,7 +354,7 @@ void setSpeed2(byte inputIndex, unsigned int value, int diffToPrevious) {
   playclip2.setSpeed(speed);
   char displayValue[5];
   snprintf(displayValue, sizeof(displayValue), "%.1f", speed);
-  notifyHardwareParameter(5, "SPD", displayValue, (long)(speed * 100.0f), 4);
+  notifyHardwareParameter(6, "SPD", displayValue, (long)(speed * 100.0f), 4);
   settings.save();
 }
 
@@ -366,7 +366,7 @@ void setLoopStartPoint2(byte inputIndex, unsigned int value, int diffToPrevious)
   playclip2.setLoopStartPoint(valflo);
   char displayValue[5];
   snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(valflo * 100));
-  notifyHardwareParameter(6, "LST", displayValue, (long)(valflo * 100.0f), 4);
+  notifyHardwareParameter(7, "LST", displayValue, (long)(valflo * 100.0f), 4);
 }
 
 // Pan handlers
@@ -379,7 +379,7 @@ void setPan1(byte inputIndex, unsigned int value, int diffToPrevious) {
   applyPan(0, 1.0f - valflo);
   char displayValue[5];
   snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)((1.0f - valflo) * 100));
-  notifyHardwareParameter(4, "PAN", displayValue, (long)((1.0f - valflo) * 100.0f), 0);
+  notifyHardwareParameter(5, "PAN", displayValue, (long)((1.0f - valflo) * 100.0f), 0);
 }
 
 void setPan2(byte inputIndex, unsigned int value, int diffToPrevious) {
@@ -391,7 +391,7 @@ void setPan2(byte inputIndex, unsigned int value, int diffToPrevious) {
   applyPan(4, 1.0f - valflo);
   char displayValue[5];
   snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)((1.0f - valflo) * 100));
-  notifyHardwareParameter(4, "PAN", displayValue, (long)((1.0f - valflo) * 100.0f), 4);
+  notifyHardwareParameter(5, "PAN", displayValue, (long)((1.0f - valflo) * 100.0f), 4);
 }
 
 /** File browser state machine */

@@ -154,7 +154,7 @@ void UI_menuSelectPlayer(uint8_t selectedPlayer) {
     title = "Pan P%ld";
     break;
   case 6:
-    value = (long)(settings.getSpeedMin1() * 100.0f); // SpeedMin1 for players 0-3
+    value = (long)(getPlayerClip(appState().playerIndex).getSpeed() * 100.0f);
     title = "Speed P%ld";
     break;
   case 7:
@@ -229,7 +229,7 @@ void UI_menuRefreshHardwareParameter(uint8_t functionId) {
     break;
   }
   case 6: { // Speed (only players 0-3 reach here)
-    float speed = settings.getSpeedMin1();
+    float speed = getPlayerClip(appState().playerIndex).getSpeed();
     snprintf(valueLabel, sizeof(valueLabel), "%.2fx", speed);
     drawMenuValueBar((byte)(speed * 20.0f), valueLabel, true);
     break;
@@ -484,7 +484,7 @@ void UI_func_player_speed(uint8_t param) {
       LCDML.FUNC_goBackToMenu();
       return;
     }
-    float speed = settings.getSpeedMin1();
+    float speed = getPlayerClip(appState().playerIndex).getSpeed();
     setMenuEncoder0(500, (long)(speed * 100));
     lastEncVal = appState().enc0Val;
     lcd.clear();
@@ -503,6 +503,12 @@ void UI_func_player_speed(uint8_t param) {
       uint8_t currentPlayer = appState().playerIndex;
       AudioPlayClip &clip = getPlayerClip(currentPlayer);
       clip.setSpeed(speed);
+      // Persist like the slider handler: players 0-3 -> speedMin1, 4-7 -> speedMin2
+      if (currentPlayer < 4) {
+        settings.setSpeedMin1(speed);
+      } else {
+        settings.setSpeedMin2(speed);
+      }
       char valueLabel[6];
       snprintf(valueLabel, sizeof(valueLabel), "%.2fx", speed);
       drawMenuValueBar((byte)(speed * 20), valueLabel, true);
@@ -1314,10 +1320,10 @@ void UI_func_patch_save(uint8_t param) {
             float speed;
             int speedInt;
             if (player < 4) {
-              speed = settings.getSpeedMin1(); // Currently global for players 0-3
+              speed = getPlayerClip(player).getSpeed(); // Per-player clip speed
               speedInt = (int)(speed * 100.0f);
             } else {
-              speed = settings.getSpeedMin2(); // Currently global for players 4-7
+              speed = settings.getSpeedMin2(); // Global for SD players 4-7
               speedInt = (int)(speed * 100.0f);
             }
             

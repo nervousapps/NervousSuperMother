@@ -35,8 +35,8 @@ struct AppSettings {
   uint16_t player2Pan; // Default: 512 (0.5f)
 
   // Speed floor for CV modulation (0.0-5.0 mapped to 0-65535)
-  uint16_t speedMin1; // Default: 0 (0.0f)
-  uint16_t speedMin2; // Default: 0 (0.0f)
+  uint16_t speedMin1; // Default: 13107 (1.0f)
+  uint16_t speedMin2; // Default: 13107 (1.0f)
 
   // Directory/file selection (default 0)
   int16_t numDirectory; // Default: 0
@@ -85,9 +85,9 @@ struct AppSettings {
       playerCvEnabled[i] = true;
     }
 
-    // Speed defaults to 0
-    speedMin1 = 0;
-    speedMin2 = 0;
+    // Speed defaults to 1.0f (13107/65535 * 5.0 = 1.0)
+    speedMin1 = 13107;
+    speedMin2 = 13107;
 
     // Directory/file defaults
     numDirectory = 0;

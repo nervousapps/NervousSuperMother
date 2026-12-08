@@ -137,11 +137,11 @@ void UI_menuSelectPlayer(uint8_t selectedPlayer) {
   NervousSuperMother::getInstance()->updateEncodeursValue(0, value);
   setPreviousMenuEncoder0(value);
   printPageTitle(def, selectedPlayer);
+  // Redraw immediately: the page no longer polls for value changes.
+  UI_menuRefreshHardwareParameter(functionId);
 }
 
 void UI_func_parameter_page(uint8_t param) {
-  static long lastEncVal = -1;
-
   const uint8_t functionId = uiFunctionId();
   const ParamDef *def = paramDef((ParamId)functionId);
   if (!def) {
@@ -162,20 +162,15 @@ void UI_func_parameter_page(uint8_t param) {
     }
     float n = paramRead(def->id, appState().playerIndex);
     setMenuEncoder0(def->encoderMax, paramEncoderFromNormalized(def->id, n));
-    lastEncVal = appState().enc0Val;
     lcd.clear();
     printPageTitle(def, appState().playerIndex);
     drawPageBar(def, n);
   }
 
   if (LCDML.FUNC_loop()) {
-    if (appState().enc0Val != lastEncVal) {
-      lastEncVal = appState().enc0Val;
-      // paramApply also notifies -> UI_menuRefreshHardwareParameter redraws
-      paramApply(def->id, appState().playerIndex,
-                 paramNormalizedFromEncoder(def->id, appState().enc0Val));
-    }
-
+    // Nothing to poll: value edits are applied at the source (encoder in
+    // UiContext::onMenuEncoder, hardware controls via the control map), and
+    // the redraw comes through notifyHardwareParameter -> refresh.
     if (LCDML.BT_checkEnter() || LCDML.BT_checkQuit()) {
       settings.save();
       LCDML.FUNC_goBackToMenu();
@@ -195,21 +190,7 @@ static const char *PATCH_DIRECTORY = "/PATCHES";
 static const byte PATCH_SLOT_COUNT = 10;
 static byte selectedPatchSlot = 0;
 
-// Patch player data structure - stores all per-player parameters
-struct PatchPlayerData {
-  char samplePath[100] = {};
-  int volume = 50;          // 0-100
-  int pan = 512;            // 0-1023 (0.0-1.0)
-  int speed = 100;          // 0-500 (0.0-5.0 * 100)
-  int loopStart = 0;        // 0-100 (%)
-  int loopEnd = 100;        // 0-100 (%)
-  int loopXFade = 0;        // 0-100 (%)
-  bool loopEnabled = false; // 0/1
-  bool cvEnabled = true;    // 0/1
-  int fxSend = 0;           // 0-255 (0.0-1.0)
-  int sampleStart = 0;      // 0-100 (%) - sample start point
-  int sampleEnd = 100;      // 0-100 (%) - sample end point
-};
+// PatchPlayerData lives in SharedTypes.h (shared with the patch applier).
 
 static void buildPatchPath(byte patchSlot, char *patchPath, size_t patchPathSize) {
   snprintf(patchPath, patchPathSize, "%s/PATCH%02u.patch", PATCH_DIRECTORY, patchSlot + 1);

@@ -166,10 +166,17 @@ void UiContext::onMenuEncoder(long value) {
   if (inMenu_) {
     uint8_t functionId = LCDML.FUNC_getID();
     if (functionId != _LCDML_NO_FUNC) {
+      const ParamDef *def = paramDef((ParamId)functionId);
       if (paramHasPlayerPage(functionId)) {
         UI_menuSelectPlayer(constrain(value, 0, 7));
       } else {
         appState().enc0Val = value;
+        if (def && def->write) {
+          // Value edit: apply once, right here (event-driven). The shared
+          // page no longer polls the encoder value and re-applies it.
+          paramApply((ParamId)functionId, appState().playerIndex,
+                     paramNormalizedFromEncoder((ParamId)functionId, value));
+        }
       }
       prepareMenuEditor(functionId);
       return;

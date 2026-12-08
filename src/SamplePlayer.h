@@ -15,8 +15,6 @@
 #include <ArduinoJson.h>
 #include <NervousSuperMother.h>
 
-extern void applySend(float);
-
 #ifndef DEVICE
 #define DEVICE
 inline NervousSuperMother *device = NervousSuperMother::getInstance();
@@ -87,6 +85,11 @@ void loadNextPatchSample() {
   memset(appState().patchSamplePaths, 0, sizeof(appState().patchSamplePaths));
 }
 
+void loadPlayerPatchSamples(const char *const samplePaths[8],
+                            const PatchPlayerData *patchData) {
+  memset(appState().patchSamplePaths, 0, sizeof(appState().patchSamplePaths));
+}
+
 void loadPlayerPatchSamples(const char *const samplePaths[8], const void *playerData) {
   // Cast to our patch data structure (defined in MenuCallbacks.cpp)
   // We need to match the layout: samplePath[100], volume, pan, speed, loopStart, loopEnd,
@@ -122,47 +125,28 @@ void loadPlayerPatchSamples(const char *const samplePaths[8], const void *player
     if (patchData) {
       const PatchPlayerData &data = patchData[playerIndex];
 
-      // Volume
-      settings.setPlayerVolume(playerIndex, (float)data.volume);
-      amplifiers[playerIndex].gain(data.volume / 10.0f);
+      // Every parameter goes through the parameter table (one owner, one
+      // range, one formatting) instead of hand-written settings/audio writes.
+      paramApply(PARAM_VOLUME, playerIndex, data.volume / 100.0f);
+      paramApply(PARAM_PAN, playerIndex, data.pan / 1023.0f);
+      paramApply(PARAM_SPEED, playerIndex, data.speed / 100.0f / PARAM_SPEED_MAX);
+      paramApply(PARAM_CV_ENABLE, playerIndex, data.cvEnabled ? 1.0f : 0.0f);
 
-      // Pan
-      float pan = data.pan / 1023.0f;
-      applyPan(playerIndex, pan);
-      settings.setPlayerPan(playerIndex, pan);
-
-      // Speed - apply to the correct clip for this player
-      float speed = data.speed / 100.0f;
-      if (playerIndex < 4) {
-        settings.setSpeedMin1(speed);
-        AudioPlayClip *clip = clipForPlayer(playerIndex);
-        if (clip)
-          clip->setSpeed(speed);
-      } else {
-        settings.setSpeedMin2(speed);
-        // Players 4-7 use playsdwavs (SD streaming), no clip speed control
-      }
-
-      // FX Send - global setting, apply once (use first player's value or last)
-      // Only apply on player 0 to avoid redundant calls
+      // FX Send is a global setting: apply once (first player)
       if (playerIndex == 0) {
-        float fxSend = data.fxSend / 255.0f;
-        applySend(fxSend);
-        settings.setPlayerToFxSend(fxSend);
+        paramApply(PARAM_FX_SEND, playerIndex, data.fxSend / 255.0f);
       }
 
-      // CV Enabled - apply immediately to settings
-      settings.setPlayerCvEnabled(playerIndex, data.cvEnabled);
-
-      // Apply immediately to existing clip if already loaded
+      // Clip parameters: apply immediately if a clip is already loaded;
+      // otherwise the async loading path applies them after the load.
       AudioPlayClip *existingClip = clipForPlayer(playerIndex);
       if (existingClip && existingClip->getClipLength() > 0) {
-        existingClip->setStartPoint(data.sampleStart / 100.0f);
-        existingClip->setEndPoint(data.sampleEnd / 100.0f);
-        existingClip->setLoopStartPoint(data.loopStart / 100.0f);
-        existingClip->setLoopEndPoint(data.loopEnd / 100.0f);
-        existingClip->setLoopCrossFade(data.loopXFade / 100.0f);
-        existingClip->loop(data.loopEnabled);
+        paramApply(PARAM_SAMPLE_START, playerIndex, data.sampleStart / 100.0f);
+        paramApply(PARAM_SAMPLE_END, playerIndex, data.sampleEnd / 100.0f);
+        paramApply(PARAM_LOOP_START, playerIndex, data.loopStart / 100.0f);
+        paramApply(PARAM_LOOP_END, playerIndex, data.loopEnd / 100.0f);
+        paramApply(PARAM_LOOP_XFADE, playerIndex, data.loopXFade / 100.0f);
+        paramApply(PARAM_LOOP_ENABLE, playerIndex, data.loopEnabled ? 1.0f : 0.0f);
       }
 
       // Store for async loading path (when sample is not yet loaded)
@@ -198,15 +182,15 @@ void updateLoadingAnimation() {
       if (clip) {
         clip->setClip(recordclips[appState().loadingClipIndex].getClip(),
                       appState().sampleClipLoader.lengthBlocks());
-        // Apply ALL player parameters from patch if loaded
+        // Apply ALL player parameters from patch if loaded (parameter table)
         if (appState().patchSampleLoadActive) {
-          clip->setStartPoint(appState().patchSampleStart[appState().loadingClipIndex]);
-          clip->setEndPoint(appState().patchSampleEnd[appState().loadingClipIndex]);
-          // Apply loop points
-          clip->setLoopStartPoint(appState().patchLoopStart[appState().loadingClipIndex]);
-          clip->setLoopEndPoint(appState().patchLoopEnd[appState().loadingClipIndex]);
-          clip->setLoopCrossFade(appState().patchLoopXFade[appState().loadingClipIndex]);
-          clip->loop(appState().patchLoopEnabled[appState().loadingClipIndex]);
+          byte p = (byte)appState().loadingClipIndex;
+          paramApply(PARAM_SAMPLE_START, p, appState().patchSampleStart[p]);
+          paramApply(PARAM_SAMPLE_END, p, appState().patchSampleEnd[p]);
+          paramApply(PARAM_LOOP_START, p, appState().patchLoopStart[p]);
+          paramApply(PARAM_LOOP_END, p, appState().patchLoopEnd[p]);
+          paramApply(PARAM_LOOP_XFADE, p, appState().patchLoopXFade[p]);
+          paramApply(PARAM_LOOP_ENABLE, p, appState().patchLoopEnabled[p] ? 1.0f : 0.0f);
         }
       }
     }

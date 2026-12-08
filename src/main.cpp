@@ -68,7 +68,9 @@ void renderHardwareParameterOverlay() {
 void notifyHardwareParameter(int menuFunctionId, const char *label, const char *value,
                              long encoderValue, int hardwarePlayer) {
   if (ui().inMenu()) {
-    if (menuFunctionId < 0 || LCDML.FUNC_getID() != menuFunctionId) {
+    // Sync only when the hardware event targets the parameter the open page
+    // displays (the page id is stored in the UI context at menu transitions).
+    if (menuFunctionId < 0 || ui().activePageId() != menuFunctionId) {
       return;
     }
     // Per-player pages (Players submenu + FX Send) only sync when the hardware
@@ -79,7 +81,12 @@ void notifyHardwareParameter(int menuFunctionId, const char *label, const char *
       return;
     }
     appState().enc0Val = encoderValue;
-    NervousSuperMother::getInstance()->updateEncodeursValue(0, encoderValue);
+    // Keep the editing encoder's position in sync with the new value so the
+    // next turn does not jump back to a stale position. Only on value-editing
+    // pages (on player pages ENC2 is the player selector, not a value editor).
+    if (ui().contract().enc1 == ENC_ROLE_PAGE_VALUE) {
+      NervousSuperMother::getInstance()->updateEncodeursValue(1, encoderValue);
+    }
     UI_menuRefreshHardwareParameter(menuFunctionId);
     return;
   }

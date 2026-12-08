@@ -22,4 +22,11 @@ void initLCDMenu(void);
 
 void setPreviousMenuEncoder0(long value);
 
+// Button callbacks (defined in UiContext.cpp, forwarded to the UI context)
+void uiButton0Pressed(byte inputIndex);
+void uiButton0DoublePressed(byte inputIndex);
+void uiButton1Pressed(byte inputIndex);
+void uiButton1DoublePressed(byte inputIndex);
+void uiButton1LongPressed(byte inputIndex);
+
 #endif

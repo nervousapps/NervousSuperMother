@@ -3,6 +3,7 @@
 #include "ControlMap.h"
 #include "Settings.h"
 #include "SharedTypes.h"
+#include "UiContext.h"
 #include "custom-objects/play_clip.h"
 #include "custom-objects/record_clip.h"
 #include "idle_render.h"
@@ -58,7 +59,7 @@ static void setMenuEncoder0(long maxValue, long value) {
   NervousSuperMother::getInstance()->updateEncodeursValue(0, value);
   // Inside menus ENC2 (encoder 1) is the editing encoder, so mirror the
   // programmed range/value onto it (ENC1 is base-list nav only)
-  if (appState().menuActive) {
+  if (ui().inMenu()) {
     NervousSuperMother::getInstance()->updateEncodeursMaxValue(1, maxValue);
     NervousSuperMother::getInstance()->updateEncodeursValue(1, value);
   }
@@ -111,22 +112,6 @@ inline AudioPlayClip &getPlayerClip(long idx) {
   }
 }
 
-// Clip parameter functions (7-12) only valid for players 0-3 (playclip1-4)
-// Players 4-7 use playsdwavs (SD streaming) - no clip params
-// FX Send (19) is also per-player
-bool UI_menuFunctionHasPlayer(uint8_t functionId) {
-  return (functionId >= 4 && functionId <= 13) || functionId == 19;
-}
-
-// Functions that need SLIDE1 remapped (all parameter pages with a value)
-bool UI_menuFunctionHasSliderRemap(uint8_t functionId) {
-  return (functionId >= 4 && functionId <= 13) || (functionId >= 16 && functionId <= 24);
-}
-
-bool UI_menuFunctionIsClipParam(uint8_t functionId) {
-  return (functionId >= 7 && functionId <= 12);
-}
-
 void UI_menuSelectPlayer(uint8_t selectedPlayer) {
   if (selectedPlayer >= 8 || selectedPlayer == appState().playerIndex)
     return;
@@ -134,7 +119,7 @@ void UI_menuSelectPlayer(uint8_t selectedPlayer) {
   uint8_t functionId = LCDML.FUNC_getID();
 
   // Clip param functions (7-12) only work for players 0-3
-  if (UI_menuFunctionIsClipParam(functionId) && selectedPlayer >= 4) {
+  if (paramIsClipOnly(functionId) && selectedPlayer >= 4) {
     lcd.clear();
     lcd.setCursor(0, 0);
     lcd.print("Player ");
@@ -211,7 +196,7 @@ void UI_menuRefreshHardwareParameter(uint8_t functionId) {
   char valueLabel[6];
 
   // Clip param functions (7-12) only valid for players 0-3
-  if (UI_menuFunctionIsClipParam(functionId) && appState().playerIndex >= 4) {
+  if (paramIsClipOnly(functionId) && appState().playerIndex >= 4) {
     lcd.setCursor(0, 0);
     lcd.print("N/A for SD player ");
     return;
@@ -1660,15 +1645,9 @@ void UI_func_midi_channel(uint8_t param) {
 
 void UI_func_main_screen(uint8_t param) {
   if (LCDML.FUNC_setup()) {
-    // Base screen: ENC1 (encoder 0) navigates the base list, ENC2 (encoder 1)
-    // keeps the idle player selection (0-7)
-    NervousSuperMother::getInstance()->updateEncodeursMaxValue(0, BASE_LIST_MAX);
-    NervousSuperMother::getInstance()->updateEncodeursValue(0, appState().baseListIndex);
-    setPreviousMenuEncoder0(appState().baseListIndex);
-    NervousSuperMother::getInstance()->updateEncodeursMaxValue(1, 7);
-    NervousSuperMother::getInstance()->updateEncodeursValue(1, appState().playerIndex);
-
-    // Initial display
+    // Base screen: the context programs both encoders from the screen contract
+    ui().applyEncoderContract();
+    setPreviousMenuEncoder0(ui().baseListIndex());
     idle_render();
   }
 

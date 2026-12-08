@@ -23,8 +23,8 @@
 #include "Parameters.h"
 #include "Settings.h"
 #include "SharedTypes.h"
+#include "UiContext.h"
 #include "custom-objects/play_clip.h"
-#include "menu/MenuInit.h"
 
 // ============================================================
 // EEPROM PERSISTENCE — separate block from AppSettings (addr 0)
@@ -249,10 +249,11 @@ inline const ControlMapEntry *pageSliderMapFor(uint8_t functionId) {
 }
 
 // Effective entry for slider s: page map while a mapping page is open,
-// otherwise the user map
+// otherwise the user map. The open page id comes from the UI context (stored
+// at menu transitions), not from polling the menu framework.
 inline ControlMapEntry activeSliderEntry(uint8_t sliderIdx) {
-  if (appState().menuActive && appState().activePageFunction != 0) {
-    const ControlMapEntry *pm = pageSliderMapFor(appState().activePageFunction);
+  if (ui().inMenu() && ui().activePageId() != 0) {
+    const ControlMapEntry *pm = pageSliderMapFor(ui().activePageId());
     if (pm)
       return pm[sliderIdx];
   }
@@ -301,7 +302,7 @@ inline void controlActionPlay(int player) {
   } else if (banks().editableBank[player][0] != '\0') {
     playsdwavs[player - 4].play(banks().editableBank[player]);
   }
-  if (!appState().menuActive) {
+  if (!ui().inMenu()) {
     lcd.setCursor(17, 0);
     lcd.print("!");
   }
@@ -317,7 +318,7 @@ inline void controlActionStop(int player) {
   } else {
     playsdwavs[player - 4].stop();
   }
-  if (!appState().menuActive) {
+  if (!ui().inMenu()) {
     lcd.setCursor(17, 0);
     lcd.print(" ");
   }
@@ -415,29 +416,17 @@ inline void cvDispatch(byte i, unsigned int value, int diffToPrevious) {
 }
 
 // ============================================================
-// CONTEXT RESOLUTION / LIVE APPLY
+// LIVE APPLY
 // ============================================================
 
-// Recompute which page slider map (if any) is active. Dispatchers read the
-// maps at call time, so this only swaps the active slider source and is
-// called on menu transitions (open / exit-to-base / editor reset).
-inline void applyCurrentControlMapping() {
-  uint8_t fid = 0;
-  if (appState().menuActive) {
-    uint8_t id = LCDML.FUNC_getID();
-    if (id != _LCDML_NO_FUNC && UI_menuFunctionHasSliderRemap(id))
-      fid = id;
-  }
-  appState().activePageFunction = fid;
-}
-
-// Write one entry from the customization UI, persist, apply live
+// Write one entry from the customization UI, persist, apply live.
+// Dispatchers read the active map at call time (page id from the UI context),
+// so no re-derivation is needed here.
 inline void commitControlMapEntry(uint8_t controlIndex, uint8_t target, int8_t player) {
   if (controlIndex >= NB_CONTROLS)
     return;
   controlMap().controls[controlIndex] = {target, player};
   saveControlMap();
-  applyCurrentControlMapping();
 }
 
 #endif // CONTROL_MAP_H

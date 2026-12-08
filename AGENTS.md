@@ -22,16 +22,18 @@ authoritative domain language and system rules.
 ├── platformio.ini              # build: env:teensy41, ArduinoJson, LCDMenuLib2, USB_MIDI_AUDIO_SERIAL
 ├── src/                        # firmware: entry, sample player, effects, audio wiring
 │   ├── main.cpp                # setup()/loop(), control-map dispatcher registration
-│   ├── ControlMap.h            # persisted control map + dispatchers over the parameter table
+│   ├── ControlMap.h            # persisted control map + dispatchers (reads ui().activePageId())
 │   ├── Parameters.h            # pure parameter model: ParamId, ParamDef, page-map descriptors
 │   ├── ParametersFormat.cpp    # pure: kParams table, formatters, conversions, page-map generator
 │   ├── Parameters.cpp          # target wiring: per-param read/write, paramApply, clipForPlayer
-│   ├── AppState.h              # appState() singleton (UI/nav/patch-loading state)
+│   ├── UiContext.h             # pure: Screen identity + control-contract derivation (ui())
+│   ├── UiContext.cpp           # wiring: LCDML callbacks, encoder contract, nav machine
+│   ├── AppState.h              # appState() singleton (raw data: playerIndex, enc0Val, patch loading)
 │   ├── SharedTypes.h           # Directories, IdleNavState, LoadingAnimation, shared fn decls
 │   ├── Settings.h/.cpp         # AppSettings EEPROM block (addr 0) + typed accessors
 │   ├── BankManager.h           # banks() singleton: SD bank listing + editableBank paths
 │   ├── SamplePlayer.h          # clip loading, patch apply, MIDI, setupSampleplayer()
-│   ├── idle_render.h           # base-screen render + idle nav press handlers + clip spinner
+│   ├── idle_render.h           # base-screen render + overlay + clip spinner (drawing only)
 │   ├── display_utils.h         # scrollbar + dual peak meter (CGRAM helpers)
 │   ├── EffectsProcessor.h      # apply* audio functions + initFxAudioObjects()
 │   ├── AudioConnections.h      # shared Audio objects (sgtl5000, i2s1/2, masterMix, USB, peak)
@@ -40,7 +42,7 @@ authoritative domain language and system rules.
 │   ├── main_utils.h            # MIDI_CHANNEL, chipSelect, DEBUG cpu monitor
 │   ├── menu/                   # LCDMenuLib2 layer
 │   │   ├── MenuDefinition.h    # LCDML_add tree (ids are persisted control-map targets)
-│   │   ├── MenuInit.h/.cpp     # LCDML object, display/control callbacks, encoder+button wiring
+│   │   ├── MenuInit.h/.cpp     # LCDML object + display callbacks + handler registration
 │   │   └── MenuCallbacks.h/.cpp# UI_func_* pages, refresh/select-player, patch + control-map editors
 │   └── custom-objects/         # play_clip.h, record_clip.h, wav_clip_loader.h,
 │                               # effect_freeverbf.*, AudioUtility.h, CustomAudioObjects.h
@@ -51,7 +53,7 @@ authoritative domain language and system rules.
 │   ├── display/DisplayDriver.h # real driver: line diffing, scrolling, CGRAM batching
 │   └── hardware/               # pin map + per-input-type readers (all wired in)
 ├── docs/adr/                   # architecture decision records (see README.md)
-├── test/test_parameters/       # host Unity tests + target-wiring stubs (env:native)
+├── test/                       # host Unity tests (env:native) + support/ wiring stubs
 ├── .codegraph/                 # generated codegraph index (not source)
 ├── .omo/                       # session scaffolding (not source)
 ├── .reports/                   # generated reports (not source)
@@ -112,6 +114,10 @@ authoritative domain language and system rules.
   ranges/format/application for hardware dispatchers and patches. The
   `UI_func_*` pages and `UI_menuRefreshHardwareParameter` still carry their
   own copies — being collapsed into one shared page callback.
+- **Screen identity lives in the UI context** (`src/UiContext.h`, ADR-0002):
+  `inMenu`/`activePageId`/`navState`/`baseListIndex` and the encoder contract.
+  Do not reintroduce `LCDML.FUNC_getID()` polls outside `UiContext.cpp`, and
+  do not program encoder ranges outside `applyEncoderContract()`.
 - **Global mutable state**: `appState()`, `controlMap()`, `banks()`, `settings`
   singletons plus LCD/CGRAM redraw caches in `display_utils.h`.
 - **Two display write paths**: `DisplayDriver`'s buffered/diff path (idle
@@ -130,7 +136,8 @@ authoritative domain language and system rules.
 ## UNIQUE STYLES
 - **One unified handler set**: there is no mode toggle; mux/switch/trigger/CV
   dispatchers are registered once in `setup()` and read the active control map
-  at call time. A menu page with a slider map overrides SLIDE1-10 while open.
+  at call time. A menu page with a slider map overrides SLIDE1-10 while open;
+  the open page id is stored in the UI context at menu transitions.
 - **Type-tag dispatch**: inputs reach `NervousSuperMother::init()` as a
   `controls[]` array of tags (0=switch … 6=volume); the scanner iterates and
   dispatches by tag to the per-type readers.

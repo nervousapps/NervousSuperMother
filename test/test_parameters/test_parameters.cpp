@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "Parameters.h"
+#include "param_wiring_stubs.h"
 
 void setUp(void) {}
 void tearDown(void) {}

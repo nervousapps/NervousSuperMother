@@ -14,11 +14,7 @@ struct Directories {
   int numberFile;
 };
 
-/**
- * Idle screen navigation state machine (3 states).
- * Encoder 1 + Button 1 navigate: PLAYER_SELECT -> BANK_SELECT -> SAMPLE_SELECT
- */
-enum IdleNavState : uint8_t { NAV_PLAYER_SELECT = 0, NAV_BANK_SELECT = 1, NAV_SAMPLE_SELECT = 2 };
+// IdleNavState moved to UiContext.h (the UI context owns the nav machine).
 
 /** Non-blocking loading animation state */
 struct LoadingAnimation {

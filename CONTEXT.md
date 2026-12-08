@@ -64,6 +64,13 @@ and patches. Defined as one row of the parameter table (`src/Parameters.h`);
 ids are frozen because the control map persists them in EEPROM.
 _Avoid_: menu function id (implementation detail), target (control-map storage)
 
+**Screen**:
+The current display surface: the base screen (list, or bank/sample
+navigation) or a menu page. Each Screen has one control contract — what each
+encoder does and which slider map applies — owned and applied by the UI
+context (`src/UiContext.h`).
+_Avoid_: mode (there are no modes), UI state (too generic)
+
 ## Rules
 
 - **One unified handler set.** All hardware controls (mux channels, switches,

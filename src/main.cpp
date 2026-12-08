@@ -18,6 +18,7 @@ MIDI_CREATE_DEFAULT_INSTANCE();
 #include "menu/MenuInit.h"
 #include "ControlMap.h"
 #include "EffectsProcessor.h"
+#include "UiContext.h"
 #include "idle_render.h"
 #include "AppState.h"
 #include "BankManager.h"
@@ -34,7 +35,7 @@ uint8_t g_rightPeak = 0;
 
 void renderHardwareParameterOverlay() {
   // Idle screen overlay: scrollbar at col 0, player number at col 17 row 1
-  if (!appState().menuActive) {
+  if (!ui().inMenu()) {
     renderIdleOverlay();
   }
 
@@ -45,7 +46,7 @@ void renderHardwareParameterOverlay() {
 
   if (hardwareParameterVisible && millis() - hardwareParameterChangedAt >= 500) {
     hardwareParameterVisible = false;
-    if (!appState().menuActive) {
+    if (!ui().inMenu()) {
       lcd.setCursor(15, 0);
       lcd.print("   ");
       lcd.setCursor(15, 1);
@@ -54,7 +55,7 @@ void renderHardwareParameterOverlay() {
     return;
   }
 
-  if (appState().menuActive || !hardwareParameterVisible) {
+  if (ui().inMenu() || !hardwareParameterVisible) {
     return;
   }
 
@@ -66,13 +67,13 @@ void renderHardwareParameterOverlay() {
 
 void notifyHardwareParameter(int menuFunctionId, const char *label, const char *value,
                              long encoderValue, int hardwarePlayer) {
-  if (appState().menuActive) {
+  if (ui().inMenu()) {
     if (menuFunctionId < 0 || LCDML.FUNC_getID() != menuFunctionId) {
       return;
     }
     // Per-player pages (Players submenu + FX Send) only sync when the hardware
     // control belongs to the same player group (0-3 vs 4-7) as the menu player
-    if (UI_menuFunctionHasPlayer(menuFunctionId) && hardwarePlayer >= 0 &&
+    if (paramHasPlayerPage(menuFunctionId) && hardwarePlayer >= 0 &&
         ((hardwarePlayer == 0 && appState().playerIndex >= 4) ||
          (hardwarePlayer == 4 && appState().playerIndex < 4))) {
       return;
@@ -245,7 +246,6 @@ void setup() {
   }
   for (byte i = 0; i < NB_CVS; i++)
     NervousSuperMother::getInstance()->setHandleCVChange(i, cvDispatch);
-  applyCurrentControlMapping();
 
   // Encoder and button callbacks are registered by initLCDMenu().
 }

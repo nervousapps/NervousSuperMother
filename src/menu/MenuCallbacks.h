@@ -37,10 +37,8 @@ void UI_func_midi_channel(uint8_t param);
 
 // Main screen callback
 void UI_func_main_screen(uint8_t param);
-bool UI_menuFunctionHasPlayer(uint8_t functionId);
 void UI_menuSelectPlayer(uint8_t playerIndex);
 void UI_menuRefreshHardwareParameter(uint8_t functionId);
-bool UI_menuFunctionHasSliderRemap(uint8_t functionId);
 
 // Control map UI: Slides view (effective slider map) + per-control editor
 void UI_func_slides_view(uint8_t param);

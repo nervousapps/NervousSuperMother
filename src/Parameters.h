@@ -77,6 +77,17 @@ extern const ParamDef kParams[PARAM_COUNT];
 // Lookup (nullptr for ids with no row)
 const ParamDef *paramDef(ParamId id);
 
+// Page predicates, derived from the table (replace the hand-maintained id
+// ranges that used to live in MenuCallbacks.cpp)
+inline bool paramHasPlayerPage(uint8_t id) {
+  const ParamDef *def = paramDef((ParamId)id);
+  return def && (def->flags & PARAM_PLAYER_PAGE);
+}
+inline bool paramIsClipOnly(uint8_t id) {
+  const ParamDef *def = paramDef((ParamId)id);
+  return def && (def->flags & PARAM_CLIP_ONLY);
+}
+
 // Normalized <-> encoder-domain conversions (pure, linear, shared)
 float paramNormalizedFromEncoder(ParamId id, long encoderValue);
 long paramEncoderFromNormalized(ParamId id, float normalized);

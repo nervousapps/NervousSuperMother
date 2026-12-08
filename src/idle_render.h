@@ -1,10 +1,17 @@
 #ifndef IDLE_RENDER_H
 #define IDLE_RENDER_H
 
+// ============================================================
+// IDLE RENDER — drawing only. Screen identity (nav state, base list index,
+// menu active) comes from the UI context (UiContext.h); the nav machine and
+// the encoder contract live in UiContext.cpp.
+// ============================================================
+
 #include "AppState.h"
 #include "BankManager.h"
 #include "Settings.h"
 #include "SharedTypes.h"
+#include "UiContext.h"
 #include "display_utils.h"
 #include <Arduino.h>
 #include <LCDMenuLib2.h>
@@ -15,13 +22,6 @@
 // Forward declaration
 void load_sd_sample(long clipIndex);
 void setPreviousMenuEncoder0(long value);
-
-// Base-screen list (idle, no menu): ENC1 navigates, ENC1_SW enters the item.
-// "Samples" reuses the NAV_BANK_SELECT / NAV_SAMPLE_SELECT flow.
-#define BASE_LIST_COUNT 9
-#define BASE_LIST_MAX (BASE_LIST_COUNT - 1)
-static const char *const BASE_LIST_ITEMS[BASE_LIST_COUNT] = {
-  "Players", "Samples", "I2S in", "USB in", "Reverb", "Control Map", "Patch", "MIDI ch", "Save"};
 
 #ifndef DEVICE
 #define DEVICE
@@ -51,33 +51,9 @@ inline void clipLoadSpinnerStop();
 inline void clipLoadSpinnerUpdate();
 
 /**
- * Sync encoder 1 max value and current value to the idle nav state.
- * Called from idle_render() to ensure the encoder is correctly configured
- * when returning from the parameters menu (where encoder max was set to 127).
- */
-inline void syncIdleEncoder1() {
-  bool selectingBank = appState().idleNavState == NAV_BANK_SELECT && banks().totalDirectories > 0;
-  bool selectingSample = appState().idleNavState == NAV_SAMPLE_SELECT &&
-                         banks().directoriesList[appState().numDirectory].numberFile > 0;
-
-  if (selectingBank) {
-    NervousSuperMother::getInstance()->updateEncodeursMaxValue(1, banks().totalDirectories - 1);
-    NervousSuperMother::getInstance()->updateEncodeursValue(1, appState().numDirectory);
-  } else if (selectingSample) {
-    NervousSuperMother::getInstance()->updateEncodeursMaxValue(
-      1, banks().directoriesList[appState().numDirectory].numberFile - 1);
-    NervousSuperMother::getInstance()->updateEncodeursValue(1, appState().numFile);
-  } else {
-    NervousSuperMother::getInstance()->updateEncodeursMaxValue(1, 7);
-    NervousSuperMother::getInstance()->updateEncodeursValue(1, appState().playerIndex);
-  }
-}
-
-/**
  * Draw the idle main screen (2 lines, stable).
- * Called from main.cpp loop() when no LCDML menu is active.
- * Line 1: -><bank name>
- * Line 2: <sample name>       <player number>
+ * Line 1: -><bank name> or the base list
+ * Line 2: <sample name> or the base list
  *
  * Text lives in columns 0-16. Column 17 row 1 holds the player number
  * (inverted when locked); the peak meter always occupies columns 18-19.
@@ -85,11 +61,10 @@ inline void syncIdleEncoder1() {
  * via the customDisplayRefresh callback.
  */
 inline void idle_render() {
-  if (appState().menuActive)
+  if (ui().inMenu())
     return;
 
   idleRedrawFlag() = true;
-  syncIdleEncoder1();
   char line1[67];
   char line2[21];
   memset(line1, ' ', sizeof(line1) - 1);
@@ -98,10 +73,10 @@ inline void idle_render() {
   line1[20] = '\0';
   line2[20] = '\0';
 
-  bool selectingBank = appState().idleNavState == NAV_BANK_SELECT && banks().totalDirectories > 0;
-  bool selectingSample = appState().idleNavState == NAV_SAMPLE_SELECT &&
+  bool selectingBank = ui().navState() == NAV_BANK_SELECT && banks().totalDirectories > 0;
+  bool selectingSample = ui().navState() == NAV_SAMPLE_SELECT &&
                          banks().directoriesList[appState().numDirectory].numberFile > 0;
-  bool selectingBase = appState().idleNavState == NAV_PLAYER_SELECT;
+  bool selectingBase = ui().navState() == NAV_PLAYER_SELECT;
   bool selectingList = selectingBank || selectingSample || selectingBase;
   int itemCount = selectingBank
                     ? banks().totalDirectories
@@ -109,7 +84,7 @@ inline void idle_render() {
                                        : (selectingBase ? BASE_LIST_COUNT : 0));
   int selectedIndex = selectingBank
                         ? appState().numDirectory
-                        : (selectingSample ? appState().numFile : appState().baseListIndex);
+                        : (selectingSample ? appState().numFile : ui().baseListIndex());
   int firstVisibleIndex = selectingList ? (selectedIndex / 2) * 2 : 0;
 
   if (selectingBase) {
@@ -119,7 +94,7 @@ inline void idle_render() {
       char *displayLine = row == 0 ? line1 : line2;
       if (itemIndex < BASE_LIST_COUNT) {
         const char *name = BASE_LIST_ITEMS[itemIndex];
-        bool selected = itemIndex == appState().baseListIndex;
+        bool selected = itemIndex == ui().baseListIndex();
         size_t nameLength = strlen(name);
         if (nameLength > 16)
           nameLength = 16;
@@ -170,8 +145,8 @@ inline void idle_render() {
     // No scrollbar in default mode - text uses column 0
   }
 
-  // Columns 17-19 reserved for overlay/meter: col 17 row 0 = play indicator,
-  // col 17 row 1 = player number (drawn by overlay), cols 18-19 = peak meter
+  // Columns 17-19 reserved for overlay/meter: col 17 row 1 = player number
+  // (drawn by overlay), cols 18-19 = peak meter
   line1[17] = line1[18] = line1[19] = ' ';
   line2[17] = line2[18] = line2[19] = ' ';
 
@@ -188,7 +163,7 @@ inline void idle_render() {
  * every idle redraw).
  */
 inline void renderIdleOverlay() {
-  if (appState().menuActive)
+  if (ui().inMenu())
     return;
 
   // Skip ALL writes when idle state hasn't changed since last idle_render().
@@ -197,10 +172,10 @@ inline void renderIdleOverlay() {
     return;
   idleRedrawFlag() = false;
 
-  bool selectingBank = appState().idleNavState == NAV_BANK_SELECT && banks().totalDirectories > 0;
-  bool selectingSample = appState().idleNavState == NAV_SAMPLE_SELECT &&
+  bool selectingBank = ui().navState() == NAV_BANK_SELECT && banks().totalDirectories > 0;
+  bool selectingSample = ui().navState() == NAV_SAMPLE_SELECT &&
                          banks().directoriesList[appState().numDirectory].numberFile > 0;
-  bool selectingBase = appState().idleNavState == NAV_PLAYER_SELECT;
+  bool selectingBase = ui().navState() == NAV_PLAYER_SELECT;
   bool selectingList = selectingBank || selectingSample || selectingBase;
   int itemCount = selectingBank
                     ? banks().totalDirectories
@@ -208,7 +183,7 @@ inline void renderIdleOverlay() {
                                        : (selectingBase ? BASE_LIST_COUNT : 0));
   int selectedIndex = selectingBank
                         ? appState().numDirectory
-                        : (selectingSample ? appState().numFile : appState().baseListIndex);
+                        : (selectingSample ? appState().numFile : ui().baseListIndex());
 
   // Scrollbar at column 0 in list selection modes (shared helper, slots 0,1);
   // in default mode col 0 is text, so only the thumb cache is reset
@@ -220,7 +195,7 @@ inline void renderIdleOverlay() {
 
   // Draw player number at column 17 row 1 (inverted when locked)
   bool playerLocked =
-    (appState().idleNavState == NAV_BANK_SELECT || appState().idleNavState == NAV_SAMPLE_SELECT);
+    (ui().navState() == NAV_BANK_SELECT || ui().navState() == NAV_SAMPLE_SELECT);
   if (playerLocked) {
     // Redefine on every idle redraw: menu bars share slot 2 and may have
     // clobbered the glyph since the last idle screen
@@ -229,100 +204,6 @@ inline void renderIdleOverlay() {
     NervousSuperMother::getInstance()->writeChar(1, 17, (char)2);
   } else {
     NervousSuperMother::getInstance()->writeChar(1, 17, '0' + (appState().playerIndex + 1));
-  }
-}
-
-/**
- * Handle short press (click) on button 1.
- * PLAYER_SELECT: lock player -> BANK_SELECT
- * BANK_SELECT: lock bank -> SAMPLE_SELECT
- * SAMPLE_SELECT: load sample to locked player
- */
-inline void idleNavHandleShortPress() {
-  switch (appState().idleNavState) {
-  case NAV_PLAYER_SELECT:
-    appState().idleNavState = NAV_BANK_SELECT;
-    if (banks().totalDirectories > 0) {
-      NervousSuperMother::getInstance()->updateEncodeursMaxValue(1, banks().totalDirectories - 1);
-      NervousSuperMother::getInstance()->updateEncodeursValue(1, appState().numDirectory);
-    }
-    break;
-  case NAV_BANK_SELECT:
-    appState().idleNavState = NAV_SAMPLE_SELECT;
-    if (banks().directoriesList[appState().numDirectory].numberFile > 0) {
-      NervousSuperMother::getInstance()->updateEncodeursMaxValue(
-        1, banks().directoriesList[appState().numDirectory].numberFile - 1);
-      NervousSuperMother::getInstance()->updateEncodeursValue(1, appState().numFile);
-    }
-    break;
-  case NAV_SAMPLE_SELECT:
-    if (banks().directoriesList[appState().numDirectory].numberFile > 0) {
-      snprintf(banks().editableBank[appState().playerIndex],
-               sizeof(banks().editableBank[appState().playerIndex]), "%s%s/%s",
-               banks().sampleplayerBaseDir,
-               banks().directoriesList[appState().numDirectory].directory.c_str(),
-               banks().directoriesList[appState().numDirectory].files[appState().numFile].c_str());
-      if (appState().playerIndex < 4) {
-        load_sd_sample(appState().playerIndex);
-      }
-      settings.getData().player_index = appState().playerIndex;
-      settings.save();
-    }
-    // Stay in SAMPLE_SELECT - bank and player remain locked
-    idle_render();
-    break;
-  }
-  idle_render();
-}
-
-/**
- * Handle double press on button 1.
- * Goes back one level in the nav hierarchy:
- * SAMPLE_SELECT -> BANK_SELECT (unselect sample)
- * BANK_SELECT -> PLAYER_SELECT (unselect bank)
- * PLAYER_SELECT -> no action
- */
-inline void idleNavHandleDoublePress() {
-  clipLoadSpinnerStop();
-  switch (appState().idleNavState) {
-  case NAV_SAMPLE_SELECT:
-    appState().idleNavState = NAV_BANK_SELECT;
-    if (banks().totalDirectories > 0) {
-      NervousSuperMother::getInstance()->updateEncodeursMaxValue(1, banks().totalDirectories - 1);
-      NervousSuperMother::getInstance()->updateEncodeursValue(1, appState().numDirectory);
-    }
-    break;
-  case NAV_BANK_SELECT:
-    appState().idleNavState = NAV_PLAYER_SELECT;
-    NervousSuperMother::getInstance()->updateEncodeursMaxValue(1, 7);
-    NervousSuperMother::getInstance()->updateEncodeursValue(1, appState().playerIndex);
-    // Back on the base list: ENC1 navigates it again
-    NervousSuperMother::getInstance()->updateEncodeursMaxValue(0, BASE_LIST_MAX);
-    NervousSuperMother::getInstance()->updateEncodeursValue(0, appState().baseListIndex);
-    setPreviousMenuEncoder0(appState().baseListIndex);
-    break;
-  case NAV_PLAYER_SELECT:
-  default:
-    break;
-  }
-  idle_render();
-}
-
-/**
- * Handle long press on button 1.
- * Unlocks player and returns to PLAYER_SELECT from any locked state.
- */
-inline void idleNavHandleLongPress() {
-  if (appState().idleNavState == NAV_SAMPLE_SELECT || appState().idleNavState == NAV_BANK_SELECT) {
-    clipLoadSpinnerStop();
-    appState().idleNavState = NAV_PLAYER_SELECT;
-    NervousSuperMother::getInstance()->updateEncodeursMaxValue(1, 7);
-    NervousSuperMother::getInstance()->updateEncodeursValue(1, appState().playerIndex);
-    // Back on the base list: ENC1 navigates it again
-    NervousSuperMother::getInstance()->updateEncodeursMaxValue(0, BASE_LIST_MAX);
-    NervousSuperMother::getInstance()->updateEncodeursValue(0, appState().baseListIndex);
-    setPreviousMenuEncoder0(appState().baseListIndex);
-    idle_render();
   }
 }
 

@@ -25,79 +25,49 @@ MIDI_CREATE_DEFAULT_INSTANCE();
 #include "BankManager.h"
 // clang-format on
 
-bool hardwareParameterVisible = false;
-char hardwareParameterLabel[4] = {};
-char hardwareParameterValue[4] = {};
-unsigned long hardwareParameterChangedAt = 0;
-
-// Peak meter values for display refresh callback
+// Peak meter values for the display refresh callback
 uint8_t g_leftPeak = 0;
 uint8_t g_rightPeak = 0;
 
-void renderHardwareParameterOverlay() {
-  // Idle screen overlay: scrollbar at col 0, player number at col 17 row 1
+// Display refresh: the idle overlay (scrollbar, player number) plus the
+// always-on peak meter. There is no parameter overlay and no play indicator.
+void renderDisplayOverlay() {
   if (!ui().inMenu()) {
     renderIdleOverlay();
   }
 
   // Peak meter is ALWAYS displayed at the right end (cols 18 = L, 19 = R),
-  // in idle and menu modes alike. It owns CGRAM slots 4-7, so scrollbars
+  // in idle and menus alike. It owns CGRAM slots 4-7, so scrollbars
   // (slots 0,1) and menu bars (slots 2,3) never clobber its glyphs.
   drawDualPeakMeter(g_leftPeak, g_rightPeak);
-
-  if (hardwareParameterVisible && millis() - hardwareParameterChangedAt >= 500) {
-    hardwareParameterVisible = false;
-    if (!ui().inMenu()) {
-      lcd.setCursor(15, 0);
-      lcd.print("   ");
-      lcd.setCursor(15, 1);
-      lcd.print("   ");
-    }
-    return;
-  }
-
-  if (ui().inMenu() || !hardwareParameterVisible) {
-    return;
-  }
-
-  lcd.setCursor(15, 0);
-  lcd.print(hardwareParameterLabel);
-  lcd.setCursor(15, 1);
-  lcd.print(hardwareParameterValue);
 }
 
-void notifyHardwareParameter(int menuFunctionId, const char *label, const char *value,
-                             long encoderValue, int hardwarePlayer) {
-  if (ui().inMenu()) {
-    // Sync only when the hardware event targets the parameter the open page
-    // displays (the page id is stored in the UI context at menu transitions).
-    if (menuFunctionId < 0 || ui().activePageId() != menuFunctionId) {
-      return;
-    }
-    // Per-player pages (Players submenu + FX Send) only sync when the hardware
-    // control belongs to the same player group (0-3 vs 4-7) as the menu player
-    if (paramHasPlayerPage(menuFunctionId) && hardwarePlayer >= 0 &&
-        ((hardwarePlayer == 0 && appState().playerIndex >= 4) ||
-         (hardwarePlayer == 4 && appState().playerIndex < 4))) {
-      return;
-    }
-    appState().enc0Val = encoderValue;
-    // Keep the editing encoder's position in sync with the new value so the
-    // next turn does not jump back to a stale position. Only on value-editing
-    // pages (on player pages ENC2 is the player selector, not a value editor).
-    if (ui().contract().enc1 == ENC_ROLE_PAGE_VALUE) {
-      NervousSuperMother::getInstance()->updateEncodeursValue(1, encoderValue);
-    }
-    UI_menuRefreshHardwareParameter(menuFunctionId);
+void notifyHardwareParameter(int menuFunctionId, long encoderValue, int hardwarePlayer) {
+  if (!ui().inMenu()) {
+    // Idle screen: no parameter overlay (the page owns parameter display).
     return;
   }
 
-  memset(hardwareParameterLabel, ' ', 3);
-  memset(hardwareParameterValue, ' ', 3);
-  memcpy(hardwareParameterLabel, label, min(strlen(label), (size_t)3));
-  memcpy(hardwareParameterValue, value, min(strlen(value), (size_t)3));
-  hardwareParameterVisible = true;
-  hardwareParameterChangedAt = millis();
+  // Sync only when the hardware event targets the parameter the open page
+  // displays (the page id is stored in the UI context at menu transitions).
+  if (menuFunctionId < 0 || ui().activePageId() != menuFunctionId) {
+    return;
+  }
+  // Per-player pages (Players submenu + FX Send) only sync when the hardware
+  // control belongs to the same player group (0-3 vs 4-7) as the menu player
+  if (paramHasPlayerPage(menuFunctionId) && hardwarePlayer >= 0 &&
+      ((hardwarePlayer == 0 && appState().playerIndex >= 4) ||
+       (hardwarePlayer == 4 && appState().playerIndex < 4))) {
+    return;
+  }
+  appState().enc0Val = encoderValue;
+  // Keep the editing encoder's position in sync with the new value so the
+  // next turn does not jump back to a stale position. Only on value-editing
+  // pages (on player pages ENC2 is the player selector, not a value editor).
+  if (ui().contract().enc1 == ENC_ROLE_PAGE_VALUE) {
+    NervousSuperMother::getInstance()->updateEncodeursValue(1, encoderValue);
+  }
+  UI_menuRefreshHardwareParameter(menuFunctionId);
 }
 
 #define MASTER_VOLUME_MAX 1.0f
@@ -234,7 +204,7 @@ void setup() {
   }
 
   initLCDMenu();
-  NervousSuperMother::getInstance()->setCustomDisplayRefresh(renderHardwareParameterOverlay);
+  NervousSuperMother::getInstance()->setCustomDisplayRefresh(renderDisplayOverlay);
 
   // Jump to main screen (idle screen with nav state machine)
   LCDML.OTHER_jumpToFunc(UI_func_main_screen);

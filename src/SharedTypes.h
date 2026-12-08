@@ -41,8 +41,7 @@ struct PatchPlayerData {
   int sampleEnd = 100;      // 0-100 (%)
 };
 
-void notifyHardwareParameter(int menuFunctionId, const char *label, const char *value,
-                             long encoderValue, int hardwarePlayer = -1);
+void notifyHardwareParameter(int menuFunctionId, long encoderValue, int hardwarePlayer = -1);
 void loadPlayerPatchSamples(const char *const samplePaths[8],
                             const PatchPlayerData *playerData = nullptr);
 

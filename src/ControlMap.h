@@ -16,7 +16,6 @@
 #include <Arduino.h>
 #include <Audio.h>
 #include <EEPROM.h>
-#include <LiquidCrystal.h>
 
 #include "AppState.h"
 #include "BankManager.h"
@@ -273,7 +272,6 @@ inline ControlMapEntry activeMuxEntry(uint8_t ch) {
 // (src/Parameters.h). Reads/writes/formatting/ranges live there.
 // ============================================================
 
-extern LiquidCrystal lcd;
 extern AudioPlaySdWav *playsdwavs;
 
 inline int mapPlayerOf(ControlMapEntry e) {
@@ -302,10 +300,6 @@ inline void controlActionPlay(int player) {
   } else if (banks().editableBank[player][0] != '\0') {
     playsdwavs[player - 4].play(banks().editableBank[player]);
   }
-  if (!ui().inMenu()) {
-    lcd.setCursor(17, 0);
-    lcd.print("!");
-  }
 }
 
 inline void controlActionStop(int player) {
@@ -317,10 +311,6 @@ inline void controlActionStop(int player) {
       clip->stop();
   } else {
     playsdwavs[player - 4].stop();
-  }
-  if (!ui().inMenu()) {
-    lcd.setCursor(17, 0);
-    lcd.print(" ");
   }
 }
 

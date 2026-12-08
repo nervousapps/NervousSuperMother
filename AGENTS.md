@@ -29,7 +29,7 @@ authoritative domain language and system rules.
 │   ├── UiContext.h             # pure: Screen identity + control-contract derivation (ui())
 │   ├── UiContext.cpp           # wiring: LCDML callbacks, encoder contract, nav machine
 │   ├── AppState.h              # appState() singleton (raw data: playerIndex, enc0Val, patch loading)
-│   ├── SharedTypes.h           # Directories, IdleNavState, LoadingAnimation, shared fn decls
+│   ├── SharedTypes.h           # Directories, LoadingAnimation, PatchPlayerData, shared fn decls
 │   ├── Settings.h/.cpp         # AppSettings EEPROM block (addr 0) + typed accessors
 │   ├── BankManager.h           # banks() singleton: SD bank listing + editableBank paths
 │   ├── SamplePlayer.h          # clip loading, patch apply, MIDI, setupSampleplayer()
@@ -118,8 +118,8 @@ authoritative domain language and system rules.
   `inMenu`/`activePageId`/`navState`/`baseListIndex` and the encoder contract.
   Do not reintroduce `LCDML.FUNC_getID()` polls outside `UiContext.cpp`, and
   do not program encoder ranges outside `applyEncoderContract()`.
-- **Global mutable state**: `appState()`, `controlMap()`, `banks()`, `settings`
-  singletons plus LCD/CGRAM redraw caches in `display_utils.h`.
+- **Global mutable state**: `appState()` (raw data), `controlMap()`, `banks()`,
+  `settings` singletons plus the redraw caches in `display_covenant.h`.
 - **Display covenant** (`src/display_covenant.h`, ADR-0003): all glyph drawing
   (meter, scrollbar, bars, player number) goes through `LcdWriter` and the
   `GlyphSlot` registry — cols 18-19 and CGRAM 4-7 are the meter, col 0 and
@@ -129,6 +129,9 @@ authoritative domain language and system rules.
   idle screen.
 - **No bounds checks**: handlers trust `inputIndex`; out-of-range prints a
   Serial warning only.
+- **No parameter overlay, no play indicator**: the idle screen does not echo
+  hardware parameter changes and does not mark playing clips (user decision).
+  Parameter display lives on the parameter pages.
 - **Host tests exist for the pure modules**: `pio test -e native` runs Unity
   tests for the parameter table, formatters, conversions and page maps
   (`test/test_parameters/`). Target-only wiring (audio/settings/LCD) is not

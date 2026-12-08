@@ -99,11 +99,15 @@ _Avoid_: mode (there are no modes), UI state (too generic)
   CVs everything. The Overview entries inside Players/Effects/Inputs submenus
   only view the effective map (page map for sliders while a page is open).
 - **Peak meter is always at the right end.** Columns 18 (L) and 19 (R) of the
-  20x2 LCD always show the dual peak meter, in idle and menu modes, drawn every
-  display refresh from `renderHardwareParameterOverlay()`. It owns CGRAM slots
-  4-7; scrollbars use slots 0-1, menu bars and the idle inverted player number
-  use slots 2-3. All other content stays within columns 0-17 (idle player
-  number and clip spinner at col 17, play "!" indicator at col 17 row 0).
+  20x2 LCD always show the dual peak meter, in idle and menus, drawn every
+  display refresh from `renderDisplayOverlay()`. It owns CGRAM slots 4-7;
+  scrollbars use slots 0-1, value/pan bars use slots 2-3 (slot 2 is shared
+  with the idle inverted player number, redefined on every idle redraw).
+  All other content stays within columns 0-17: the idle player number and the
+  clip-load spinner share col 17 row 1 (the spinner steals it during a load
+  and restores it after); col 17 row 0 is free. There is no parameter overlay
+  and no play indicator. These rules are code in `src/display_covenant.h` and
+  host-tested in `test/test_display_covenant`.
 - **Lists: scrollbar on the left, selection = uppercase.** Every list (base
   screen, LCDML menus, control-map pages) draws a scrollbar at column 0
   (shared `drawLeftScrollbar()`, CGRAM slots 0-1) and shows the selected row

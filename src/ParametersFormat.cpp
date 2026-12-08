@@ -118,7 +118,10 @@ long paramEncoderFromNormalized(ParamId id, float normalized) {
   const ParamDef *def = paramDef(id);
   if (!def)
     return 0;
-  return def->encoderMin + (long)(clamp01(normalized) * (def->encoderMax - def->encoderMin));
+  // Round (not truncate): truncation loses a step on round-trips, e.g. 1.0 s
+  // -> 0.18367 -> 999 ms instead of 1000 ms (caught by the host tests).
+  return def->encoderMin +
+         (long)(clamp01(normalized) * (def->encoderMax - def->encoderMin) + 0.5f);
 }
 
 void paramFormat(ParamId id, float normalized, char *buf, uint8_t size) {

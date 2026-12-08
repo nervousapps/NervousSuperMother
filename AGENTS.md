@@ -22,7 +22,10 @@ authoritative domain language and system rules.
 ├── platformio.ini              # build: env:teensy41, ArduinoJson, LCDMenuLib2, USB_MIDI_AUDIO_SERIAL
 ├── src/                        # firmware: entry, sample player, effects, audio wiring
 │   ├── main.cpp                # setup()/loop(), control-map dispatcher registration
-│   ├── ControlMap.h            # persisted control map, page slider maps, applyMenuParameter, dispatchers
+│   ├── ControlMap.h            # persisted control map + dispatchers over the parameter table
+│   ├── Parameters.h            # pure parameter model: ParamId, ParamDef, page-map descriptors
+│   ├── ParametersFormat.cpp    # pure: kParams table, formatters, conversions, page-map generator
+│   ├── Parameters.cpp          # target wiring: per-param read/write, paramApply, clipForPlayer
 │   ├── AppState.h              # appState() singleton (UI/nav/patch-loading state)
 │   ├── SharedTypes.h           # Directories, IdleNavState, LoadingAnimation, shared fn decls
 │   ├── Settings.h/.cpp         # AppSettings EEPROM block (addr 0) + typed accessors
@@ -48,7 +51,7 @@ authoritative domain language and system rules.
 │   ├── display/DisplayDriver.h # real driver: line diffing, scrolling, CGRAM batching
 │   └── hardware/               # pin map + per-input-type readers (all wired in)
 ├── docs/adr/                   # architecture decision records (see README.md)
-├── test/                       # placeholder only — no tests configured yet
+├── test/test_parameters/       # host Unity tests + target-wiring stubs (env:native)
 ├── .codegraph/                 # generated codegraph index (not source)
 ├── .omo/                       # session scaffolding (not source)
 ├── .reports/                   # generated reports (not source)
@@ -104,19 +107,22 @@ authoritative domain language and system rules.
   with French suffixes; callback typedefs PascalCase+`Callback`.
 
 ## ANTI-PATTERNS (THIS PROJECT)
-- **Parallel parameter paths**: one parameter is applied/formatted in
-  `applyMenuParameter` (ControlMap.h), the `UI_func_*` pages,
-  `UI_menuRefreshHardwareParameter`, `UI_menuSelectPlayer`, and
-  `loadPlayerPatchSamples`. Being consolidated into `src/Parameters.{h,cpp}`
-  (see `docs/adr/ADR-0001-...`).
+- **Parallel parameter paths**: the parameter table (`src/Parameters.h` +
+  `ParametersFormat.cpp` + `Parameters.cpp`, see `docs/adr/ADR-0001`) owns
+  ranges/format/application for hardware dispatchers and patches. The
+  `UI_func_*` pages and `UI_menuRefreshHardwareParameter` still carry their
+  own copies — being collapsed into one shared page callback.
 - **Global mutable state**: `appState()`, `controlMap()`, `banks()`, `settings`
   singletons plus LCD/CGRAM redraw caches in `display_utils.h`.
 - **Two display write paths**: `DisplayDriver`'s buffered/diff path (idle
   screen) vs ~100 direct `lcd.*` writes (menus, overlays).
 - **No bounds checks**: handlers trust `inputIndex`; out-of-range prints a
   Serial warning only.
-- **No unit tests yet**: `test/README` is a placeholder; `platformio.ini`
-  defines no test env (a native host env for the pure modules is planned).
+- **Host tests exist for the pure modules**: `pio test -e native` runs Unity
+  tests for the parameter table, formatters, conversions and page maps
+  (`test/test_parameters/`). Target-only wiring (audio/settings/LCD) is not
+  host-testable; `test/*/param_wiring_stubs.cpp` satisfies the table's fn
+  pointers on the host.
 - **EEPROM layout is load-bearing**: `AppSettings` (addr 0) and `ControlMap`
   (addr 512) are persisted verbatim. Do not reorder/resize fields; the
   `reservedPanLegacy` bytes in `AppSettings` exist to keep the layout stable.
@@ -134,9 +140,9 @@ authoritative domain language and system rules.
 
 ## COMMANDS
 ```bash
-pio run                  # build
+pio run                  # build (teensy41 only; default_envs)
 pio run -t upload        # flash
-pio test                 # not configured yet (no test env)
+pio test -e native       # host unit tests for the pure modules
 clang-format -i src/ lib/  # format
 ```
 

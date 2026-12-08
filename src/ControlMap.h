@@ -235,78 +235,17 @@ inline void saveControlMap() {
 // PAGE SLIDER MAPS — a mapping page overrides all 10 sliders while open
 // ============================================================
 
+// Effective page slider map, generated from the descriptors in
+// src/ParametersFormat.cpp. The 11 hand-written arrays that used to live here
+// are the oracle in test/test_parameters (byte-identical, proven on host).
 inline const ControlMapEntry *pageSliderMapFor(uint8_t functionId) {
-  // Player pages: S1-8 = param for P1-P8, S9-10 none
-  static const ControlMapEntry mapVol[10] = {{4, 0}, {4, 1}, {4, 2}, {4, 3},  {4, 4},
-                                             {4, 5}, {4, 6}, {4, 7}, {0, -1}, {0, -1}};
-  static const ControlMapEntry mapPan[10] = {{5, 0}, {5, 1}, {5, 2}, {5, 3},  {5, 4},
-                                             {5, 5}, {5, 6}, {5, 7}, {0, -1}, {0, -1}};
-  static const ControlMapEntry mapSpd[10] = {{6, 0}, {6, 1}, {6, 2}, {6, 3},  {6, 4},
-                                             {6, 5}, {6, 6}, {6, 7}, {0, -1}, {0, -1}};
-  // Loop start/end pages: pairs of LST/LND for P1-P4
-  static const ControlMapEntry mapLoopSE[10] = {{7, 0}, {8, 0}, {7, 1}, {8, 1},  {7, 2},
-                                                {8, 2}, {7, 3}, {8, 3}, {0, -1}, {0, -1}};
-  // Crossfade / loop-enabled: P1-P4 on S1-4
-  static const ControlMapEntry mapXfd[10] = {{9, 0},  {9, 1},  {9, 2},  {9, 3},  {0, -1},
-                                             {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}};
-  static const ControlMapEntry mapLop[10] = {{10, 0}, {10, 1}, {10, 2}, {10, 3}, {0, -1},
-                                             {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}};
-  // Sample start/end pages: pairs of STA/END for P1-P4
-  static const ControlMapEntry mapStaEnd[10] = {{11, 0}, {12, 0}, {11, 1}, {12, 1}, {11, 2},
-                                                {12, 2}, {11, 3}, {12, 3}, {0, -1}, {0, -1}};
-  static const ControlMapEntry mapCve[10] = {{13, 0}, {13, 1}, {13, 2}, {13, 3}, {13, 4},
-                                             {13, 5}, {13, 6}, {13, 7}, {0, -1}, {0, -1}};
-  // Reverb pages: S1=TIM S2=LVL S3=DMP S4=SND
-  static const ControlMapEntry mapReverb[10] = {{16, -1}, {17, -1}, {18, -1}, {19, -1}, {0, -1},
-                                                {0, -1},  {0, -1},  {0, -1},  {0, -1},  {0, -1}};
-  // Input pages
-  static const ControlMapEntry mapInGain[10] = {{20, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1},
-                                                {0, -1},  {0, -1}, {0, -1}, {0, -1}, {0, -1}};
-  static const ControlMapEntry mapI2sVol[10] = {{21, -1}, {22, -1}, {20, -1}, {0, -1}, {0, -1},
-                                                {0, -1},  {0, -1},  {0, -1},  {0, -1}, {0, -1}};
-  static const ControlMapEntry mapI2sSend[10] = {{22, -1}, {21, -1}, {0, -1}, {0, -1}, {0, -1},
-                                                 {0, -1},  {0, -1},  {0, -1}, {0, -1}, {0, -1}};
-  static const ControlMapEntry mapUsbVol[10] = {{23, -1}, {24, -1}, {0, -1}, {0, -1}, {0, -1},
-                                                {0, -1},  {0, -1},  {0, -1}, {0, -1}, {0, -1}};
-  static const ControlMapEntry mapUsbSend[10] = {{24, -1}, {23, -1}, {0, -1}, {0, -1}, {0, -1},
-                                                 {0, -1},  {0, -1},  {0, -1}, {0, -1}, {0, -1}};
-  switch (functionId) {
-  case 4:
-    return mapVol;
-  case 5:
-    return mapPan;
-  case 6:
-    return mapSpd;
-  case 7:
-  case 8:
-    return mapLoopSE;
-  case 9:
-    return mapXfd;
-  case 10:
-    return mapLop;
-  case 11:
-  case 12:
-    return mapStaEnd;
-  case 13:
-    return mapCve;
-  case 16:
-  case 17:
-  case 18:
-  case 19:
-    return mapReverb;
-  case 20:
-    return mapInGain;
-  case 21:
-    return mapI2sVol;
-  case 22:
-    return mapI2sSend;
-  case 23:
-    return mapUsbVol;
-  case 24:
-    return mapUsbSend;
-  default:
+  static ControlMapEntry entries[10];
+  ParamTarget targets[10];
+  if (!paramPageSliderMap(functionId, targets))
     return nullptr;
-  }
+  for (uint8_t i = 0; i < 10; i++)
+    entries[i] = {targets[i].target, targets[i].player};
+  return entries;
 }
 
 // Effective entry for slider s: page map while a mapping page is open,

@@ -77,4 +77,11 @@ void initLCDMenu(void) {
   // Encoder events go straight to the UI context (see UiContext.cpp)
   dev->setHandleEncoderChange(0, [](byte inputIndex, long value) { ui().onBaseEncoder(value); });
   dev->setHandleEncoderChange(1, [](byte inputIndex, long value) { ui().onMenuEncoder(value); });
+
+  // Program the base-screen contract at boot. This must not rely on
+  // OTHER_jumpToFunc(UI_func_main_screen): that function is not a registered
+  // menu element, so the jump is a no-op and ENC1 kept its default range of 0
+  // (dead until the first menu round-trip).
+  ui().applyEncoderContract();
+  setPreviousMenuEncoder0(ui().baseListIndex());
 }

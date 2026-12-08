@@ -206,8 +206,7 @@ void setup() {
   initLCDMenu();
   NervousSuperMother::getInstance()->setCustomDisplayRefresh(renderDisplayOverlay);
 
-  // Jump to main screen (idle screen with nav state machine)
-  LCDML.OTHER_jumpToFunc(UI_func_main_screen);
+  // Draw the base screen (list + idle nav state machine)
   idle_render();
 
   // Control map dispatchers: every mux channel, switch, trigger and CV is

@@ -106,7 +106,6 @@ void UiContext::exitToBase() {
   menuEditorFunction = _LCDML_NO_FUNC;
   applyEncoderContract();
   previousMenuEncoder0 = baseListIndex_;
-  LCDML.OTHER_jumpToFunc(UI_func_main_screen);
   idle_render();
 }
 

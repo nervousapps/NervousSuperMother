@@ -615,29 +615,6 @@ void UI_func_midi_channel(uint8_t param) {
 }
 
 // ============================================================
-// Main Screen FUNC - idle screen with nav state machine
-// Button/encoder handling is in lcdml_menu_control()
-// ============================================================
-
-void UI_func_main_screen(uint8_t param) {
-  if (LCDML.FUNC_setup()) {
-    // Base screen: the context programs both encoders from the screen contract
-    ui().applyEncoderContract();
-    setPreviousMenuEncoder0(ui().baseListIndex());
-    idle_render();
-  }
-
-  if (LCDML.FUNC_loop()) {
-    // Navigation is handled in lcdml_menu_control()
-    // Just update display if needed
-  }
-
-  if (LCDML.FUNC_close()) {
-    // Clean up if needed
-  }
-}
-
-// ============================================================
 // Control map UI — Slides view + per-control customization
 // Slider routing is context-driven (page map vs user map), see ControlMap.h
 // ============================================================

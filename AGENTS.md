@@ -34,7 +34,8 @@ authoritative domain language and system rules.
 │   ├── BankManager.h           # banks() singleton: SD bank listing + editableBank paths
 │   ├── SamplePlayer.h          # clip loading, patch apply, MIDI, setupSampleplayer()
 │   ├── idle_render.h           # base-screen render + overlay + clip spinner (drawing only)
-│   ├── display_utils.h         # scrollbar + dual peak meter (CGRAM helpers)
+│   ├── display_covenant.h      # pure: layout covenant, GlyphSlot registry, glyph helpers
+│   ├── display_utils.h         # LcdWriter target adapter (lcdOut()) + no-arg wrappers
 │   ├── EffectsProcessor.h      # apply* audio functions + initFxAudioObjects()
 │   ├── AudioConnections.h      # shared Audio objects (sgtl5000, i2s1/2, masterMix, USB, peak)
 │   ├── SamplePlayerAudioConnections.h
@@ -119,8 +120,13 @@ authoritative domain language and system rules.
   do not program encoder ranges outside `applyEncoderContract()`.
 - **Global mutable state**: `appState()`, `controlMap()`, `banks()`, `settings`
   singletons plus LCD/CGRAM redraw caches in `display_utils.h`.
-- **Two display write paths**: `DisplayDriver`'s buffered/diff path (idle
-  screen) vs ~100 direct `lcd.*` writes (menus, overlays).
+- **Display covenant** (`src/display_covenant.h`, ADR-0003): all glyph drawing
+  (meter, scrollbar, bars, player number) goes through `LcdWriter` and the
+  `GlyphSlot` registry — cols 18-19 and CGRAM 4-7 are the meter, col 0 and
+  slots 0-1 the scrollbar, slots 2-3 the bars (slot 2 shared with the idle
+  player number). Host-tested in `test/test_display_covenant`. Menus still
+  write text directly to `lcd`; `DisplayDriver`'s buffered path serves the
+  idle screen.
 - **No bounds checks**: handlers trust `inputIndex`; out-of-range prints a
   Serial warning only.
 - **Host tests exist for the pure modules**: `pio test -e native` runs Unity
@@ -161,8 +167,9 @@ clang-format -i src/ lib/  # format
   4 and callbacks receive `abs(raw)/4`. Any UI code that programs encoder
   ranges must respect this encoding.
 - `display/Display.h` only declares the global `LiquidCrystal lcd`.
-  `DisplayDriver.h` is the real driver (batching, double-width, scrolling,
-  line diffing); only the idle screen uses its buffered path today.
+  `DisplayDriver.h` is the real driver (batching, scrolling, line diffing);
+  only the idle screen uses its buffered path today. `display/LcdWriter.h` is
+  the output seam used by the covenant helpers and their host tests.
 - The custom freeverb implementation contains TODOs for moving a data table to
   a separate file and scaling room-size/damping parameter ranges.
 - EXTMEM clips: 4 clips × 7600 samples × 256 B ≈ 7.5 MB (within 8 MB PSRAM);

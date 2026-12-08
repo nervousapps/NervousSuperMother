@@ -35,31 +35,18 @@ static void setMenuEncoder0(long maxValue, long value) {
 
 // Row 1 layout: bar at cols 0-13, value label at cols 14-17.
 // Cols 18-19 always show the peak meter; player identity is in the row 0 title.
+// Bars go through the display covenant (slots 2-3), never the global lcd.
 static void drawMenuValueBar(byte percent, const char *valueLabel, bool playerScoped = false) {
-  if (percent > 100)
-    percent = 100;
-
-  // Horizontal scrollbar: track + thumb (slots 2,3), thumb moves left/right
   (void)playerScoped;
-  NervousSuperMother::getInstance()->drawProgressbar(percent, 14);
-  lcd.setCursor(14, 1);
-  lcd.print("    ");
-  lcd.setCursor(14, 1);
-  lcd.print(valueLabel);
+  drawValueBar(percent, 14);
+  lcdOut().printAt(1, 14, "    ");
+  lcdOut().printAt(1, 14, valueLabel);
 }
 
 static void drawMenuPanBar(byte percent, const char *valueLabel) {
-  if (percent > 100)
-    percent = 100;
-
-  // Horizontal scrollbar with center-origin: track + vertical bar thumb (slots 2,3)
-  // percent: 0 = full left, 50 = center, 100 = full right
-  NervousSuperMother::getInstance()->drawPanBar(percent, 14);
-
-  lcd.setCursor(14, 1);
-  lcd.print("    ");
-  lcd.setCursor(14, 1);
-  lcd.print(valueLabel);
+  drawPanBar(percent, 14);
+  lcdOut().printAt(1, 14, "    ");
+  lcdOut().printAt(1, 14, valueLabel);
 }
 
 // ============================================================

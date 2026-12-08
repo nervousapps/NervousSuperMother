@@ -18,6 +18,7 @@ MIDI_CREATE_DEFAULT_INSTANCE();
 #include "menu/MenuInit.h"
 #include "ControlMap.h"
 #include "EffectsProcessor.h"
+#include "display_utils.h"
 #include "UiContext.h"
 #include "idle_render.h"
 #include "AppState.h"
@@ -226,10 +227,9 @@ void setup() {
 
   setupEffectsProcessor();
 
-  // Boot animation: progress bar using setup_progressbar characters for 1.5s
-  setup_progressbar(lcd);
+  // Boot animation: value bar through the display covenant
   for (int i = 0; i <= 100; i++) {
-    NervousSuperMother::getInstance()->drawProgressbar(i);
+    drawValueBar((byte)i);
     delay(1);
   }
 

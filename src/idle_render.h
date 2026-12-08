@@ -193,18 +193,11 @@ inline void renderIdleOverlay() {
     drawLeftScrollbar(0, 0);
   }
 
-  // Draw player number at column 17 row 1 (inverted when locked)
+  // Player number at column 17 row 1 (inverted when locked); slot 2 is shared
+  // with the menu bars and redefined on every idle redraw (the covenant).
   bool playerLocked =
     (ui().navState() == NAV_BANK_SELECT || ui().navState() == NAV_SAMPLE_SELECT);
-  if (playerLocked) {
-    // Redefine on every idle redraw: menu bars share slot 2 and may have
-    // clobbered the glyph since the last idle screen
-    NervousSuperMother::getInstance()->defineCustomChar(2,
-                                                        inverted_numbers[appState().playerIndex]);
-    NervousSuperMother::getInstance()->writeChar(1, 17, (char)2);
-  } else {
-    NervousSuperMother::getInstance()->writeChar(1, 17, '0' + (appState().playerIndex + 1));
-  }
+  drawIdlePlayerNumber(appState().playerIndex, playerLocked);
 }
 
 // EXTMEM clip-load spinner state

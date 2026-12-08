@@ -70,8 +70,6 @@ public:
   void updateEncodeursValue(byte inputIndex, long encoderValue);
   void updateLine(byte line_nb, String line);
   void refreshDisplay(bool force = false);
-  void drawProgressbar(byte percent, byte barWidth = 20);
-  void drawPanBar(byte percent, byte barWidth = 20);
   void allocateBarChars();
   void defineCustomChar(byte slot, const byte bitmap[8]);
   void beginCustomCharBatch();
@@ -252,14 +250,6 @@ inline void NervousSuperMother::updateLine(byte line_nb, String line) {
 
 inline void NervousSuperMother::refreshDisplay(bool force) {
   this->displayDriver->refreshDisplay(force);
-}
-
-inline void NervousSuperMother::drawProgressbar(byte percent, byte barWidth) {
-  this->displayDriver->drawProgressbar(percent, barWidth);
-}
-
-inline void NervousSuperMother::drawPanBar(byte percent, byte barWidth) {
-  this->displayDriver->drawPanBar(percent, barWidth);
 }
 
 inline void NervousSuperMother::allocateBarChars() {

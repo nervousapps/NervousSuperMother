@@ -30,9 +30,9 @@ struct AppSettings {
   // Player volumes (0-100%, default 50%)
   int8_t playerVolume[8];
 
-  // Pan settings (0.0-1.0 mapped to 0-1023)
-  uint16_t player1Pan; // Default: 512 (0.5f)
-  uint16_t player2Pan; // Default: 512 (0.5f)
+  // Legacy player1Pan/player2Pan: still read by the v1->v5 migration below.
+  // Kept so the persisted EEPROM layout (addr 0) does not shift.
+  uint16_t reservedPanLegacy[2];
 
   // Speed floor for CV modulation (0.0-5.0 mapped to 0-65535)
   uint16_t speedMin1; // Default: 13107 (1.0f)
@@ -75,8 +75,8 @@ struct AppSettings {
     }
 
     // Pan defaults to center (0.5f = 512)
-    player1Pan = 512;
-    player2Pan = 512;
+    reservedPanLegacy[0] = 512;
+    reservedPanLegacy[1] = 512;
     for (int i = 0; i < 8; i++) {
       playerPan[i] = 512;
     }
@@ -134,8 +134,8 @@ public:
     } else if (data.version == 1 || data.version == 2) {
       if (data.version == 1) {
         for (int i = 0; i < 4; i++) {
-          data.playerPan[i] = data.player1Pan;
-          data.playerPan[i + 4] = data.player2Pan;
+          data.playerPan[i] = data.reservedPanLegacy[0];
+          data.playerPan[i + 4] = data.reservedPanLegacy[1];
         }
       }
       for (int i = 0; i < 8; i++) {
@@ -193,20 +193,6 @@ public:
   // ============================================================
 
   // Pan: 0.0-1.0 <-> uint16_t 0-1023
-  float getPlayer1Pan() const {
-    return data.player1Pan / 1023.0f;
-  }
-  void setPlayer1Pan(float value) {
-    data.player1Pan = (uint16_t)constrain(value * 1023.0f, 0.0f, 1023.0f);
-  }
-
-  float getPlayer2Pan() const {
-    return data.player2Pan / 1023.0f;
-  }
-  void setPlayer2Pan(float value) {
-    data.player2Pan = (uint16_t)constrain(value * 1023.0f, 0.0f, 1023.0f);
-  }
-
   float getPlayerPan(int index) const {
     if (index < 0 || index >= 8)
       return 0.5f;

@@ -200,8 +200,6 @@ static void menuEncoder0Changed(byte inputIndex, long value) {
 // ENC2 (encoder 1): navigation/editing inside menus; idle nav state machine
 // (player select / bank select / sample select) on the base screen
 static void menuEncoder1Changed(byte inputIndex, long value) {
-  appState().enc1Val = value;
-
   if (appState().menuActive) {
     uint8_t functionId = LCDML.FUNC_getID();
     if (functionId != _LCDML_NO_FUNC) {

@@ -5,9 +5,10 @@ optional SuperDaddyBoard addon. Provides analog switches, muxed sliders/pots,
 digital push-buttons, rotary encoders, trigger/gate inputs, CV inputs, a master
 volume pot, an SGTL5000 codec, a PT8211 stereo DAC, and a 20x2 character LCD.
 
-The firmware supports two UI modes that are toggled by SW3 (switch 2): SamplePlayer
-mode and Effects mode. Sample-player audio remains active in both modes — only
-the control handler set is swapped.
+The firmware drives one unified UI: an LCDMenuLib2 menu over a base screen and
+parameter pages, with every hardware control routed through the persisted
+control map. Sample-player audio and the effects chain are both always active —
+there is no mode toggle.
 
 ## Language
 
@@ -18,13 +19,15 @@ digital inputs, codec, DAC, and LCD. In code, the singleton instance of the
 _Avoid_: motherboard (ambiguous with the physical PCB), device
 
 **SamplePlayer mode**:
-The UI mode where encoders, sliders, pots, CVs, switches, and triggers control
-sample playback, loop points, speed, and volume for up to 8 sample players.
+The sample-player domain: encoders, sliders, pots, CVs, switches, and triggers
+control sample playback, loop points, speed, and volume for up to 8 sample
+players. (Historical name; there is no longer a separate UI mode.)
 _Avoid_: sample-player mode, SP mode
 
 **Effects mode**:
-The UI mode where the same hardware controls configure a stereo effects chain
-(bitcrusher, biquad, delay, chorus, etc.) fed from the line input.
+The effects domain: the stereo effects chain (reverb, sends, input gains) fed
+from the line input, USB input, and sample-player send. (Historical name; there
+is no longer a separate UI mode.)
 _Avoid_: FX mode, effects mode
 
 **Clip**:
@@ -56,11 +59,16 @@ _Avoid_: input, control (too generic)
 
 ## Rules
 
-- **Two modes, one device.** SamplePlayer and Effects modes share the same
-  `NervousSuperMother` singleton and the same audio hardware; only the handler
-  set differs.
-- **Clips live in EXTMEM.** A Clip is loaded by playing a WAV file as both input
-  and recorded output, capturing the audio into EXTMEM for low-latency playback.
+- **One unified handler set.** All hardware controls (mux channels, switches,
+  triggers, CVs) are routed through the persisted control map dispatchers
+  registered in `main.cpp`; encoders and buttons are handled by the LCDML menu
+  layer. There is no SW3 mode toggle. Sample-player audio and the effects chain
+  are active simultaneously.
+- **Clips live in EXTMEM.** A Clip is loaded by `WavClipLoader`
+  (`src/custom-objects/wav_clip_loader.h`), which reads the WAV file from the
+  SD card, resamples it in software to the audio rate, and writes it directly
+  into EXTMEM for low-latency playback. Players 0-3 play EXTMEM clips; players
+  4-7 stream WAV files from SD.
 - **Control map.** Every hardware control (15 mux channels, 3 switches, 2 triggers,
   4 CVs = 24 entries) is assigned a target parameter + optional player in a map
   persisted to its own EEPROM block (addr 512, magic `0x4E4D`) — `src/ControlMap.h`.

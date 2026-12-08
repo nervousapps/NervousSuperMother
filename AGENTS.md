@@ -9,34 +9,46 @@
 
 NervousSuperMother is Teensy 4.1 Eurorack firmware built with Arduino and
 PlatformIO, with an optional SuperDaddyBoard add-on. The `NervousSuperMother`
-singleton owns hardware I/O. SW3 (switch 2) switches between SamplePlayer and
-Effects UI modes; the audio graph stays active and only the control handlers
-change. Read `CONTEXT.md` first for authoritative domain language and system
-rules.
+singleton owns hardware I/O scheduling (mux scan, per-type input readers) and
+the LCD driver. The UI is one unified LCDMenuLib2 menu over a base screen and
+parameter pages; there is no mode toggle. Every hardware control is routed
+through the persisted control map (`src/ControlMap.h`), and sample-player audio
+and the effects chain are both always active. Read `CONTEXT.md` first for
+authoritative domain language and system rules.
 
 ## STRUCTURE
 ```
 {root}/
-├── platformio.ini              # build: env:teensy41, ArduinoJson, USB_MIDI_AUDIO_SERIAL
+├── platformio.ini              # build: env:teensy41, ArduinoJson, LCDMenuLib2, USB_MIDI_AUDIO_SERIAL
 ├── src/                        # firmware: entry, sample player, effects, audio wiring
-│   ├── main.cpp                # setup()/loop(), SW3 mode toggle, handler re-registration
-│   ├── SamplePlayer.h          # SamplePlayer mode (794 lines)
-│   ├── EffectsMenu.h           # Effects mode UI
-│   ├── EffectsProcessor.h      # Effects audio init
-│   ├── AudioConnections.h      # shared Audio objects (sgtl5000, i2s1/2, pt8211, masterMix)
+│   ├── main.cpp                # setup()/loop(), control-map dispatcher registration
+│   ├── ControlMap.h            # persisted control map, page slider maps, applyMenuParameter, dispatchers
+│   ├── AppState.h              # appState() singleton (UI/nav/patch-loading state)
+│   ├── SharedTypes.h           # Directories, IdleNavState, LoadingAnimation, shared fn decls
+│   ├── Settings.h/.cpp         # AppSettings EEPROM block (addr 0) + typed accessors
+│   ├── BankManager.h           # banks() singleton: SD bank listing + editableBank paths
+│   ├── SamplePlayer.h          # clip loading, patch apply, MIDI, setupSampleplayer()
+│   ├── idle_render.h           # base-screen render + idle nav press handlers + clip spinner
+│   ├── display_utils.h         # scrollbar + dual peak meter (CGRAM helpers)
+│   ├── EffectsProcessor.h      # apply* audio functions + initFxAudioObjects()
+│   ├── AudioConnections.h      # shared Audio objects (sgtl5000, i2s1/2, masterMix, USB, peak)
 │   ├── SamplePlayerAudioConnections.h
 │   ├── EffectProcessorAudioConnections.h
-│   ├── config.h                # STUB — config_t for unused AudioEffectModulatedDelay
-│   ├── display_utils.h         # LCD helpers (progress bar)
-│   ├── main_utils.h
-│   └── custom-objects/         # custom Audio Library effects + EXTMEM clip objects
+│   ├── main_utils.h            # MIDI_CHANNEL, chipSelect, DEBUG cpu monitor
+│   ├── menu/                   # LCDMenuLib2 layer
+│   │   ├── MenuDefinition.h    # LCDML_add tree (ids are persisted control-map targets)
+│   │   ├── MenuInit.h/.cpp     # LCDML object, display/control callbacks, encoder+button wiring
+│   │   └── MenuCallbacks.h/.cpp# UI_func_* pages, refresh/select-player, patch + control-map editors
+│   └── custom-objects/         # play_clip.h, record_clip.h, wav_clip_loader.h,
+│                               # effect_freeverbf.*, AudioUtility.h, CustomAudioObjects.h
 ├── lib/NervousSuperMother/     # private PlatformIO library (deep+ LDF)
-│   ├── NervousSuperMother.h    # singleton god-class (~556 lines), 7 input-type dispatch
+│   ├── NervousSuperMother.h    # singleton facade (~289 lines): input clock + reader/display forwarding
 │   ├── library.json            # library manifest; deps: ResponsiveAnalogRead, Bounce, Encoder, LiquidCrystal
-│   ├── display/                # LCD driver (covered here)
-│   └── hardware/               # pin map and extracted per-input-type readers
-├── docs/adr/                   # architecture decision records (ADR-0001: input readers)
-├── test/                       # placeholder only — no tests configured
+│   ├── display/Display.h       # only declares the global LiquidCrystal lcd
+│   ├── display/DisplayDriver.h # real driver: line diffing, scrolling, CGRAM batching
+│   └── hardware/               # pin map + per-input-type readers (all wired in)
+├── docs/adr/                   # architecture decision records (see README.md)
+├── test/                       # placeholder only — no tests configured yet
 ├── .codegraph/                 # generated codegraph index (not source)
 ├── .omo/                       # session scaffolding (not source)
 ├── .reports/                   # generated reports (not source)
@@ -50,32 +62,36 @@ rules.
 ## WHERE TO LOOK
 | Task | Location | Notes |
 |------|----------|-------|
-| Audio object wiring | src/AudioConnections.h | sgtl5000 codec, I2S, PT8211 DAC, USB audio, `masterMixL/R`, `samplemixL/R`, input amps |
-| Entry point / mode toggle | src/main.cpp | `setup()`, `loop()`, `sw3ModeHandler()` |
-| Sample player mode | src/SamplePlayer.h | 8 players, EXTMEM clips, SD banks, MIDI triggers |
-| Effects mode | src/EffectsMenu.h, src/EffectsProcessor.h | reverb time/level/damping/send |
+| Audio object wiring | src/AudioConnections.h | sgtl5000 codec, I2S, USB audio, `masterMixL/R`, `samplemixL/R`, input amps |
+| Entry point | src/main.cpp | `setup()`, `loop()`, `applySettingsToAudio()`, `notifyHardwareParameter()` |
+| Hardware control routing | src/ControlMap.h | `muxDispatch`/`switchDispatch`/`triggerDispatch*`/`cvDispatch`, `applyMenuParameter` |
+| Parameter pages | src/menu/MenuCallbacks.cpp | `UI_func_*`, `UI_menuRefreshHardwareParameter`, `UI_menuSelectPlayer` |
+| Menu tree + input wiring | src/menu/MenuDefinition.h, src/menu/MenuInit.cpp | LCDML ids double as control-map target ids |
+| Sample player / clips | src/SamplePlayer.h, src/custom-objects/ | `load_sd_sample`, `loadPlayerPatchSamples`, `WavClipLoader`, `AudioPlayClip` |
+| Effects audio | src/EffectsProcessor.h | `applyReverb*`/`applySend`/`applyI2s2*`/`applyUsb*` + init |
 | Hardware I/O singleton | lib/NervousSuperMother/NervousSuperMother.h | `init()`, `update()`, `setHandle*()` |
-| Input readers (not wired in) | lib/NervousSuperMother/hardware/ | `InputScanner` and per-type adapters; inline dispatch remains active |
-| EXTMEM clip objects | src/custom-objects/ | `play_clip`, `record_clip`, `record_sample` |
+| Input readers | lib/NervousSuperMother/hardware/ | `MuxReader`, `EncoderReader`, `ButtonReader`, `CVReader`, etc. — all wired in |
 | Domain language/rules | CONTEXT.md | terminology + project rules (authoritative) |
 
 ## CODE MAP
-| Symbol | Type | Location | Refs | Role |
-|--------|------|----------|------|------|
-| NervousSuperMother | class | lib/NervousSuperMother/NervousSuperMother.h:19 | 1 | hardware I/O singleton (god-class) |
-| setup | fn | src/main.cpp:78 | entry | Arduino entry: codec, SD, settings, AudioMemory, device, samples, effects, SW3 toggle |
-| loop | fn | src/main.cpp:145 | entry | MIDI read + `device->update()` |
-| sw3ModeHandler | fn | src/main.cpp:21 | 1 | toggles SamplePlayer ↔ Effects; re-registers handlers (audio stays up) |
-| init | fn | lib/NervousSuperMother/NervousSuperMother.h:149 | 1 (main.cpp) | copies input-slot tags, sets up controls + LCD |
-| sampleplay | fn | src/SamplePlayer.h:103 | 1 | trigger callback: plays clip by slot |
-| initSpHandlers | fn | src/SamplePlayer.h:730 | 1 (setupSampleplayer) | registers SamplePlayer-mode handlers |
-| setupSampleplayer | fn | src/SamplePlayer.h:787 | 1 (setup) | initSpBanks + initSpAudioObjects + initSpHandlers |
-| update | fn | lib/NervousSuperMother/NervousSuperMother.h:179 | 1 (main.cpp) | input-clock scanner |
+| Symbol | Type | Location | Role |
+|--------|------|----------|------|
+| setup | fn | src/main.cpp | Arduino entry: codec, SD, settings, control map, audio, LCDML, dispatchers |
+| loop | fn | src/main.cpp | MIDI read + `device->update()` + `LCDML.loop()` + peak/loading updates |
+| applyMenuParameter | fn | src/ControlMap.h | core parameter application (audio + settings + notify) |
+| muxDispatch / cvDispatch | fn | src/ControlMap.h | control-map dispatchers registered in `setup()` |
+| load_sd_sample | fn | src/SamplePlayer.h | starts a non-blocking `WavClipLoader` load into EXTMEM |
+| loadPlayerPatchSamples | fn | src/SamplePlayer.h | applies a patch's per-player parameters + queues clip loads |
+| updateLoadingAnimation | fn | src/SamplePlayer.h | drives the loader, applies patch params on completion |
+| initLCDMenu / lcdml_menu_control | fn | src/menu/MenuInit.cpp | LCDML setup + encoder/button callbacks |
+| UI_func_* | fn | src/menu/MenuCallbacks.cpp | per-page FUNC_setup/loop/close callbacks |
+| idle_render / renderIdleOverlay | fn | src/idle_render.h | base-screen text + overlay (scrollbar, player number) |
+| update / readCurrentInput | fn | lib/NervousSuperMother/NervousSuperMother.h | input-clock scanner + per-type dispatch |
 
 ## CONVENTIONS
 - **Build**: PlatformIO (`platformio.ini`), env `teensy41`, framework `arduino`,
-  flag `-D TEENSY_OPT_FASTEST`, lib dep `bblanchon/ArduinoJson@^6.21.2`,
-  `build_flags = -DUSB_MIDI_AUDIO_SERIAL`.
+  flag `-D TEENSY_OPT_FASTEST`, lib deps `bblanchon/ArduinoJson@^6.21.2` and
+  `jomelo/LCDMenuLib2@^2.2.8`, `build_flags = -DUSB_MIDI_AUDIO_SERIAL`.
 - **Formatting**: `.clang-format` (LLVM-based, C++11). 2-space indent, no tabs,
   100-column limit, same-line braces, right pointer alignment, case-sensitive
   include sorting. Run `clang-format -i src/ lib/` before merging.
@@ -88,52 +104,55 @@ rules.
   with French suffixes; callback typedefs PascalCase+`Callback`.
 
 ## ANTI-PATTERNS (THIS PROJECT)
-- **God-class dispatch**: `NervousSuperMother.h` (~556 lines) uses a switch on 7
-  input-slot type tags in `readCurrentInput()`. Extracted per-type readers exist
-  but are **not wired in**.
-- **Parallel implementations**: until the readers are wired, input logic lives
-  twice (inline methods + the unused readers); keep them consistent by hand.
-- **Heap leaks (known)**: `ButtonReader`/`EncoderReader` heap-allocate per slot.
-- **Global mutable state**: `SamplePlayer.h` globals (`editableBank`,
-  `directoriesList`).
-- **Dead stub**: `src/config.h` defines `config_t` for an
-  `AudioEffectModulatedDelay` that is never instantiated.
+- **Parallel parameter paths**: one parameter is applied/formatted in
+  `applyMenuParameter` (ControlMap.h), the `UI_func_*` pages,
+  `UI_menuRefreshHardwareParameter`, `UI_menuSelectPlayer`, and
+  `loadPlayerPatchSamples`. Being consolidated into `src/Parameters.{h,cpp}`
+  (see `docs/adr/ADR-0001-...`).
+- **Global mutable state**: `appState()`, `controlMap()`, `banks()`, `settings`
+  singletons plus LCD/CGRAM redraw caches in `display_utils.h`.
+- **Two display write paths**: `DisplayDriver`'s buffered/diff path (idle
+  screen) vs ~100 direct `lcd.*` writes (menus, overlays).
 - **No bounds checks**: handlers trust `inputIndex`; out-of-range prints a
   Serial warning only.
-- **No unit tests**: `test/README` is a placeholder; `platformio.ini` defines no
-  test env.
+- **No unit tests yet**: `test/README` is a placeholder; `platformio.ini`
+  defines no test env (a native host env for the pure modules is planned).
+- **EEPROM layout is load-bearing**: `AppSettings` (addr 0) and `ControlMap`
+  (addr 512) are persisted verbatim. Do not reorder/resize fields; the
+  `reservedPanLegacy` bytes in `AppSettings` exist to keep the layout stable.
 
 ## UNIQUE STYLES
-- **Two modes, one device**: SW3 toggles SamplePlayer vs Effects; the audio
-  graph stays up — handlers are re-registered, not the audio (see
-  `sw3ModeHandler`).
-- **Type-tag dispatch**: inputs reach `init()` as a `controls[]` array of tags
-  (0=switch … 6=volume); the scanner iterates and dispatches by tag.
-- **EXTMEM clips**: clips are recorded through the codec/DAC then played back
-  from external PSRAM (`extmem_malloc`) — never SD-streamed during playback.
+- **One unified handler set**: there is no mode toggle; mux/switch/trigger/CV
+  dispatchers are registered once in `setup()` and read the active control map
+  at call time. A menu page with a slider map overrides SLIDE1-10 while open.
+- **Type-tag dispatch**: inputs reach `NervousSuperMother::init()` as a
+  `controls[]` array of tags (0=switch … 6=volume); the scanner iterates and
+  dispatches by tag to the per-type readers.
+- **EXTMEM clips**: `WavClipLoader` reads WAV from SD, resamples in software,
+  and writes EXTMEM directly. Players 0-3 play EXTMEM clips; players 4-7 stream
+  WAV from SD (`playsdwavs`).
 
 ## COMMANDS
 ```bash
 pio run                  # build
 pio run -t upload        # flash
-pio test                 # not configured (no tests)
+pio test                 # not configured yet (no test env)
 clang-format -i src/ lib/  # format
 ```
 
 ## NOTES
-- The extracted readers implement `InputScanner` methods `read(typeIndex)`,
-  `reset()`, and `getValue(typeIndex)`. The next integration step is to create
-  one adapter per type in `init()`, route `setHandle*()` through the adapters,
-  and replace the inline `readCurrentInput()` switch before deleting duplicate
-  reader logic.
-- `ButtonReader` and `EncoderReader` allocate per-slot objects without freeing
-  them. `CVReader` applies a `value < 940` deadzone, and the encoder reader
-  resets its value after `getValue()`.
-- `display/Display.h` is the legacy free-function/global-`lcd` API;
-  `display/DisplayDriver.h` supports batching, double-width, and scrolling text.
-  Prefer `DisplayDriver` for new code.
-- Custom freeverb and plate-reverb implementations contain TODOs for moving a
-  data table to a separate file and scaling room-size/damping parameter ranges.
+- The per-type readers in `lib/NervousSuperMother/hardware/` are the actual
+  input implementation (wired into `NervousSuperMother::readCurrentInput()`);
+  there is no second inline dispatch to keep in sync. They own their arrays
+  and free them in their destructors.
+- `EncoderReader` quantizes to 4 detents: `setMaxValue`/`setValue` multiply by
+  4 and callbacks receive `abs(raw)/4`. Any UI code that programs encoder
+  ranges must respect this encoding.
+- `display/Display.h` only declares the global `LiquidCrystal lcd`.
+  `DisplayDriver.h` is the real driver (batching, double-width, scrolling,
+  line diffing); only the idle screen uses its buffered path today.
+- The custom freeverb implementation contains TODOs for moving a data table to
+  a separate file and scaling room-size/damping parameter ranges.
 - EXTMEM clips: 4 clips × 7600 samples × 256 B ≈ 7.5 MB (within 8 MB PSRAM);
   banks are directories under `/SAMPLES/` on the SD card.
 - `.codegraph/`, `.omo/`, `.reports/`, `.scratch/`, `.vscode/` are working

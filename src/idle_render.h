@@ -233,33 +233,6 @@ inline void renderIdleOverlay() {
 }
 
 /**
- * Handle encoder 1 changes for the idle nav state machine.
- * @param delta +1 for CW, -1 for CCW
- */
-inline void idleNavHandleEncoder(int8_t delta) {
-  switch (appState().idleNavState) {
-  case NAV_PLAYER_SELECT:
-    appState().playerIndex = (appState().playerIndex + delta + 8) % 8;
-    break;
-  case NAV_BANK_SELECT:
-    if (banks().totalDirectories > 0) {
-      appState().numDirectory =
-        (appState().numDirectory + delta + banks().totalDirectories) % banks().totalDirectories;
-      appState().numFile = 0;
-    }
-    break;
-  case NAV_SAMPLE_SELECT:
-    if (banks().directoriesList[appState().numDirectory].numberFile > 0) {
-      appState().numFile =
-        (appState().numFile + delta + banks().directoriesList[appState().numDirectory].numberFile) %
-        banks().directoriesList[appState().numDirectory].numberFile;
-    }
-    break;
-  }
-  idle_render();
-}
-
-/**
  * Handle short press (click) on button 1.
  * PLAYER_SELECT: lock player -> BANK_SELECT
  * BANK_SELECT: lock bank -> SAMPLE_SELECT

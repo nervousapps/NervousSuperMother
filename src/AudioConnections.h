@@ -31,7 +31,6 @@
 AudioControlSGTL5000 sgtl5000_1;
 AudioOutputI2S i2s1;            // Main stereo output (I2S1 / codec)
 AudioInputI2S i2s2;             // Line input (I2S2)
-AudioOutputPT8211_2 pt8211_2_1; // PT8211 DAC output (stereo)
 
 // Master mixers — combine four buses:
 //   channel 0: sample player (main_amplifier_L/R)
@@ -82,11 +81,5 @@ AudioConnection masterMixL_to_peak_L(input_amplifier_L, 0, peak_L, 0);
 AudioConnection masterMixR_to_peak_R(input_amplifier_R, 0, peak_R, 0);
 AudioConnection masterMixL_to_i2s1(input_amplifier_L, 0, i2s1, 0);
 AudioConnection masterMixR_to_i2s1(input_amplifier_R, 0, i2s1, 1);
-
-// ============================================================
-// NOTE: PT8211 DAC (pt8211_2_1) is reserved for the effects
-// processor. Its input connections are established dynamically
-// in the effects chain builder, not hard-wired here.
-// ============================================================
 
 #endif

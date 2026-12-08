@@ -17,7 +17,7 @@ MIDI_CREATE_DEFAULT_INSTANCE();
 #include "Settings.h"
 #include "menu/MenuInit.h"
 #include "ControlMap.h"
-#include "EffectsMenu.h"
+#include "EffectsProcessor.h"
 #include "idle_render.h"
 #include "AppState.h"
 #include "BankManager.h"

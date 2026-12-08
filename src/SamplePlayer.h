@@ -5,7 +5,6 @@
 #include "Arduino.h"
 #include "AudioConnections.h"
 #include "BankManager.h"
-#include "SamplePlayerScreens.h"
 #include "Settings.h"
 #include "SharedTypes.h"
 #include "custom-objects/wav_clip_loader.h"
@@ -16,22 +15,6 @@
 #include <NervousSuperMother.h>
 
 extern void applySend(float);
-
-// Replacement for screenManager->getShiftModifiers()
-// SW2 (switch 0) = bit 0, SW3 (switch 1) = bit 4
-static uint8_t g_shiftModifiers = 0;
-inline uint8_t getShiftModifiers() {
-  return g_shiftModifiers;
-}
-inline void setShiftModifiers(uint8_t sw2, uint8_t sw3) {
-  g_shiftModifiers = sw2 | (sw3 << 4);
-}
-inline uint8_t getSw2() {
-  return g_shiftModifiers & 0x0F;
-}
-inline uint8_t getSw3() {
-  return (g_shiftModifiers >> 4) & 0x0F;
-}
 
 #ifndef DEVICE
 #define DEVICE
@@ -69,7 +52,6 @@ AudioPlayClip *getPatchPlayerClip(byte playerIndex);
 
 void load_sd_sample(long clipIndex) {
   appState().loadingClipIndex = clipIndex;
-  appState().loadingRetryCount = 0;
   AudioPlayClip *clip = getPatchPlayerClip(clipIndex);
   if (clip)
     clip->stop();
@@ -219,41 +201,6 @@ void loadPlayerPatchSamples(const char *const samplePaths[8], const void *player
 // Hardware control -> parameter routing now lives in the persisted control
 // map (ControlMap.h): sliders/pots via muxDispatch, triggers, CVs and
 // switches via their dispatchers, all registered in main.cpp.
-/** File browser state machine */
-static byte fileBrowserLevel = 0; // 0 = directory, 1 = file
-
-void spFileBrowserUp() {
-  if (fileBrowserLevel == 1) {
-    fileBrowserLevel = 0;
-  }
-}
-
-void spFileBrowserConfirm() {
-  if (fileBrowserLevel == 0) {
-    // Enter directory
-    if (banks().directoriesList[appState().numDirectory].numberFile > 0) {
-      fileBrowserLevel = 1;
-      appState().numFile = 0;
-    }
-  } else {
-    // Select file
-    snprintf(banks().editableBank[appState().playerIndex],
-             sizeof(banks().editableBank[appState().playerIndex]), "%s%s/%s",
-             banks().sampleplayerBaseDir,
-             banks().directoriesList[appState().numDirectory].directory.c_str(),
-             banks().directoriesList[appState().numDirectory].files[appState().numFile].c_str());
-    if (!banks().hasSD || !SD.exists(banks().editableBank[appState().playerIndex])) {
-      NervousSuperMother::getInstance()->updateLine(1, "! No sample file !");
-      return;
-    }
-    if (appState().playerIndex < 4) {
-      load_sd_sample(appState().playerIndex);
-    }
-    settings.getData().player_index = appState().playerIndex;
-    settings.save();
-  }
-}
-
 /** Non-blocking loading animation update */
 void updateLoadingAnimation() {
   if (!appState().loadingAnimation.active || appState().loadingClipIndex < 0)
@@ -262,8 +209,6 @@ void updateLoadingAnimation() {
   appState().sampleClipLoader.update();
   if (appState().sampleClipLoader.isFinished()) {
     if (appState().sampleClipLoader.wasSuccessful()) {
-      appState().sampleLoadSuccess = true;
-      appState().sampleLoadSuccessTimer = 0;
       // Set the clip on the AudioPlayClip object
       AudioPlayClip *clip = getPatchPlayerClip(appState().loadingClipIndex);
       if (clip) {
@@ -328,34 +273,6 @@ void OnNoteOn(byte channel, byte note, byte velocity) {
       }
     }
   }
-}
-
-/** CV handler */
-void onCV(byte inputIndex, unsigned int value, int diffToPrevious) {
-  Serial.print("CV : ");
-  Serial.println(inputIndex);
-  switch (inputIndex) {
-  case 0:
-    playclip1.setSpeed(constrain(settings.getSpeedMin1() +
-                                   (1.0f - value / 1024.0f) * (5.0f - settings.getSpeedMin1()),
-                                 settings.getSpeedMin1(), 5.0f));
-    break;
-
-  case 1:
-    playclip2.setSpeed(constrain(settings.getSpeedMin2() +
-                                   (1.0f - value / 1024.0f) * (5.0f - settings.getSpeedMin2()),
-                                 settings.getSpeedMin2(), 5.0f));
-    break;
-
-  case 2:
-    playclip3.setSpeed(constrain((1.0f - value / 1024.0f) * 5.0f, 0.0f, 5.0f));
-    break;
-
-  case 3:
-    playclip4.setSpeed(constrain((1.0f - value / 1024.0f) * 5.0f, 0.0f, 5.0f));
-    break;
-  }
-  settings.save();
 }
 
 /** Setup sample player handlers (MIDI; hardware controls via control map) */

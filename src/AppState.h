@@ -8,7 +8,6 @@ class AppState {
 public:
   // Encoder values
   long enc0Val = 0;
-  long enc1Val = 0;
 
   // Menu/UI state
   bool menuActive = false;
@@ -28,23 +27,9 @@ public:
   int numDirectory = 0;
   int numFile = 0;
 
-  // SamplePlayer mode state
-  int sampleplayerStateEnc0 = 0;
-  int sampleplayerStateEnc1 = 1;
-
-  // Encoder/navigation state
-  long enc0Value = 0;
-  bool inverted = false;
-
-  // File browser level (0 = directory, 1 = file)
-  byte fileBrowserLevel = 0;
-
   // Non-blocking sample loading state
   long loadingClipIndex = -1;
-  int loadingRetryCount = 0;
-  bool sampleLoadSuccess = false;
   LoadingAnimation loadingAnimation = {0, 0, false};
-  elapsedMillis sampleLoadSuccessTimer;
   WavClipLoader sampleClipLoader;
 
   // Patch sample loading

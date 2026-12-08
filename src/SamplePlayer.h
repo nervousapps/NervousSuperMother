@@ -5,6 +5,7 @@
 #include "Arduino.h"
 #include "AudioConnections.h"
 #include "BankManager.h"
+#include "Parameters.h"
 #include "Settings.h"
 #include "SharedTypes.h"
 #include "custom-objects/wav_clip_loader.h"
@@ -48,11 +49,9 @@ void applyPan(byte playerIndex, float pan) {
 // Per-player amplifier gain (default 5), restored on player select, persisted per player
 // (playerVolume, playerLoop removed - use settings.getPlayerVolume()/settings.getPlayerPan())
 
-AudioPlayClip *getPatchPlayerClip(byte playerIndex);
-
 void load_sd_sample(long clipIndex) {
   appState().loadingClipIndex = clipIndex;
-  AudioPlayClip *clip = getPatchPlayerClip(clipIndex);
+  AudioPlayClip *clip = clipForPlayer(clipIndex);
   if (clip)
     clip->stop();
   bool started = appState().sampleClipLoader.begin(banks().editableBank[clipIndex],
@@ -71,28 +70,13 @@ void load_sd_sample(long clipIndex) {
   clipLoadSpinnerStart();
 }
 
-AudioPlayClip *getPatchPlayerClip(byte playerIndex) {
-  switch (playerIndex) {
-  case 0:
-    return &playclip1;
-  case 1:
-    return &playclip2;
-  case 2:
-    return &playclip3;
-  case 3:
-    return &playclip4;
-  default:
-    return nullptr;
-  }
-}
-
 void loadNextPatchSample() {
   while (appState().nextPatchSampleIndex < 4) {
     byte playerIndex = appState().nextPatchSampleIndex++;
     if (appState().patchSamplePaths[playerIndex][0] == '\0')
       continue;
 
-    AudioPlayClip *clip = getPatchPlayerClip(playerIndex);
+    AudioPlayClip *clip = clipForPlayer(playerIndex);
     clip->stop();
     load_sd_sample(playerIndex);
     return;
@@ -151,7 +135,7 @@ void loadPlayerPatchSamples(const char *const samplePaths[8], const void *player
       float speed = data.speed / 100.0f;
       if (playerIndex < 4) {
         settings.setSpeedMin1(speed);
-        AudioPlayClip *clip = getPatchPlayerClip(playerIndex);
+        AudioPlayClip *clip = clipForPlayer(playerIndex);
         if (clip)
           clip->setSpeed(speed);
       } else {
@@ -171,7 +155,7 @@ void loadPlayerPatchSamples(const char *const samplePaths[8], const void *player
       settings.setPlayerCvEnabled(playerIndex, data.cvEnabled);
 
       // Apply immediately to existing clip if already loaded
-      AudioPlayClip *existingClip = getPatchPlayerClip(playerIndex);
+      AudioPlayClip *existingClip = clipForPlayer(playerIndex);
       if (existingClip && existingClip->getClipLength() > 0) {
         existingClip->setStartPoint(data.sampleStart / 100.0f);
         existingClip->setEndPoint(data.sampleEnd / 100.0f);
@@ -210,7 +194,7 @@ void updateLoadingAnimation() {
   if (appState().sampleClipLoader.isFinished()) {
     if (appState().sampleClipLoader.wasSuccessful()) {
       // Set the clip on the AudioPlayClip object
-      AudioPlayClip *clip = getPatchPlayerClip(appState().loadingClipIndex);
+      AudioPlayClip *clip = clipForPlayer(appState().loadingClipIndex);
       if (clip) {
         clip->setClip(recordclips[appState().loadingClipIndex].getClip(),
                       appState().sampleClipLoader.lengthBlocks());
@@ -265,7 +249,7 @@ void OnNoteOn(byte channel, byte note, byte velocity) {
     byte playerIndex = note;
     if (banks().editableBank[playerIndex][0] != '\0') {
       if (playerIndex < 4) {
-        AudioPlayClip *clip = getPatchPlayerClip(playerIndex);
+        AudioPlayClip *clip = clipForPlayer(playerIndex);
         clip->play();
       } else {
         if (playerIndex == 4 && banks().editableBank[4][0] != '\0')

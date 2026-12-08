@@ -1264,7 +1264,7 @@ void UI_func_reverb_level(uint8_t param) {
   static long lastEncVal = -1;
 
   if (LCDML.FUNC_setup()) {
-    setMenuEncoder0(255, (long)(settings.getFxReverbLevel() * 255)); // 0-1.0 mapped to 0-255
+    setMenuEncoder0(510, (long)(settings.getFxReverbLevel() * 255)); // 0.0-2.0 mapped to 0-510
     lastEncVal = appState().enc0Val;
     lcd.clear();
     lcd.setCursor(0, 0);
@@ -1779,8 +1779,9 @@ static uint8_t validTargetCount = 0;
 static void buildValidTargets(uint8_t controlIndex) {
   validTargetCount = 0;
   for (uint8_t i = 0; i < CONTROL_TARGET_COUNT; i++) {
-    if (targetValidForControl(controlIndex, CONTROL_TARGET_LIST[i]))
-      validTargets[validTargetCount++] = CONTROL_TARGET_LIST[i];
+    uint8_t target = kParams[i].id;
+    if (targetValidForControl(controlIndex, target))
+      validTargets[validTargetCount++] = target;
   }
 }
 

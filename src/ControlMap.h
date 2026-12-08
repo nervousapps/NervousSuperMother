@@ -20,25 +20,11 @@
 
 #include "AppState.h"
 #include "BankManager.h"
+#include "Parameters.h"
 #include "Settings.h"
 #include "SharedTypes.h"
 #include "custom-objects/play_clip.h"
 #include "menu/MenuInit.h"
-
-// Effect ranges (guarded: EffectsProcessor.h / MenuCallbacks.cpp define
-// the same macros in their own translation units)
-#ifndef REVERB_TIME_MIN
-#define REVERB_TIME_MIN 0.1f
-#endif
-#ifndef REVERB_TIME_MAX
-#define REVERB_TIME_MAX 5.0f
-#endif
-#ifndef LEVEL_MAX
-#define LEVEL_MAX 2.0f
-#endif
-#ifndef INPUT_GAIN_MAX
-#define INPUT_GAIN_MAX 5.0f
-#endif
 
 // ============================================================
 // EEPROM PERSISTENCE — separate block from AppSettings (addr 0)
@@ -123,60 +109,18 @@ inline bool targetIsAction(uint8_t t) {
   return t == TARGET_PLAY || t == TARGET_STOP;
 }
 inline bool targetIsBoolean(uint8_t t) {
-  return t == 10 || t == 13;
+  const ParamDef *def = paramDef((ParamId)t);
+  return def && (def->flags & PARAM_BOOLEAN);
 }
 inline bool targetIsPlayerScoped(uint8_t t) {
-  return t >= 1 && t <= 13;
+  const ParamDef *def = paramDef((ParamId)t);
+  return def && (def->flags & PARAM_MAP_PLAYER);
 }
 
-// 3-char labels for display
+// 3-char labels for display (owned by the parameter table)
 inline const char *paramLabel3(uint8_t target) {
-  switch (target) {
-  case 1:
-    return "PLY";
-  case 2:
-    return "STP";
-  case 4:
-    return "VOL";
-  case 5:
-    return "PAN";
-  case 6:
-    return "SPD";
-  case 7:
-    return "LST";
-  case 8:
-    return "LND";
-  case 9:
-    return "XFD";
-  case 10:
-    return "LOP";
-  case 11:
-    return "STA";
-  case 12:
-    return "END";
-  case 13:
-    return "CVE";
-  case 16:
-    return "TIM";
-  case 17:
-    return "LVL";
-  case 18:
-    return "DMP";
-  case 19:
-    return "SND";
-  case 20:
-    return "ING";
-  case 21:
-    return "I2S";
-  case 22:
-    return "I2S";
-  case 23:
-    return "USB";
-  case 24:
-    return "USB";
-  default:
-    return "---";
-  }
+  const ParamDef *def = paramDef((ParamId)target);
+  return def ? def->label3 : "---";
 }
 
 // Short control name: S1-S10, P1-P5, SW1-3, T1-2, CV1-4 (buf >= 4 bytes)
@@ -214,10 +158,9 @@ inline void controlLabel(uint8_t controlIndex, char *buf) {
   buf[3] = '\0';
 }
 
-// Selectable targets in the customization menu: none, actions, params
-#define CONTROL_TARGET_COUNT 22
-static const uint8_t CONTROL_TARGET_LIST[CONTROL_TARGET_COUNT] = {
-  0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 16, 17, 18, 19, 20, 21, 22, 23, 24};
+// Selectable targets in the customization menu = the parameter table, in row
+// order (none, actions, player params, global params). See kParams.
+#define CONTROL_TARGET_COUNT PARAM_COUNT
 
 // Which targets can actually be mapped to a control (dispatchers ignore the
 // rest): sliders/pots = continuous + boolean params (no actions);
@@ -230,56 +173,10 @@ inline bool targetValidForControl(uint8_t controlIndex, uint8_t target) {
   return true;
 }
 
-// Full parameter names for the mapping list (fits the 17-char text area)
+// Full parameter names for the mapping list (owned by the parameter table)
 inline const char *paramName(uint8_t target) {
-  switch (target) {
-  case 0:
-    return "none";
-  case 1:
-    return "play";
-  case 2:
-    return "stop";
-  case 4:
-    return "volume";
-  case 5:
-    return "pan";
-  case 6:
-    return "speed";
-  case 7:
-    return "loop start";
-  case 8:
-    return "loop end";
-  case 9:
-    return "loop xfade";
-  case 10:
-    return "loop enable";
-  case 11:
-    return "sample start";
-  case 12:
-    return "sample end";
-  case 13:
-    return "cv enable";
-  case 16:
-    return "reverb time";
-  case 17:
-    return "reverb level";
-  case 18:
-    return "reverb damping";
-  case 19:
-    return "fx send";
-  case 20:
-    return "input gain";
-  case 21:
-    return "i2s2 volume";
-  case 22:
-    return "i2s2 fx send";
-  case 23:
-    return "usb volume";
-  case 24:
-    return "usb fx send";
-  default:
-    return "---";
-  }
+  const ParamDef *def = paramDef((ParamId)target);
+  return def ? def->name : "---";
 }
 
 // ============================================================
@@ -432,218 +329,23 @@ inline ControlMapEntry activeMuxEntry(uint8_t ch) {
 }
 
 // ============================================================
-// PARAMETER APPLICATION — core of the former slide1_* handlers
+// PARAMETER APPLICATION — one entry point over the parameter table
+// (src/Parameters.h). Reads/writes/formatting/ranges live there.
 // ============================================================
 
 extern LiquidCrystal lcd;
-extern AudioAmplifier *amplifiers;
 extern AudioPlaySdWav *playsdwavs;
-extern AudioPlayClip playclip1;
-extern AudioPlayClip playclip2;
-extern AudioPlayClip playclip3;
-extern AudioPlayClip playclip4;
-extern void applyPan(byte playerIndex, float pan);
-extern void applyReverbTime(float);
-extern void applyReverbLevel(float);
-extern void applyReverbDamping(float);
-extern void applySend(float);
-extern void applyInputGain(float);
-extern void applyI2s2Volume(float);
-extern void applyI2s2FxSend(float);
-extern void applyUsbVolume(float);
-extern void applyUsbFxSend(float);
-
-// Clip players 0-3 only; players 4-7 stream from SD (no clip params)
-inline AudioPlayClip *clipForPlayer(int player) {
-  switch (player) {
-  case 0:
-    return &playclip1;
-  case 1:
-    return &playclip2;
-  case 2:
-    return &playclip3;
-  case 3:
-    return &playclip4;
-  default:
-    return nullptr;
-  }
-}
 
 inline int mapPlayerOf(ControlMapEntry e) {
   return (e.player >= 0) ? e.player : (int)appState().playerIndex;
 }
-
 // Apply a parameter target. normalized = 0..1 (mux: value/127, CV: value/1023).
+// All scaling, owner access, formatting and persistence live in the parameter
+// table (src/Parameters.h); this wrapper only resolves the selected player.
 inline void applyMenuParameter(uint8_t functionId, int player, float normalized) {
   if (player < 0)
     player = (int)appState().playerIndex;
-  if (player > 7)
-    player = 7;
-  normalized = constrain(normalized, 0.0f, 1.0f);
-  char displayValue[6];
-
-  switch (functionId) {
-  case 4: { // Volume 0-100%
-    int v = constrain((int)(normalized * 100.0f), 0, 100);
-    settings.setPlayerVolume(player, (float)v);
-    amplifiers[player].gain(v / 10.0f);
-    snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)v);
-    notifyHardwareParameter(4, "VOL", displayValue, v, player);
-    break;
-  }
-  case 5: { // Pan 0-1
-    applyPan(player, normalized);
-    settings.setPlayerPan(player, normalized);
-    snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(normalized * 100));
-    notifyHardwareParameter(5, "PAN", displayValue, (long)(normalized * 100), player);
-    break;
-  }
-  case 6: { // Speed 0-5x (P5-8 share speedMin2, no per-clip effect)
-    float speed = normalized * 5.0f;
-    if (player < 4) {
-      settings.setSpeedMin1(speed);
-      AudioPlayClip *clip = clipForPlayer(player);
-      if (clip)
-        clip->setSpeed(speed);
-    } else {
-      settings.setSpeedMin2(speed);
-    }
-    snprintf(displayValue, sizeof(displayValue), "%.1f", speed);
-    notifyHardwareParameter(6, "SPD", displayValue, (long)(speed * 100), player);
-    break;
-  }
-  case 7: { // Loop start
-    AudioPlayClip *clip = clipForPlayer(player);
-    if (!clip)
-      break;
-    clip->setLoopStartPoint(normalized);
-    snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(normalized * 100));
-    notifyHardwareParameter(7, "LST", displayValue, (long)(normalized * 100), player);
-    break;
-  }
-  case 8: { // Loop end
-    AudioPlayClip *clip = clipForPlayer(player);
-    if (!clip)
-      break;
-    clip->setLoopEndPoint(normalized);
-    snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(normalized * 100));
-    notifyHardwareParameter(8, "LND", displayValue, (long)(normalized * 100), player);
-    break;
-  }
-  case 9: { // Loop crossfade
-    AudioPlayClip *clip = clipForPlayer(player);
-    if (!clip)
-      break;
-    clip->setLoopCrossFade(normalized);
-    snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(normalized * 100));
-    notifyHardwareParameter(9, "XFD", displayValue, (long)(normalized * 100), player);
-    break;
-  }
-  case 10: { // Loop enabled
-    AudioPlayClip *clip = clipForPlayer(player);
-    if (!clip)
-      break;
-    bool enabled = normalized >= 0.5f;
-    clip->loop(enabled);
-    snprintf(displayValue, sizeof(displayValue), "%s", enabled ? "ON" : "OFF");
-    notifyHardwareParameter(10, "LOP", displayValue, enabled ? 1 : 0, player);
-    break;
-  }
-  case 11: { // Sample start
-    AudioPlayClip *clip = clipForPlayer(player);
-    if (!clip)
-      break;
-    clip->setStartPoint(normalized);
-    snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(normalized * 100));
-    notifyHardwareParameter(11, "STA", displayValue, (long)(normalized * 100), player);
-    break;
-  }
-  case 12: { // Sample end
-    AudioPlayClip *clip = clipForPlayer(player);
-    if (!clip)
-      break;
-    clip->setEndPoint(normalized);
-    snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(normalized * 100));
-    notifyHardwareParameter(12, "END", displayValue, (long)(normalized * 100), player);
-    break;
-  }
-  case 13: { // CV enabled
-    bool enabled = normalized >= 0.5f;
-    settings.setPlayerCvEnabled(player, enabled);
-    snprintf(displayValue, sizeof(displayValue), "%s", enabled ? "ON" : "OFF");
-    notifyHardwareParameter(13, "CVE", displayValue, enabled ? 1 : 0, player);
-    break;
-  }
-  case 16: { // Reverb time 0.1-5 s
-    float reverbTime = constrain(normalized * REVERB_TIME_MAX, REVERB_TIME_MIN, REVERB_TIME_MAX);
-    applyReverbTime(reverbTime);
-    snprintf(displayValue, sizeof(displayValue), "%.1fs", reverbTime);
-    notifyHardwareParameter(16, "TIM", displayValue, (long)(reverbTime * 1000.0f));
-    settings.save();
-    break;
-  }
-  case 17: { // Reverb level 0-2
-    float level = normalized * LEVEL_MAX;
-    applyReverbLevel(level);
-    snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(level * 100.0f));
-    notifyHardwareParameter(17, "LVL", displayValue, (long)(level * 255.0f));
-    settings.save();
-    break;
-  }
-  case 18: { // Reverb damping 0-1
-    applyReverbDamping(normalized);
-    snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(normalized * 100.0f));
-    notifyHardwareParameter(18, "DMP", displayValue, (long)(normalized * 255.0f));
-    settings.save();
-    break;
-  }
-  case 19: { // Player -> FX send 0-1
-    applySend(normalized);
-    snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(normalized * 100.0f));
-    notifyHardwareParameter(19, "SND", displayValue, (long)(normalized * 255.0f), player);
-    break;
-  }
-  case 20: { // Input gain 0-5
-    float gain = normalized * INPUT_GAIN_MAX;
-    applyInputGain(gain);
-    snprintf(displayValue, sizeof(displayValue), "%.1f", gain);
-    notifyHardwareParameter(20, "ING", displayValue, (long)(gain * 100.0f));
-    settings.save();
-    break;
-  }
-  case 21: { // I2S2 volume (dry) 0-2
-    float volume = constrain(normalized * LEVEL_MAX * 2.0f, 0.0f, LEVEL_MAX * 2.0f);
-    applyI2s2Volume(volume);
-    snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(volume * 100.0f));
-    notifyHardwareParameter(21, "I2S", displayValue, (long)(volume * 255.0f));
-    settings.save();
-    break;
-  }
-  case 22: { // I2S2 FX send 0-1
-    applyI2s2FxSend(normalized * LEVEL_MAX);
-    snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(normalized * 100.0f));
-    notifyHardwareParameter(22, "I2S", displayValue, (long)(normalized * 255.0f));
-    settings.save();
-    break;
-  }
-  case 23: { // USB volume (dry) 0-2
-    float volume = constrain(normalized * LEVEL_MAX * 2.0f, 0.0f, LEVEL_MAX * 2.0f);
-    applyUsbVolume(volume);
-    snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(volume * 100.0f));
-    notifyHardwareParameter(23, "USB", displayValue, (long)(volume * 255.0f));
-    settings.save();
-    break;
-  }
-  case 24: { // USB FX send 0-1
-    applyUsbFxSend(normalized * LEVEL_MAX);
-    snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(normalized * 100.0f));
-    notifyHardwareParameter(24, "USB", displayValue, (long)(normalized * 255.0f));
-    settings.save();
-    break;
-  }
-  default:
-    break;
-  }
+  paramApply((ParamId)functionId, (uint8_t)player, normalized);
 }
 
 // ============================================================

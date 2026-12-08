@@ -57,6 +57,13 @@ slot is tagged with an input type (switch, button, encoder, trigger, CV, mux,
 volume) and a sub-index within that type's storage arrays.
 _Avoid_: input, control (too generic)
 
+**Parameter**:
+A user-controllable value with exactly one owner, one range and one
+formatting, reachable from menu pages, hardware controls via the control map,
+and patches. Defined as one row of the parameter table (`src/Parameters.h`);
+ids are frozen because the control map persists them in EEPROM.
+_Avoid_: menu function id (implementation detail), target (control-map storage)
+
 ## Rules
 
 - **One unified handler set.** All hardware controls (mux channels, switches,

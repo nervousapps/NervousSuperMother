@@ -1,13 +1,13 @@
 #ifndef Sample_Player_h
 #define Sample_Player_h
 
+#include "AppState.h"
 #include "Arduino.h"
 #include "AudioConnections.h"
+#include "BankManager.h"
 #include "SamplePlayerScreens.h"
 #include "Settings.h"
 #include "SharedTypes.h"
-#include "AppState.h"
-#include "BankManager.h"
 #include "custom-objects/wav_clip_loader.h"
 #include "display_utils.h"
 #include "idle_render.h"
@@ -73,8 +73,9 @@ void load_sd_sample(long clipIndex) {
   AudioPlayClip *clip = getPatchPlayerClip(clipIndex);
   if (clip)
     clip->stop();
-  bool started = appState().sampleClipLoader.begin(banks().editableBank[clipIndex], recordclips[clipIndex].getClip(),
-                         AUDIO_RECORD_CLIP_MAX_LENGTH);
+  bool started = appState().sampleClipLoader.begin(banks().editableBank[clipIndex],
+                                                   recordclips[clipIndex].getClip(),
+                                                   AUDIO_RECORD_CLIP_MAX_LENGTH);
   if (!started) {
     NervousSuperMother::getInstance()->updateLine(1, "! File not found  !");
     NervousSuperMother::getInstance()->refreshDisplay(true);
@@ -122,7 +123,8 @@ void loadNextPatchSample() {
 
 void loadPlayerPatchSamples(const char *const samplePaths[8], const void *playerData) {
   // Cast to our patch data structure (defined in MenuCallbacks.cpp)
-  // We need to match the layout: samplePath[100], volume, pan, speed, loopStart, loopEnd, loopXFade, loopEnabled, cvEnabled, fxSend, sampleStart, sampleEnd
+  // We need to match the layout: samplePath[100], volume, pan, speed, loopStart, loopEnd,
+  // loopXFade, loopEnabled, cvEnabled, fxSend, sampleStart, sampleEnd
   struct PatchPlayerData {
     char samplePath[100];
     int volume;
@@ -137,43 +139,44 @@ void loadPlayerPatchSamples(const char *const samplePaths[8], const void *player
     int sampleStart;
     int sampleEnd;
   };
-  
+
   const PatchPlayerData *patchData = static_cast<const PatchPlayerData *>(playerData);
-  
+
   memset(appState().patchSamplePaths, 0, sizeof(appState().patchSamplePaths));
   for (byte playerIndex = 0; playerIndex < NB_PLAYERS; playerIndex++) {
     if (samplePaths[playerIndex][0] == '\0')
       continue;
 
-    snprintf(appState().patchSamplePaths[playerIndex], sizeof(appState().patchSamplePaths[playerIndex]), "%s",
-             samplePaths[playerIndex]);
+    snprintf(appState().patchSamplePaths[playerIndex],
+             sizeof(appState().patchSamplePaths[playerIndex]), "%s", samplePaths[playerIndex]);
     snprintf(banks().editableBank[playerIndex], sizeof(banks().editableBank[playerIndex]), "%s",
              samplePaths[playerIndex]);
-    
+
     // Apply all player parameters from patch
     if (patchData) {
       const PatchPlayerData &data = patchData[playerIndex];
-      
+
       // Volume
       settings.setPlayerVolume(playerIndex, (float)data.volume);
       amplifiers[playerIndex].gain(data.volume / 10.0f);
-      
+
       // Pan
       float pan = data.pan / 1023.0f;
       applyPan(playerIndex, pan);
       settings.setPlayerPan(playerIndex, pan);
-      
+
       // Speed - apply to the correct clip for this player
       float speed = data.speed / 100.0f;
       if (playerIndex < 4) {
         settings.setSpeedMin1(speed);
         AudioPlayClip *clip = getPatchPlayerClip(playerIndex);
-        if (clip) clip->setSpeed(speed);
+        if (clip)
+          clip->setSpeed(speed);
       } else {
         settings.setSpeedMin2(speed);
         // Players 4-7 use playsdwavs (SD streaming), no clip speed control
       }
-      
+
       // FX Send - global setting, apply once (use first player's value or last)
       // Only apply on player 0 to avoid redundant calls
       if (playerIndex == 0) {
@@ -181,10 +184,10 @@ void loadPlayerPatchSamples(const char *const samplePaths[8], const void *player
         applySend(fxSend);
         settings.setPlayerToFxSend(fxSend);
       }
-      
+
       // CV Enabled - apply immediately to settings
       settings.setPlayerCvEnabled(playerIndex, data.cvEnabled);
-      
+
       // Apply immediately to existing clip if already loaded
       AudioPlayClip *existingClip = getPatchPlayerClip(playerIndex);
       if (existingClip && existingClip->getClipLength() > 0) {
@@ -195,7 +198,7 @@ void loadPlayerPatchSamples(const char *const samplePaths[8], const void *player
         existingClip->setLoopCrossFade(data.loopXFade / 100.0f);
         existingClip->loop(data.loopEnabled);
       }
-      
+
       // Store for async loading path (when sample is not yet loaded)
       appState().patchSampleLoadActive = true;
       appState().patchSampleStart[playerIndex] = data.sampleStart / 100.0f;
@@ -213,187 +216,9 @@ void loadPlayerPatchSamples(const char *const samplePaths[8], const void *player
   loadNextPatchSample();
 }
 
-/**
- * Plays a sample based on the given input index.
- * Has there are only two trigger inputs, only playclip1 and playsdwav[0] are played throught.
- * Player index 1 and 5.
- *
- * @param inputIndex the index of the input
- *
- * @throws ErrorType if there is an error playing the sample
- */
-void sampleplay(byte inputIndex) {
-  if (inputIndex == 0) {
-    playclip1.play();
-    lcd.setCursor(18, 1);
-    lcd.print("!");
-  } else {
-    if (banks().editableBank[4][0] != '\0')
-      playsdwavs[0].play(banks().editableBank[4]);
-    lcd.setCursor(19, 1);
-    lcd.print("!");
-  }
-}
-
-/**
- * Clears trigger character on the LCD display.
- *
- * @param inputIndex the index of the character to clear
- *
- * @return void
- *
- * @throws ErrorType This function does not throw any errors.
- */
-void sampleclear(byte inputIndex) {
-  lcd.setCursor(18 + int(inputIndex), 1);
-  lcd.print(" ");
-}
-
-/** Switch handler */
-void setLoop1(byte inputIndex, bool value) {
-  playclip1.loop(value);
-  notifyHardwareParameter(10, "LOP", value ? "ON" : "OFF", value ? 1 : 0);
-}
-
-/** Sliders handlers */
-void setSpeed1(byte inputIndex, unsigned int value, int diffToPrevious) {
-  // Contextual mapping: check shift modifiers for slider context
-  // SW2 held = LOOP context, SW3 held = CV/MOD context, default = SAMPLE
-  uint8_t ctx = getShiftModifiers();
-  (void)ctx; // Context used in T6 for parameter remapping
-  float speed = float(value) / float(32);
-  settings.setSpeedMin1(speed);
-  playclip1.setSpeed(speed);
-  char displayValue[5];
-  snprintf(displayValue, sizeof(displayValue), "%.1f", speed);
-  notifyHardwareParameter(6, "SPD", displayValue, (long)(speed * 100.0f), 0);
-  settings.save();
-}
-
-void setStart1(byte inputIndex, unsigned int value, int diffToPrevious) {
-  float valflo = float(value) / float(127);
-  playclip1.setStartPoint(valflo);
-  char displayValue[5];
-  snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(valflo * 100));
-  notifyHardwareParameter(11, "STA", displayValue, (long)(valflo * 100.0f));
-}
-
-void setEnd1(byte inputIndex, unsigned int value, int diffToPrevious) {
-  // Contextual mapping: check shift modifiers for slider context
-  uint8_t ctx = getShiftModifiers();
-  (void)ctx; // Context used in T6 for parameter remapping
-  float valflo = float(value) / float(127);
-  playclip1.setEndPoint(valflo);
-  char displayValue[5];
-  snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(valflo * 100));
-  notifyHardwareParameter(12, "END", displayValue, (long)(valflo * 100.0f));
-}
-
-void setLoopStartPoint1(byte inputIndex, unsigned int value, int diffToPrevious) {
-  // Contextual mapping: check shift modifiers for slider context
-  uint8_t ctx = getShiftModifiers();
-  (void)ctx; // Context used in T6 for parameter remapping
-  float valflo = float(value) / float(127);
-  playclip1.setLoopStartPoint(valflo);
-  char displayValue[5];
-  snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(valflo * 100));
-  notifyHardwareParameter(7, "LST", displayValue, (long)(valflo * 100.0f), 0);
-}
-
-void setLoopEndPoint1(byte inputIndex, unsigned int value, int diffToPrevious) {
-  // Contextual mapping: check shift modifiers for slider context
-  uint8_t ctx = getShiftModifiers();
-  (void)ctx; // Context used in T6 for parameter remapping
-  float valflo = float(value) / float(127);
-  playclip1.setLoopEndPoint(valflo);
-  char displayValue[5];
-  snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(valflo * 100));
-  notifyHardwareParameter(8, "LND", displayValue, (long)(valflo * 100.0f));
-}
-
-void setLoopCrossfade1(byte inputIndex, unsigned int value, int diffToPrevious) {
-  // Contextual mapping: check shift modifiers for slider context
-  uint8_t ctx = getShiftModifiers();
-  (void)ctx; // Context used in T6 for parameter remapping
-  float valflo = float(value) / float(127);
-  playclip1.setLoopCrossFade(valflo);
-  char displayValue[5];
-  snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(valflo * 100));
-  notifyHardwareParameter(9, "XFD", displayValue, (long)(valflo * 100.0f));
-}
-
-// Player 2 slider handlers (mirrors player 1 on slides 5-8)
-void setStart2(byte inputIndex, unsigned int value, int diffToPrevious) {
-  // Contextual mapping: check shift modifiers for slider context
-  uint8_t ctx = getShiftModifiers();
-  (void)ctx; // Context used in T6 for parameter remapping
-  float valflo = float(value) / float(127);
-  playclip2.setStartPoint(valflo);
-  char displayValue[5];
-  snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(valflo * 100));
-  notifyHardwareParameter(11, "STA", displayValue, (long)(valflo * 100.0f));
-}
-
-void setEnd2(byte inputIndex, unsigned int value, int diffToPrevious) {
-  // Contextual mapping: check shift modifiers for slider context
-  uint8_t ctx = getShiftModifiers();
-  (void)ctx; // Context used in T6 for parameter remapping
-  float valflo = float(value) / float(127);
-  playclip2.setEndPoint(valflo);
-  char displayValue[5];
-  snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(valflo * 100));
-  notifyHardwareParameter(12, "END", displayValue, (long)(valflo * 100.0f));
-}
-
-void setSpeed2(byte inputIndex, unsigned int value, int diffToPrevious) {
-  // Contextual mapping: check shift modifiers for slider context
-  uint8_t ctx = getShiftModifiers();
-  (void)ctx; // Context used in T6 for parameter remapping
-  float speed = float(value) / float(32);
-  settings.setSpeedMin2(speed);
-  playclip2.setSpeed(speed);
-  char displayValue[5];
-  snprintf(displayValue, sizeof(displayValue), "%.1f", speed);
-  notifyHardwareParameter(6, "SPD", displayValue, (long)(speed * 100.0f), 4);
-  settings.save();
-}
-
-void setLoopStartPoint2(byte inputIndex, unsigned int value, int diffToPrevious) {
-  // Contextual mapping: check shift modifiers for slider context
-  uint8_t ctx = getShiftModifiers();
-  (void)ctx; // Context used in T6 for parameter remapping
-  float valflo = float(value) / float(127);
-  playclip2.setLoopStartPoint(valflo);
-  char displayValue[5];
-  snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(valflo * 100));
-  notifyHardwareParameter(7, "LST", displayValue, (long)(valflo * 100.0f), 4);
-}
-
-// Pan handlers
-void setPan1(byte inputIndex, unsigned int value, int diffToPrevious) {
-  // Contextual mapping: check shift modifiers for slider context
-  uint8_t ctx = getShiftModifiers();
-  (void)ctx; // Context used in T6 for parameter remapping
-  float valflo = float(value) / float(127);
-  // Invert for potentiometer wired with ends swapped
-  applyPan(0, 1.0f - valflo);
-  char displayValue[5];
-  snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)((1.0f - valflo) * 100));
-  notifyHardwareParameter(5, "PAN", displayValue, (long)((1.0f - valflo) * 100.0f), 0);
-}
-
-void setPan2(byte inputIndex, unsigned int value, int diffToPrevious) {
-  // Contextual mapping: check shift modifiers for slider context
-  uint8_t ctx = getShiftModifiers();
-  (void)ctx; // Context used in T6 for parameter remapping
-  float valflo = float(value) / float(127);
-  // Invert for potentiometer wired with ends swapped
-  applyPan(4, 1.0f - valflo);
-  char displayValue[5];
-  snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)((1.0f - valflo) * 100));
-  notifyHardwareParameter(5, "PAN", displayValue, (long)((1.0f - valflo) * 100.0f), 4);
-}
-
+// Hardware control -> parameter routing now lives in the persisted control
+// map (ControlMap.h): sliders/pots via muxDispatch, triggers, CVs and
+// switches via their dispatchers, all registered in main.cpp.
 /** File browser state machine */
 static byte fileBrowserLevel = 0; // 0 = directory, 1 = file
 
@@ -412,8 +237,10 @@ void spFileBrowserConfirm() {
     }
   } else {
     // Select file
-    snprintf(banks().editableBank[appState().playerIndex], sizeof(banks().editableBank[appState().playerIndex]), "%s%s/%s",
-             banks().sampleplayerBaseDir, banks().directoriesList[appState().numDirectory].directory.c_str(),
+    snprintf(banks().editableBank[appState().playerIndex],
+             sizeof(banks().editableBank[appState().playerIndex]), "%s%s/%s",
+             banks().sampleplayerBaseDir,
+             banks().directoriesList[appState().numDirectory].directory.c_str(),
              banks().directoriesList[appState().numDirectory].files[appState().numFile].c_str());
     if (!banks().hasSD || !SD.exists(banks().editableBank[appState().playerIndex])) {
       NervousSuperMother::getInstance()->updateLine(1, "! No sample file !");
@@ -509,13 +336,15 @@ void onCV(byte inputIndex, unsigned int value, int diffToPrevious) {
   Serial.println(inputIndex);
   switch (inputIndex) {
   case 0:
-    playclip1.setSpeed(
-      constrain(settings.getSpeedMin1() + (1.0f - value / 1024.0f) * (5.0f - settings.getSpeedMin1()), settings.getSpeedMin1(), 5.0f));
+    playclip1.setSpeed(constrain(settings.getSpeedMin1() +
+                                   (1.0f - value / 1024.0f) * (5.0f - settings.getSpeedMin1()),
+                                 settings.getSpeedMin1(), 5.0f));
     break;
 
   case 1:
-    playclip2.setSpeed(
-      constrain(settings.getSpeedMin2() + (1.0f - value / 1024.0f) * (5.0f - settings.getSpeedMin2()), settings.getSpeedMin2(), 5.0f));
+    playclip2.setSpeed(constrain(settings.getSpeedMin2() +
+                                   (1.0f - value / 1024.0f) * (5.0f - settings.getSpeedMin2()),
+                                 settings.getSpeedMin2(), 5.0f));
     break;
 
   case 2:
@@ -529,23 +358,14 @@ void onCV(byte inputIndex, unsigned int value, int diffToPrevious) {
   settings.save();
 }
 
-/** Setup sample player handlers (triggers, CV, MIDI, etc.) */
+/** Setup sample player handlers (MIDI; hardware controls via control map) */
 void initSpHandlers() {
-  NervousSuperMother::getInstance()->setHandleRisingTrigger(0, sampleclear);
-  NervousSuperMother::getInstance()->setHandleRisingTrigger(1, sampleclear);
-  NervousSuperMother::getInstance()->setHandleFallingTrigger(0, sampleplay);
-  NervousSuperMother::getInstance()->setHandleFallingTrigger(1, sampleplay);
+  // Trigger/CV/switch/mux handlers are registered as control-map dispatchers
+  // in main.cpp (setup), routed through the persisted ControlMap.
 
   // Initialize encoder 1 for idle nav state machine (player select: 0-7)
   NervousSuperMother::getInstance()->updateEncodeursMaxValue(1, 7);
   NervousSuperMother::getInstance()->updateEncodeursValue(1, appState().playerIndex);
-
-  device->setHandleCVChange(0, onCV);
-  device->setHandleCVChange(1, onCV);
-  device->setHandleCVChange(2, onCV);
-  device->setHandleCVChange(3, onCV);
-
-  device->setHandleSwitchChange(0, setLoop1);
 
   MIDI.setHandleNoteOff(OnNoteOff);
   MIDI.setHandleNoteOn(OnNoteOn);

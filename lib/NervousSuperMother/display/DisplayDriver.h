@@ -76,33 +76,20 @@ public:
     if (displayBatched)
       return;
     size_t len = strlen(display_lines[lineIndex]);
-    // Print columns 0-15
-    char part1[17];
-    for (byte i = 0; i < 16; i++) {
+    // Print columns 0-17; columns 18-19 are reserved for the peak meter
+    // (always displayed at the right end, see drawDualPeakMeter).
+    char part[19];
+    for (byte i = 0; i < 18; i++) {
       if (len <= LCD_NB_COLUMNS) {
-        part1[i] = (i < len) ? display_lines[lineIndex][i] : ' ';
+        part[i] = (i < len) ? display_lines[lineIndex][i] : ' ';
       } else {
         byte pos = scrollOffset[lineIndex] + i;
-        part1[i] = (pos < len) ? display_lines[lineIndex][pos] : ' ';
+        part[i] = (pos < len) ? display_lines[lineIndex][pos] : ' ';
       }
     }
-    part1[16] = '\0';
+    part[18] = '\0';
     lcdRef.setCursor(0, lcdRow);
-    lcdRef.print(part1);
-    // Print columns 18-19
-    char part2[3];
-    for (byte i = 0; i < 2; i++) {
-      byte col = 18 + i;
-      if (len <= LCD_NB_COLUMNS) {
-        part2[i] = (col < len) ? display_lines[lineIndex][col] : ' ';
-      } else {
-        byte pos = scrollOffset[lineIndex] + col;
-        part2[i] = (pos < len) ? display_lines[lineIndex][pos] : ' ';
-      }
-    }
-    part2[2] = '\0';
-    lcdRef.setCursor(18, lcdRow);
-    lcdRef.print(part2);
+    lcdRef.print(part);
   }
 
   void writeLineToLCDIfChanged(byte lineIndex, byte lcdRow) {
@@ -153,8 +140,9 @@ public:
   }
 
   // Draw a horizontal scrollbar on row 1 using slots 2 (track) and 3 (thumb).
-  // Track: horizontal bars at top and bottom. Thumb: vertical bar that moves pixel-by-pixel across the cell.
-  // Thumb is dynamically loaded based on column position to show vertical bar at correct position.
+  // Track: horizontal bars at top and bottom. Thumb: vertical bar that moves pixel-by-pixel across
+  // the cell. Thumb is dynamically loaded based on column position to show vertical bar at correct
+  // position.
   //
   // barWidth limits the track and thumb to cols 0..(barWidth-1). When a percentage
   // label is printed starting at barWidth, the visible bar must not extend past it.
@@ -173,8 +161,8 @@ public:
     // the 5 columns of its cell (barCol 0-4), then advances to the next cell
     // (thumbCol), giving 100 pixel positions across barWidth columns x 5 pixels.
     byte pixelPos = map(percent, 0, 100, 0, barWidth * 5 - 1); // 0 to (barWidth*5-1)
-    byte thumbCol = pixelPos / 5;  // 0..(barWidth-1) (character column)
-    byte barCol = pixelPos % 5;    // 0-4 (sub-column within the character)
+    byte thumbCol = pixelPos / 5;                              // 0..(barWidth-1) (character column)
+    byte barCol = pixelPos % 5; // 0-4 (sub-column within the character)
     byte thumbChar[8];
     for (byte row = 0; row < 8; row++) {
       if (row == 0 || row == 7) {
@@ -212,8 +200,8 @@ public:
     // the 5 columns of its cell (barCol 0-4), then advances to the next cell
     // (thumbCol), giving 100 pixel positions across barWidth columns x 5 pixels.
     byte pixelPos = map(percent, 0, 100, 0, barWidth * 5 - 1); // 0 to (barWidth*5-1)
-    byte thumbCol = pixelPos / 5;  // 0..(barWidth-1) (character column)
-    byte barCol = pixelPos % 5;    // 0-4 (sub-column within the character)
+    byte thumbCol = pixelPos / 5;                              // 0..(barWidth-1) (character column)
+    byte barCol = pixelPos % 5; // 0-4 (sub-column within the character)
     byte thumbChar[8];
     for (byte row = 0; row < 8; row++) {
       if (row == 0 || row == 7) {
@@ -307,23 +295,21 @@ public:
     // HD44780 supports only CGRAM slots 0-7 (8 total).
     //  0 = scrollbar track (vertical bars)
     //  1 = scrollbar thumb (vertical bar + horizontal bar)
-    //  2-3 = bar graph / progress bar (empty/full)
-    //  4-6 = free for icons, double-height, record icon
-    //  7 = inverted numbers
+    //  2-3 = bar graph / progress bar (2 also inverted player number in idle)
+    //  4-7 = peak meter (always at columns 18-19, see drawDualPeakMeter)
     // Scrollbar and bar chars are loaded on-demand.
     allocateBarChars();
   }
 
-  // Bar graph chars at slots 2-3 (2 vertical fill levels); slot 7 reserved for icons/inverted numbers.
-  // Slot 0 = scrollbar track, Slot 1 = scrollbar thumb.
-  // Use allocateBarChars() when bar graph/peak meter is needed.
+  // Bar graph chars at slots 2-3 (2 vertical fill levels); slot 7 reserved for icons/inverted
+  // numbers. Slot 0 = scrollbar track, Slot 1 = scrollbar thumb. Use allocateBarChars() when bar
+  // graph/peak meter is needed.
   void allocateBarChars() {
     beginCustomCharBatch();
-    defineCustomChar(2, VERTICAL_FILL_0);  // Empty
-    defineCustomChar(3, VERTICAL_FILL_6);  // Full
+    defineCustomChar(2, VERTICAL_FILL_0); // Empty
+    defineCustomChar(3, VERTICAL_FILL_6); // Full
     endCustomCharBatch();
   }
-
 };
 
 #endif

@@ -1,7 +1,8 @@
-#include "Settings.h"
-#include "SharedTypes.h"
 #include "AppState.h"
 #include "BankManager.h"
+#include "ControlMap.h"
+#include "Settings.h"
+#include "SharedTypes.h"
 #include "custom-objects/play_clip.h"
 #include "custom-objects/record_clip.h"
 #include "custom-objects/record_sample.h"
@@ -11,9 +12,9 @@
 #include <Audio.h>
 #include <EEPROM.h>
 #include <LiquidCrystal.h>
+#include <MIDI.h>
 #include <NervousSuperMother.h>
 #include <SD.h>
-#include <MIDI.h>
 
 extern LiquidCrystal lcd;
 extern LCDMenuLib2 LCDML;
@@ -30,7 +31,6 @@ extern AudioRecordClip *recordclips;
 extern midi::MidiInterface<midi::SerialMIDI<HardwareSerial>> MIDI;
 // extern long loadingClipIndex; - moved to AppState
 extern void load_sd_sample(long clipIndex);
-extern void sampleplay(byte inputIndex);
 extern AudioPlaySdWav *playsdwavs;
 extern AudioMixer4 masterMixL;
 extern AudioMixer4 masterMixR;
@@ -57,24 +57,28 @@ extern void applyUsbFxSend(float);
 static void setMenuEncoder0(long maxValue, long value) {
   NervousSuperMother::getInstance()->updateEncodeursMaxValue(0, maxValue);
   NervousSuperMother::getInstance()->updateEncodeursValue(0, value);
+  // Inside menus ENC2 (encoder 1) is the editing encoder, so mirror the
+  // programmed range/value onto it (ENC1 is base-list nav only)
+  if (appState().menuActive) {
+    NervousSuperMother::getInstance()->updateEncodeursMaxValue(1, maxValue);
+    NervousSuperMother::getInstance()->updateEncodeursValue(1, value);
+  }
   appState().enc0Val = value;
 }
 
+// Row 1 layout: bar at cols 0-13, value label at cols 14-17.
+// Cols 18-19 always show the peak meter; player identity is in the row 0 title.
 static void drawMenuValueBar(byte percent, const char *valueLabel, bool playerScoped = false) {
   if (percent > 100)
     percent = 100;
 
   // Horizontal scrollbar: track + thumb (slots 2,3), thumb moves left/right
-  byte barWidth = playerScoped ? 14 : 16;
-  NervousSuperMother::getInstance()->drawProgressbar(percent, barWidth);
-  lcd.setCursor(barWidth, 1);
-  lcd.print(playerScoped ? "     " : "    ");
-  lcd.setCursor(barWidth, 1);
+  (void)playerScoped;
+  NervousSuperMother::getInstance()->drawProgressbar(percent, 14);
+  lcd.setCursor(14, 1);
+  lcd.print("    ");
+  lcd.setCursor(14, 1);
   lcd.print(valueLabel);
-  if (playerScoped) {
-    lcd.setCursor(19, 1);
-    lcd.print(appState().playerIndex + 1);
-  }
 }
 
 static void drawMenuPanBar(byte percent, const char *valueLabel) {
@@ -86,21 +90,25 @@ static void drawMenuPanBar(byte percent, const char *valueLabel) {
   NervousSuperMother::getInstance()->drawPanBar(percent, 14);
 
   lcd.setCursor(14, 1);
-  lcd.print("     ");
+  lcd.print("    ");
   lcd.setCursor(14, 1);
   lcd.print(valueLabel);
-  lcd.setCursor(19, 1);
-  lcd.print(appState().playerIndex + 1);
 }
 
-// Helper: get player's clip (players 0-3 use playclip1-4, players 4-7 use playsdwavs - no clip params)
+// Helper: get player's clip (players 0-3 use playclip1-4, players 4-7 use playsdwavs - no clip
+// params)
 inline AudioPlayClip &getPlayerClip(long idx) {
   switch (idx) {
-    case 0: return playclip1;
-    case 1: return playclip2;
-    case 2: return playclip3;
-    case 3: return playclip4;
-    default: return playclip1; // fallback for players 4-7 (uses playsdwavs, no clip params)
+  case 0:
+    return playclip1;
+  case 1:
+    return playclip2;
+  case 2:
+    return playclip3;
+  case 3:
+    return playclip4;
+  default:
+    return playclip1; // fallback for players 4-7 (uses playsdwavs, no clip params)
   }
 }
 
@@ -192,14 +200,12 @@ void UI_menuSelectPlayer(uint8_t selectedPlayer) {
   appState().enc0Val = value;
   NervousSuperMother::getInstance()->updateEncodeursValue(0, value);
   setPreviousMenuEncoder0(value);
-  char label[21];
+  char label[19];
   snprintf(label, sizeof(label), title, appState().playerIndex + 1);
   lcd.setCursor(0, 0);
-  lcd.print("                    ");
+  lcd.print("                  ");
   lcd.setCursor(0, 0);
   lcd.print(label);
-  lcd.setCursor(19, 1);
-  lcd.print(appState().playerIndex + 1);
 }
 
 void UI_menuRefreshHardwareParameter(uint8_t functionId) {
@@ -209,8 +215,6 @@ void UI_menuRefreshHardwareParameter(uint8_t functionId) {
   if (UI_menuFunctionIsClipParam(functionId) && appState().playerIndex >= 4) {
     lcd.setCursor(0, 0);
     lcd.print("N/A for SD player ");
-    lcd.setCursor(19, 1);
-    lcd.print(appState().playerIndex + 1);
     return;
   }
 
@@ -276,8 +280,10 @@ void UI_menuRefreshHardwareParameter(uint8_t functionId) {
     break;
   }
   case 13: { // CV Enabled
-    snprintf(valueLabel, sizeof(valueLabel), "%s", settings.getPlayerCvEnabled(appState().playerIndex) ? "ON" : "OFF");
-    drawMenuValueBar(settings.getPlayerCvEnabled(appState().playerIndex) ? 100 : 0, valueLabel, true);
+    snprintf(valueLabel, sizeof(valueLabel), "%s",
+             settings.getPlayerCvEnabled(appState().playerIndex) ? "ON" : "OFF");
+    drawMenuValueBar(settings.getPlayerCvEnabled(appState().playerIndex) ? 100 : 0, valueLabel,
+                     true);
     break;
   }
   case 16: // Reverb Time
@@ -321,53 +327,6 @@ void UI_menuRefreshHardwareParameter(uint8_t functionId) {
     snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(settings.getUsbFxSend() * 100));
     drawMenuValueBar((byte)(settings.getUsbFxSend() * 100), valueLabel);
     break;
-  }
-}
-
-// ============================================================
-// 1. Player Select FUNC (Wave 2)
-// ============================================================
-
-void UI_func_player_select(uint8_t param) {
-  if (LCDML.FUNC_setup()) {
-    setMenuEncoder0(7, appState().playerIndex);
-    lcd.clear();
-    lcd.setCursor(0, 0);
-    char buf[21];
-    snprintf(buf, 21, "P%ld Bank:%s", appState().playerIndex + 1,
-             banks().directoriesList[appState().numDirectory].directory.c_str());
-    lcd.print(buf);
-    lcd.setCursor(0, 1);
-    lcd.print("Enc0:Select Player");
-  }
-
-  if (LCDML.FUNC_loop()) {
-    if (appState().enc0Val != appState().playerIndex) {
-      appState().playerIndex = constrain(appState().enc0Val, 0, 7);
-      NervousSuperMother::getInstance()->updateEncodeursValue(0, appState().playerIndex);
-      char buf[21];
-      snprintf(buf, 21, "P%ld Bank:%s", appState().playerIndex + 1,
-               banks().directoriesList[appState().numDirectory].directory.c_str());
-      lcd.setCursor(0, 0);
-      lcd.print(buf);
-    }
-
-    if (LCDML.BT_checkEnter()) {
-      // Lock selection - persist appState().playerIndex
-      settings.getData().player_index = (int8_t)appState().playerIndex;
-      settings.save();
-      lcd.setCursor(0, 1);
-      lcd.print("LOCKED            ");
-      delay(300);
-      LCDML.FUNC_goBackToMenu();
-    }
-    if (LCDML.BT_checkQuit()) {
-      LCDML.FUNC_goBackToMenu();
-    }
-  }
-
-  if (LCDML.FUNC_close()) {
-    // Selection already saved on Enter
   }
 }
 
@@ -761,7 +720,8 @@ void UI_func_sample_start(uint8_t param) {
     lcd.print("Sample Start P");
     lcd.print(appState().playerIndex + 1);
     char valueLabel[6];
-    snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(clip.getStartPointNormalized() * 100));
+    snprintf(valueLabel, sizeof(valueLabel), "%u%%",
+             (unsigned)(clip.getStartPointNormalized() * 100));
     drawMenuValueBar((byte)(clip.getStartPointNormalized() * 100), valueLabel, true);
   }
 
@@ -814,7 +774,8 @@ void UI_func_sample_end(uint8_t param) {
     lcd.print("Sample End P");
     lcd.print(appState().playerIndex + 1);
     char valueLabel[6];
-    snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(clip.getEndPointNormalized() * 100));
+    snprintf(valueLabel, sizeof(valueLabel), "%u%%",
+             (unsigned)(clip.getEndPointNormalized() * 100));
     drawMenuValueBar((byte)(clip.getEndPointNormalized() * 100), valueLabel, true);
   }
 
@@ -877,170 +838,6 @@ void UI_func_cv_enabled(uint8_t param) {
 }
 
 // ============================================================
-// 9. Banks FUNC (Wave 4) - directory browser with left scrollbar
-// Shows 2 banks per screen: current (inverted) + next
-// ============================================================
-
-// Forward declaration
-inline void UI_func_banks_renderList();
-
-void UI_func_banks(uint8_t param) {
-  static byte browserLevel = 0; // 0 = directory, 1 = file
-
-  if (LCDML.FUNC_setup()) {
-    browserLevel = 0;
-    if (banks().totalDirectories > 0) {
-      NervousSuperMother::getInstance()->updateEncodeursMaxValue(0, banks().totalDirectories - 1);
-      NervousSuperMother::getInstance()->updateEncodeursValue(0, appState().numDirectory);
-    }
-    lcd.clear();
-    // Initial bank list render
-    UI_func_banks_renderList();
-  }
-
-  if (LCDML.FUNC_loop()) {
-    if (browserLevel == 0) {
-      // Directory selection on encoder 0
-      if (appState().enc0Val != appState().numDirectory) {
-        appState().numDirectory = constrain(appState().enc0Val, 0, banks().totalDirectories - 1);
-        NervousSuperMother::getInstance()->updateEncodeursValue(0, appState().numDirectory);
-        UI_func_banks_renderList();
-      }
-
-      if (LCDML.BT_checkEnter()) {
-        // Go to file selection
-        browserLevel = 1;
-        if (banks().directoriesList[appState().numDirectory].numberFile > 0) {
-          NervousSuperMother::getInstance()->updateEncodeursMaxValue(0, banks().directoriesList[appState().numDirectory].numberFile - 1);
-          NervousSuperMother::getInstance()->updateEncodeursValue(0, 0);
-          appState().enc0Val = 0;
-          appState().numFile = 0;
-        }
-        lcd.clear();
-        lcd.setCursor(0, 0);
-        lcd.print("FILE SELECT");
-        lcd.setCursor(0, 1);
-        if (banks().directoriesList[appState().numDirectory].numberFile > 0) {
-          lcd.print(banks().directoriesList[appState().numDirectory].files[appState().numFile].c_str());
-        } else {
-          lcd.print("No files");
-        }
-      }
-    } else {
-      // File selection on encoder 0
-      if (banks().directoriesList[appState().numDirectory].numberFile > 0 && appState().enc0Val != appState().numFile) {
-        appState().numFile = constrain(appState().enc0Val, 0, banks().directoriesList[appState().numDirectory].numberFile - 1);
-        NervousSuperMother::getInstance()->updateEncodeursValue(0, appState().numFile);
-        lcd.setCursor(0, 1);
-        lcd.print(banks().directoriesList[appState().numDirectory].files[appState().numFile].c_str());
-        lcd.print("   ");
-      }
-    }
-
-    // Navigate back
-    if (LCDML.BT_checkQuit()) {
-      if (browserLevel == 1) {
-        browserLevel = 0;
-        NervousSuperMother::getInstance()->updateEncodeursMaxValue(0, banks().totalDirectories - 1);
-        NervousSuperMother::getInstance()->updateEncodeursValue(0, appState().numDirectory);
-        appState().enc0Val = appState().numDirectory;
-        lcd.clear();
-        UI_func_banks_renderList();
-      } else {
-        LCDML.FUNC_goBackToMenu();
-      }
-    }
-  }
-
-  if (LCDML.FUNC_close()) {
-    // Save directory selection
-    settings.getData().numDirectory = appState().numDirectory;
-    settings.getData().numFile = appState().numFile;
-    settings.save();
-  }
-}
-
-// Helper: render bank list with left scrollbar
-// Line 0: current bank (inverted if selected)
-// Line 1: next bank
-// Scrollbar at column 0
-inline void UI_func_banks_renderList() {
-  lcd.clear();
-
-  if (banks().totalDirectories == 0) {
-    lcd.setCursor(1, 0);
-    lcd.print("No banks found");
-    return;
-  }
-
-  // Draw bank names starting at column 1 (leave col 0 for scrollbar)
-  // Current bank (inverted)
-  NervousSuperMother::getInstance()->defineCustomChar(7, inverted_numbers[appState().numDirectory]);
-  lcd.setCursor(1, 0);
-  lcd.write((char)7); // inverted number
-  lcd.print(banks().directoriesList[appState().numDirectory].directory.c_str());
-
-  // Next bank (normal)
-  if (appState().numDirectory + 1 < banks().totalDirectories) {
-    lcd.setCursor(1, 1);
-    lcd.print('0' + (appState().numDirectory + 1 + 1)); // 1-based
-    lcd.print(banks().directoriesList[appState().numDirectory + 1].directory.c_str());
-  }
-
-  // Draw scrollbar on left (column 0)
-  // For 2 rows, show position indicator
-  NervousSuperMother::getInstance()->allocateBarChars();
-  byte scrollPos = 0;
-  if (banks().totalDirectories > 2) {
-    // Map current position to 0-4 (5 bar chars)
-    scrollPos = (byte)((appState().numDirectory * 4) / (banks().totalDirectories - 1));
-  }
-
-  for (byte row = 0; row < 2; row++) {
-    lcd.setCursor(0, row);
-    if (row == 0) {
-      // Top indicator
-      lcd.write(scrollPos == 0 ? 4 : (scrollPos == 1 ? 3 : 0));
-    } else {
-      // Bottom indicator
-      lcd.write(scrollPos >= 3 ? 4 : (scrollPos == 2 ? 3 : 0));
-    }
-  }
-}
-
-// ============================================================
-// 10. Trig/Sample FUNC (Wave 4)
-// ============================================================
-
-void UI_func_trig_sample(uint8_t param) {
-  if (LCDML.FUNC_setup()) {
-    NervousSuperMother::getInstance()->updateEncodeursMaxValue(0, 7); // 8 triggers/samples
-    NervousSuperMother::getInstance()->updateEncodeursValue(0, 0);
-    lcd.clear();
-    lcd.setCursor(0, 0);
-    lcd.print("Trig/Sample P");
-    lcd.print(appState().playerIndex + 1);
-    lcd.setCursor(0, 1);
-    lcd.print("Enc0:Trig  Enter:Map");
-  }
-
-  if (LCDML.FUNC_loop()) {
-    // This is a placeholder - trig/sample mapping would need
-    // a proper data structure in Settings. For now just show info.
-    lcd.setCursor(0, 1);
-    lcd.print("Trig->Sample map");
-
-    if (LCDML.BT_checkEnter() || LCDML.BT_checkQuit()) {
-      LCDML.FUNC_goBackToMenu();
-    }
-  }
-
-  if (LCDML.FUNC_close()) {
-    // Persist would need Settings update
-  }
-}
-
-// ============================================================
 // Player patches: one SD sample path per patch
 // ============================================================
 
@@ -1051,17 +848,17 @@ static byte selectedPatchSlot = 0;
 // Patch player data structure - stores all per-player parameters
 struct PatchPlayerData {
   char samplePath[100] = {};
-  int volume = 50;           // 0-100
-  int pan = 512;             // 0-1023 (0.0-1.0)
-  int speed = 100;           // 0-500 (0.0-5.0 * 100)
-  int loopStart = 0;         // 0-100 (%)
-  int loopEnd = 100;         // 0-100 (%)
-  int loopXFade = 0;         // 0-100 (%)
-  bool loopEnabled = false;  // 0/1
-  bool cvEnabled = true;     // 0/1
-  int fxSend = 0;            // 0-255 (0.0-1.0)
-  int sampleStart = 0;       // 0-100 (%) - sample start point
-  int sampleEnd = 100;       // 0-100 (%) - sample end point
+  int volume = 50;          // 0-100
+  int pan = 512;            // 0-1023 (0.0-1.0)
+  int speed = 100;          // 0-500 (0.0-5.0 * 100)
+  int loopStart = 0;        // 0-100 (%)
+  int loopEnd = 100;        // 0-100 (%)
+  int loopXFade = 0;        // 0-100 (%)
+  bool loopEnabled = false; // 0/1
+  bool cvEnabled = true;    // 0/1
+  int fxSend = 0;           // 0-255 (0.0-1.0)
+  int sampleStart = 0;      // 0-100 (%) - sample start point
+  int sampleEnd = 100;      // 0-100 (%) - sample end point
 };
 
 static void buildPatchPath(byte patchSlot, char *patchPath, size_t patchPathSize) {
@@ -1091,7 +888,8 @@ static void renderPatchSlotScreen(const char *action) {
 }
 
 // New format: reads all player parameters from patch file
-// Format per line: sample_path|volume|pan|speed|loop_start|loop_end|loop_xfade|loop_enabled|cv_enabled|fx_send|sample_start|sample_end
+// Format per line:
+// sample_path|volume|pan|speed|loop_start|loop_end|loop_xfade|loop_enabled|cv_enabled|fx_send|sample_start|sample_end
 static bool readPatchPlayerData(const char *patchPath, PatchPlayerData playerData[8]) {
   File patchFile = SD.open(patchPath, FILE_READ);
   if (!patchFile)
@@ -1100,16 +898,16 @@ static bool readPatchPlayerData(const char *patchPath, PatchPlayerData playerDat
   // Read first line to detect format
   String firstLine = patchFile.readStringUntil('\n');
   firstLine.trim();
-  
+
   // Check if new format (contains pipe delimiter)
   bool newFormat = firstLine.indexOf('|') >= 0;
-  
+
   if (newFormat) {
     // Parse new format - first line is player 0
     int pipeIdx = 0;
     int field = 0;
     char samplePath[100] = {};
-    
+
     // Parse first line (player 0)
     for (unsigned int i = 0; i <= firstLine.length(); i++) {
       char c = (i < firstLine.length()) ? firstLine.charAt(i) : '|';
@@ -1117,25 +915,49 @@ static bool readPatchPlayerData(const char *patchPath, PatchPlayerData playerDat
         String fieldStr = firstLine.substring(pipeIdx, i);
         fieldStr.trim();
         switch (field) {
-          case 0: fieldStr.toCharArray(samplePath, sizeof(samplePath)); break;
-          case 1: playerData[0].volume = fieldStr.toInt(); break;
-          case 2: playerData[0].pan = fieldStr.toInt(); break;
-          case 3: playerData[0].speed = fieldStr.toInt(); break;
-          case 4: playerData[0].loopStart = fieldStr.toInt(); break;
-          case 5: playerData[0].loopEnd = fieldStr.toInt(); break;
-          case 6: playerData[0].loopXFade = fieldStr.toInt(); break;
-          case 7: playerData[0].loopEnabled = (fieldStr.toInt() != 0); break;
-          case 8: playerData[0].cvEnabled = (fieldStr.toInt() != 0); break;
-          case 9: playerData[0].fxSend = fieldStr.toInt(); break;
-          case 10: playerData[0].sampleStart = fieldStr.toInt(); break;
-          case 11: playerData[0].sampleEnd = fieldStr.toInt(); break;
+        case 0:
+          fieldStr.toCharArray(samplePath, sizeof(samplePath));
+          break;
+        case 1:
+          playerData[0].volume = fieldStr.toInt();
+          break;
+        case 2:
+          playerData[0].pan = fieldStr.toInt();
+          break;
+        case 3:
+          playerData[0].speed = fieldStr.toInt();
+          break;
+        case 4:
+          playerData[0].loopStart = fieldStr.toInt();
+          break;
+        case 5:
+          playerData[0].loopEnd = fieldStr.toInt();
+          break;
+        case 6:
+          playerData[0].loopXFade = fieldStr.toInt();
+          break;
+        case 7:
+          playerData[0].loopEnabled = (fieldStr.toInt() != 0);
+          break;
+        case 8:
+          playerData[0].cvEnabled = (fieldStr.toInt() != 0);
+          break;
+        case 9:
+          playerData[0].fxSend = fieldStr.toInt();
+          break;
+        case 10:
+          playerData[0].sampleStart = fieldStr.toInt();
+          break;
+        case 11:
+          playerData[0].sampleEnd = fieldStr.toInt();
+          break;
         }
         pipeIdx = i + 1;
         field++;
       }
     }
     snprintf(playerData[0].samplePath, sizeof(playerData[0].samplePath), "%s", samplePath);
-    
+
     // Parse remaining 7 players
     for (byte player = 1; player < 8; player++) {
       if (!patchFile.available()) {
@@ -1144,7 +966,7 @@ static bool readPatchPlayerData(const char *patchPath, PatchPlayerData playerDat
       }
       String line = patchFile.readStringUntil('\n');
       line.trim();
-      
+
       pipeIdx = 0;
       field = 0;
       char sp[100] = {};
@@ -1154,18 +976,42 @@ static bool readPatchPlayerData(const char *patchPath, PatchPlayerData playerDat
           String fieldStr = line.substring(pipeIdx, i);
           fieldStr.trim();
           switch (field) {
-            case 0: fieldStr.toCharArray(sp, sizeof(sp)); break;
-            case 1: playerData[player].volume = fieldStr.toInt(); break;
-            case 2: playerData[player].pan = fieldStr.toInt(); break;
-            case 3: playerData[player].speed = fieldStr.toInt(); break;
-            case 4: playerData[player].loopStart = fieldStr.toInt(); break;
-            case 5: playerData[player].loopEnd = fieldStr.toInt(); break;
-            case 6: playerData[player].loopXFade = fieldStr.toInt(); break;
-            case 7: playerData[player].loopEnabled = (fieldStr.toInt() != 0); break;
-            case 8: playerData[player].cvEnabled = (fieldStr.toInt() != 0); break;
-            case 9: playerData[player].fxSend = fieldStr.toInt(); break;
-            case 10: playerData[player].sampleStart = fieldStr.toInt(); break;
-            case 11: playerData[player].sampleEnd = fieldStr.toInt(); break;
+          case 0:
+            fieldStr.toCharArray(sp, sizeof(sp));
+            break;
+          case 1:
+            playerData[player].volume = fieldStr.toInt();
+            break;
+          case 2:
+            playerData[player].pan = fieldStr.toInt();
+            break;
+          case 3:
+            playerData[player].speed = fieldStr.toInt();
+            break;
+          case 4:
+            playerData[player].loopStart = fieldStr.toInt();
+            break;
+          case 5:
+            playerData[player].loopEnd = fieldStr.toInt();
+            break;
+          case 6:
+            playerData[player].loopXFade = fieldStr.toInt();
+            break;
+          case 7:
+            playerData[player].loopEnabled = (fieldStr.toInt() != 0);
+            break;
+          case 8:
+            playerData[player].cvEnabled = (fieldStr.toInt() != 0);
+            break;
+          case 9:
+            playerData[player].fxSend = fieldStr.toInt();
+            break;
+          case 10:
+            playerData[player].sampleStart = fieldStr.toInt();
+            break;
+          case 11:
+            playerData[player].sampleEnd = fieldStr.toInt();
+            break;
           }
           pipeIdx = i + 1;
           field++;
@@ -1187,7 +1033,7 @@ static bool readPatchPlayerData(const char *patchPath, PatchPlayerData playerDat
     playerData[0].fxSend = 0;
     playerData[0].sampleStart = 0;
     playerData[0].sampleEnd = 100;
-    
+
     for (byte player = 1; player < 8; player++) {
       if (!patchFile.available()) {
         patchFile.close();
@@ -1195,7 +1041,8 @@ static bool readPatchPlayerData(const char *patchPath, PatchPlayerData playerDat
       }
       String line = patchFile.readStringUntil('\n');
       line.trim();
-      snprintf(playerData[player].samplePath, sizeof(playerData[player].samplePath), "%s", line.c_str());
+      snprintf(playerData[player].samplePath, sizeof(playerData[player].samplePath), "%s",
+               line.c_str());
       playerData[player].volume = 50;
       playerData[player].pan = 512;
       playerData[player].speed = 100;
@@ -1309,13 +1156,14 @@ void UI_func_patch_save(uint8_t param) {
         File patchFile = SD.open(patchPath, FILE_WRITE);
         if (patchFile) {
           // Write all player parameters in new format
-          // Format per line: sample_path|volume|pan|speed|loop_start|loop_end|loop_xfade|loop_enabled|cv_enabled|fx_send|sample_start|sample_end
+          // Format per line:
+          // sample_path|volume|pan|speed|loop_start|loop_end|loop_xfade|loop_enabled|cv_enabled|fx_send|sample_start|sample_end
           for (byte player = 0; player < 8; player++) {
             char line[256];
             // Get current settings for this player
             int volume = (int)settings.getPlayerVolume(player);
             int pan = (int)(settings.getPlayerPan(player) * 1023.0f);
-            
+
             // Speed: per-player for clip players (0-3), global for SD players (4-7)
             float speed;
             int speedInt;
@@ -1326,7 +1174,7 @@ void UI_func_patch_save(uint8_t param) {
               speed = settings.getSpeedMin2(); // Global for SD players 4-7
               speedInt = (int)(speed * 100.0f);
             }
-            
+
             // Get loop points from the clip (only valid for players 0-3)
             int loopStart = 0, loopEnd = 100, loopXFade = 0, loopEnabled = 0;
             int sampleStart = 0, sampleEnd = 100;
@@ -1339,17 +1187,14 @@ void UI_func_patch_save(uint8_t param) {
               sampleStart = (int)(clip.getStartPointNormalized() * 100.0f);
               sampleEnd = (int)(clip.getEndPointNormalized() * 100.0f);
             }
-            
+
             int cvEnabled = settings.getPlayerCvEnabled(player) ? 1 : 0;
             // FX Send is global, but we save it per-player for compatibility
             int fxSend = (int)(settings.getPlayerToFxSend() * 255.0f);
-            
+
             snprintf(line, sizeof(line), "%s|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d",
-                     banks().editableBank[player],
-                     volume, pan, speedInt,
-                     loopStart, loopEnd, loopXFade,
-                     loopEnabled, cvEnabled, fxSend,
-                     sampleStart, sampleEnd);
+                     banks().editableBank[player], volume, pan, speedInt, loopStart, loopEnd,
+                     loopXFade, loopEnabled, cvEnabled, fxSend, sampleStart, sampleEnd);
             patchFile.println(line);
           }
           patchFile.flush(); // Ensure data is written to SD
@@ -1816,7 +1661,11 @@ void UI_func_midi_channel(uint8_t param) {
 
 void UI_func_main_screen(uint8_t param) {
   if (LCDML.FUNC_setup()) {
-    // Initialize encoder 1 for player selection (0-7)
+    // Base screen: ENC1 (encoder 0) navigates the base list, ENC2 (encoder 1)
+    // keeps the idle player selection (0-7)
+    NervousSuperMother::getInstance()->updateEncodeursMaxValue(0, BASE_LIST_MAX);
+    NervousSuperMother::getInstance()->updateEncodeursValue(0, appState().baseListIndex);
+    setPreviousMenuEncoder0(appState().baseListIndex);
     NervousSuperMother::getInstance()->updateEncodeursMaxValue(1, 7);
     NervousSuperMother::getInstance()->updateEncodeursValue(1, appState().playerIndex);
 
@@ -1835,274 +1684,179 @@ void UI_func_main_screen(uint8_t param) {
 }
 
 // ============================================================
-// Slider Remapping for Menu Parameter Pages
-// SLIDE1 (mux channel 0) is dynamically reassigned based on current menu function
+// Control map UI — Slides view + per-control customization
+// Slider routing is context-driven (page map vs user map), see ControlMap.h
 // ============================================================
 
-// Forward declarations of SamplePlayer slider handlers
-extern void setStart1(byte inputIndex, unsigned int value, int diffToPrevious);
-extern void setEnd1(byte inputIndex, unsigned int value, int diffToPrevious);
-extern void setSpeed1(byte inputIndex, unsigned int value, int diffToPrevious);
-extern void setLoopStartPoint1(byte inputIndex, unsigned int value, int diffToPrevious);
-extern void setLoopEndPoint1(byte inputIndex, unsigned int value, int diffToPrevious);
-extern void setLoopCrossfade1(byte inputIndex, unsigned int value, int diffToPrevious);
-extern void setStart2(byte inputIndex, unsigned int value, int diffToPrevious);
-extern void setEnd2(byte inputIndex, unsigned int value, int diffToPrevious);
-extern void setSpeed2(byte inputIndex, unsigned int value, int diffToPrevious);
-extern void setLoopStartPoint2(byte inputIndex, unsigned int value, int diffToPrevious);
-extern void setLoopEndPoint2(byte inputIndex, unsigned int value, int diffToPrevious);
-extern void setLoopCrossfade2(byte inputIndex, unsigned int value, int diffToPrevious);
-extern void setPan1(byte inputIndex, unsigned int value, int diffToPrevious);
-extern void setPan2(byte inputIndex, unsigned int value, int diffToPrevious);
-extern void fxReverbDampingHandler(byte inputIndex, unsigned int value, int diffToPrevious);
-extern void fxReverbTimeHandler(byte inputIndex, unsigned int value, int diffToPrevious);
-extern void fxPlayerToReverbSendHandler(byte inputIndex, unsigned int value, int diffToPrevious);
-extern void fxReverbLevelHandler(byte inputIndex, unsigned int value, int diffToPrevious);
-extern void fxI2s2FxSendHandler(byte inputIndex, unsigned int value, int diffToPrevious);
+// ============================================================
+// Control map UI — shared scroll-list rendering
+// Two visible rows, scrollbar at col 0 (left), selected row uppercase,
+// labels in cols 1-17 (cols 18-19 always show the peak meter).
+// ============================================================
 
-// Effects handlers not in EffectsMenu.h - forward declare
-extern void applyReverbTime(float);
-extern void applyReverbLevel(float);
-extern void applyReverbDamping(float);
-extern void applySend(float);
-extern void applyInputGain(float);
-extern void applyI2s2Volume(float);
-extern void applyI2s2FxSend(float);
-extern void applyUsbVolume(float);
-extern void applyUsbFxSend(float);
+typedef void (*ListLabelFn)(uint8_t index, char *buf);
 
-// Wrapper handlers that target the currently selected player
-static void slide1_player_volume(byte inputIndex, unsigned int value, int diffToPrevious) {
-  uint8_t player = appState().playerIndex;
-  float vol = float(value) / 127.0f * 100.0f;
-  int v = constrain((int)vol, 0, 100);
-  settings.setPlayerVolume(player, (float)v);
-  amplifiers[player].gain(v / 10.0f);
-  char displayValue[5];
-  snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)v);
-  notifyHardwareParameter(4, "VOL", displayValue, v, player);
+static void renderListRows(uint8_t cursor, uint8_t count, ListLabelFn getLabel) {
+  uint8_t first = (cursor / 2) * 2;
+  for (byte row = 0; row < 2; row++) {
+    uint8_t idx = first + row;
+    lcd.setCursor(1, row);
+    lcd.print("                 "); // clear cols 1-17
+    if (idx >= count)
+      continue;
+    char buf[18];
+    getLabel(idx, buf);
+    if (idx == cursor) {
+      for (char *p = buf; *p; p++)
+        *p = (char)toupper((unsigned char)*p);
+    }
+    lcd.setCursor(1, row);
+    lcd.print(buf);
+  }
+  drawLeftScrollbar(cursor, count);
 }
 
-static void slide1_player_pan(byte inputIndex, unsigned int value, int diffToPrevious) {
-  uint8_t player = appState().playerIndex;
-  float pan = float(value) / 127.0f;
-  applyPan(player, pan);
-  settings.setPlayerPan(player, pan);
-  char displayValue[5];
-  snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(pan * 100));
-  notifyHardwareParameter(5, "PAN", displayValue, (long)(pan * 100), player);
-}
+// ============================================================
+// Overview: scrollable list of all 24 controls -> assigned parameter,
+// in CONTROL_ORDER (S1-S10, P1-P5, SW1-3, T1-2, CV1-4). View only.
+// Sliders show the effective entry (page map while a mapping page is
+// open, user map otherwise).
+// ============================================================
 
-static void slide1_player_speed(byte inputIndex, unsigned int value, int diffToPrevious) {
-  uint8_t player = appState().playerIndex;
-  float speed = float(value) / 127.0f * 5.0f;
-  speed = constrain(speed, 0.0f, 5.0f);
-  if (player < 4) {
-    settings.setSpeedMin1(speed);
-    AudioPlayClip &clip = getPlayerClip(player);
-    clip.setSpeed(speed);
+static void overviewLabel(uint8_t index, char *buf) {
+  uint8_t controlIndex = CONTROL_ORDER[index];
+  int s = sliderIndexForChannel(controlIndex);
+  ControlMapEntry e = (s >= 0) ? activeSliderEntry(s) : controlMap().controls[controlIndex];
+  char label[4];
+  controlLabel(controlIndex, label);
+  if (targetIsPlayerScoped(e.target) && e.player >= 0) {
+    snprintf(buf, 18, "%s>%s p%u", label, paramLabel3(e.target), (unsigned)(e.player + 1));
   } else {
-    settings.setSpeedMin2(speed);
+    snprintf(buf, 18, "%s>%s", label, paramLabel3(e.target));
   }
-  char displayValue[5];
-  snprintf(displayValue, sizeof(displayValue), "%.1f", speed);
-  notifyHardwareParameter(6, "SPD", displayValue, (long)(speed * 100), player);
+  // Unselected rows lowercase; the list renderer uppercases the selected row
+  for (char *p = buf; *p; p++)
+    *p = (char)tolower((unsigned char)*p);
 }
 
-static void slide1_loop_start(byte inputIndex, unsigned int value, int diffToPrevious) {
-  uint8_t player = appState().playerIndex;
-  if (player >= 4) return; // SD players don't have loop points
-  float pos = float(value) / 127.0f;
-  AudioPlayClip &clip = getPlayerClip(player);
-  clip.setLoopStartPoint(pos);
-  char displayValue[5];
-  snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(pos * 100));
-  notifyHardwareParameter(7, "LST", displayValue, (long)(pos * 100), player);
-}
+void UI_func_slides_view(uint8_t param) {
+  static uint8_t cursor = 0;
 
-static void slide1_loop_end(byte inputIndex, unsigned int value, int diffToPrevious) {
-  uint8_t player = appState().playerIndex;
-  if (player >= 4) return;
-  float pos = float(value) / 127.0f;
-  AudioPlayClip &clip = getPlayerClip(player);
-  clip.setLoopEndPoint(pos);
-  char displayValue[5];
-  snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(pos * 100));
-  notifyHardwareParameter(8, "LND", displayValue, (long)(pos * 100), player);
-}
-
-static void slide1_loop_crossfade(byte inputIndex, unsigned int value, int diffToPrevious) {
-  uint8_t player = appState().playerIndex;
-  if (player >= 4) return;
-  float ratio = float(value) / 127.0f;
-  AudioPlayClip &clip = getPlayerClip(player);
-  clip.setLoopCrossFade(ratio);
-  char displayValue[5];
-  snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(ratio * 100));
-  notifyHardwareParameter(9, "XFD", displayValue, (long)(ratio * 100), player);
-}
-
-static void slide1_loop_enabled(byte inputIndex, unsigned int value, int diffToPrevious) {
-  uint8_t player = appState().playerIndex;
-  if (player >= 4) return;
-  bool enabled = (value >= 64);
-  AudioPlayClip &clip = getPlayerClip(player);
-  clip.loop(enabled);
-  char displayValue[5];
-  snprintf(displayValue, sizeof(displayValue), "%s", enabled ? "ON" : "OFF");
-  notifyHardwareParameter(10, "LOP", displayValue, enabled ? 1 : 0, player);
-}
-
-static void slide1_sample_start(byte inputIndex, unsigned int value, int diffToPrevious) {
-  uint8_t player = appState().playerIndex;
-  if (player >= 4) return;
-  float pos = float(value) / 127.0f;
-  AudioPlayClip &clip = getPlayerClip(player);
-  clip.setStartPoint(pos);
-  char displayValue[5];
-  snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(pos * 100));
-  notifyHardwareParameter(11, "STA", displayValue, (long)(pos * 100), player);
-}
-
-static void slide1_sample_end(byte inputIndex, unsigned int value, int diffToPrevious) {
-  uint8_t player = appState().playerIndex;
-  if (player >= 4) return;
-  float pos = float(value) / 127.0f;
-  AudioPlayClip &clip = getPlayerClip(player);
-  clip.setEndPoint(pos);
-  char displayValue[5];
-  snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(pos * 100));
-  notifyHardwareParameter(12, "END", displayValue, (long)(pos * 100), player);
-}
-
-static void slide1_cv_enabled(byte inputIndex, unsigned int value, int diffToPrevious) {
-  uint8_t player = appState().playerIndex;
-  bool enabled = (value >= 64);
-  settings.setPlayerCvEnabled(player, enabled);
-  char displayValue[5];
-  snprintf(displayValue, sizeof(displayValue), "%s", enabled ? "ON" : "OFF");
-  notifyHardwareParameter(13, "CVE", displayValue, enabled ? 1 : 0, player);
-}
-
-// Effects/Inputs parameter handlers (global, except FX Send which is per-player)
-static void slide1_reverb_time(byte inputIndex, unsigned int value, int diffToPrevious) {
-  float reverbTime = float(value) / 127.0f * REVERB_TIME_MAX; // 0-5.0s
-  applyReverbTime(reverbTime);
-  char displayValue[6];
-  snprintf(displayValue, sizeof(displayValue), "%.1fs", reverbTime);
-  notifyHardwareParameter(16, "TIM", displayValue, (long)(reverbTime * 1000.0f));
-  settings.save();
-}
-
-static void slide1_reverb_level(byte inputIndex, unsigned int value, int diffToPrevious) {
-  float reverbLevel = float(value) / 127.0f * LEVEL_MAX; // 0-2.0
-  applyReverbLevel(reverbLevel);
-  char displayValue[6];
-  snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(reverbLevel * 100.0f));
-  notifyHardwareParameter(17, "LVL", displayValue, (long)(reverbLevel * 255.0f));
-  settings.save();
-}
-
-static void slide1_reverb_damping(byte inputIndex, unsigned int value, int diffToPrevious) {
-  float reverbDamping = float(value) / 127.0f; // 0-1.0
-  applyReverbDamping(reverbDamping);
-  char displayValue[6];
-  snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(reverbDamping * 100.0f));
-  notifyHardwareParameter(18, "DMP", displayValue, (long)(reverbDamping * 255.0f));
-  settings.save();
-}
-
-static void slide1_fx_send(byte inputIndex, unsigned int value, int diffToPrevious) {
-  uint8_t player = appState().playerIndex;
-  float send = float(value) / 127.0f * LEVEL_MAX; // 0-2.0
-  applySend(send);
-  settings.setPlayerToFxSend(send / LEVEL_MAX); // settings stores 0-1.0
-  char displayValue[6];
-  snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(send * 100.0f));
-  notifyHardwareParameter(19, "SND", displayValue, (long)(send * 255.0f), player);
-}
-
-static void slide1_input_gain(byte inputIndex, unsigned int value, int diffToPrevious) {
-  float inputGain = float(value) / 127.0f * INPUT_GAIN_MAX; // 0-5.0
-  applyInputGain(inputGain);
-  char displayValue[6];
-  snprintf(displayValue, sizeof(displayValue), "%.1f", inputGain);
-  notifyHardwareParameter(20, "ING", displayValue, (long)(inputGain * 100.0f));
-  settings.save();
-}
-
-static void slide1_i2s2_volume(byte inputIndex, unsigned int value, int diffToPrevious) {
-  float volume = float(value) / 127.0f * LEVEL_MAX * 2; // 0-4.0 (0-2.0 scaled)
-  volume = constrain(volume, 0.0f, LEVEL_MAX * 2);
-  applyI2s2Volume(volume);
-  char displayValue[6];
-  snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(volume * 100.0f));
-  notifyHardwareParameter(21, "I2S", displayValue, (long)(volume * 255.0f));
-  settings.save();
-}
-
-static void slide1_i2s2_fx_send(byte inputIndex, unsigned int value, int diffToPrevious) {
-  float send = float(value) / 127.0f * LEVEL_MAX; // 0-2.0
-  applyI2s2FxSend(send);
-  char displayValue[6];
-  snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(send * 100.0f));
-  notifyHardwareParameter(22, "I2S", displayValue, (long)(send * 255.0f));
-  settings.save();
-}
-
-static void slide1_usb_volume(byte inputIndex, unsigned int value, int diffToPrevious) {
-  float volume = float(value) / 127.0f * LEVEL_MAX * 2; // 0-4.0 (0-2.0 scaled)
-  volume = constrain(volume, 0.0f, LEVEL_MAX * 2);
-  applyUsbVolume(volume);
-  char displayValue[6];
-  snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(volume * 100.0f));
-  notifyHardwareParameter(23, "USB", displayValue, (long)(volume * 255.0f));
-  settings.save();
-}
-
-static void slide1_usb_fx_send(byte inputIndex, unsigned int value, int diffToPrevious) {
-  float send = float(value) / 127.0f * LEVEL_MAX; // 0-2.0
-  applyUsbFxSend(send);
-  char displayValue[6];
-  snprintf(displayValue, sizeof(displayValue), "%u%%", (unsigned)(send * 100.0f));
-  notifyHardwareParameter(24, "USB", displayValue, (long)(send * 255.0f));
-  settings.save();
-}
-
-// Remap SLIDE1 (mux channel 0) based on current menu function
-void remapSlide1ForMenuFunction(uint8_t functionId) {
-  MuxControlChangeCallback handler = nullptr;
-
-  switch (functionId) {
-  case 4:  handler = slide1_player_volume;      break;
-  case 5:  handler = slide1_player_pan;         break;
-  case 6:  handler = slide1_player_speed;       break;
-  case 7:  handler = slide1_loop_start;         break;
-  case 8:  handler = slide1_loop_end;           break;
-  case 9:  handler = slide1_loop_crossfade;     break;
-  case 10: handler = slide1_loop_enabled;       break;
-  case 11: handler = slide1_sample_start;       break;
-  case 12: handler = slide1_sample_end;         break;
-  case 13: handler = slide1_cv_enabled;         break;
-  // Effects parameters
-  case 16: handler = slide1_reverb_time;        break;
-  case 17: handler = slide1_reverb_level;       break;
-  case 18: handler = slide1_reverb_damping;     break;
-  case 19: handler = slide1_fx_send;            break;
-  case 20: handler = slide1_input_gain;         break;
-  case 21: handler = slide1_i2s2_volume;        break;
-  case 22: handler = slide1_i2s2_fx_send;       break;
-  case 23: handler = slide1_usb_volume;         break;
-  case 24: handler = slide1_usb_fx_send;        break;
-  default: handler = nullptr;                  break;
+  if (LCDML.FUNC_setup()) {
+    cursor = 0;
+    setMenuEncoder0(NB_CONTROLS - 1, 0);
+    lcd.clear();
+    renderListRows(0, NB_CONTROLS, overviewLabel);
   }
 
-  if (handler) {
-    NervousSuperMother::getInstance()->setHandleMuxControlChange(0, handler);
+  if (LCDML.FUNC_loop()) {
+    uint8_t v = (uint8_t)constrain(appState().enc0Val, 0, NB_CONTROLS - 1);
+    if (v != cursor) {
+      cursor = v;
+      renderListRows(cursor, NB_CONTROLS, overviewLabel);
+    }
+    if (LCDML.BT_checkEnter() || LCDML.BT_checkQuit()) {
+      LCDML.FUNC_goBackToMenu();
+    }
+  }
+
+  if (LCDML.FUNC_close()) {
+    // View only - nothing to persist
   }
 }
 
-// Restore SLIDE1 to default (playClip1 setStart)
-void restoreSlide1Default() {
-  NervousSuperMother::getInstance()->setHandleMuxControlChange(0, setStart1);
+// ============================================================
+// Control map customization: hardware select (LCDML submenu ids 33-56,
+// labels S1..CV4) -> parameter list -> optional player list -> commit.
+// LCDML id 33+i -> CONTROL_ORDER[i]. Enter = select/commit (EEPROM +
+// live apply), Quit = back one step without saving.
+// ============================================================
+
+#define MAP_EDIT_ID_BASE 33
+
+static uint8_t validTargets[CONTROL_TARGET_COUNT];
+static uint8_t validTargetCount = 0;
+
+static void buildValidTargets(uint8_t controlIndex) {
+  validTargetCount = 0;
+  for (uint8_t i = 0; i < CONTROL_TARGET_COUNT; i++) {
+    if (targetValidForControl(controlIndex, CONTROL_TARGET_LIST[i]))
+      validTargets[validTargetCount++] = CONTROL_TARGET_LIST[i];
+  }
+}
+
+static void paramListLabel(uint8_t index, char *buf) {
+  snprintf(buf, 18, "%s", paramName(validTargets[index]));
+}
+
+static void playerListLabel(uint8_t index, char *buf) {
+  snprintf(buf, 18, "player %u", (unsigned)(index + 1));
+}
+
+void UI_func_map_edit_control(uint8_t param) {
+  static uint8_t editStep = 0; // 0 = parameter list, 1 = player list
+  static uint8_t cursor = 0;
+  static uint8_t selPlayer = 0;
+
+  uint8_t listPos = LCDML.FUNC_getID() - MAP_EDIT_ID_BASE;
+  uint8_t controlIndex = CONTROL_ORDER[listPos];
+
+  if (LCDML.FUNC_setup()) {
+    editStep = 0;
+    buildValidTargets(controlIndex);
+    ControlMapEntry e = controlMap().controls[controlIndex];
+    cursor = 0;
+    for (uint8_t i = 0; i < validTargetCount; i++) {
+      if (validTargets[i] == e.target) {
+        cursor = i;
+        break;
+      }
+    }
+    selPlayer = (e.player >= 0) ? (uint8_t)e.player : (uint8_t)appState().playerIndex;
+    setMenuEncoder0(validTargetCount - 1, cursor);
+    lcd.clear();
+    renderListRows(cursor, validTargetCount, paramListLabel);
+  }
+
+  if (LCDML.FUNC_loop()) {
+    if (editStep == 0) {
+      uint8_t v = (uint8_t)constrain(appState().enc0Val, 0, validTargetCount - 1);
+      if (v != cursor) {
+        cursor = v;
+        renderListRows(cursor, validTargetCount, paramListLabel);
+      }
+      if (LCDML.BT_checkEnter()) {
+        uint8_t target = validTargets[cursor];
+        if (targetIsPlayerScoped(target)) {
+          editStep = 1;
+          setMenuEncoder0(7, selPlayer);
+          renderListRows(selPlayer, 8, playerListLabel);
+        } else {
+          commitControlMapEntry(controlIndex, target, -1);
+          LCDML.FUNC_goBackToMenu();
+        }
+      } else if (LCDML.BT_checkQuit()) {
+        LCDML.FUNC_goBackToMenu();
+      }
+    } else {
+      uint8_t v = (uint8_t)constrain(appState().enc0Val, 0, 7);
+      if (v != selPlayer) {
+        selPlayer = v;
+        renderListRows(selPlayer, 8, playerListLabel);
+      }
+      if (LCDML.BT_checkEnter()) {
+        commitControlMapEntry(controlIndex, validTargets[cursor], (int8_t)selPlayer);
+        LCDML.FUNC_goBackToMenu();
+      } else if (LCDML.BT_checkQuit()) {
+        // Back to the parameter list without saving
+        editStep = 0;
+        setMenuEncoder0(validTargetCount - 1, cursor);
+        renderListRows(cursor, validTargetCount, paramListLabel);
+      }
+    }
+  }
+
+  if (LCDML.FUNC_close()) {
+    // Committed on Enter, discarded on Quit
+  }
 }

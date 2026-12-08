@@ -11,9 +11,6 @@
 inline NervousSuperMother *device = NervousSuperMother::getInstance();
 #endif
 
-static bool previously_inverted = true;
-static long last_special_char_value = -1;
-
 static const byte inverted_numbers[8][8] = {
   {B11111, B11011, B10011, B11011, B11011, B11011, B11011, B11111}, //  [0] 1 OP invers
   {B11111, B11011, B10101, B11101, B11011, B10111, B10001, B11111}, //  [1] 2 OP invers
@@ -25,41 +22,60 @@ static const byte inverted_numbers[8][8] = {
   {B11111, B11011, B10101, B10101, B11011, B10101, B10101, B11011}, //  [7] 8 OP invers
 };
 
-FLASHMEM inline void inverted_number_set(long sc_index) {
-  // Do NOT call customclear() - it would clear scrollbar (slots 0,1) and bar graph (slots 2,3)
-  // CGRAM allocation:
-  //  0 = scrollbar track
-  //  1 = scrollbar thumb
-  //  2-3 = bar graph / progress bar (empty/full)
-  //  7 = inverted numbers
-  //  4-6 = free for icons, double-height, etc.
+// Left scrollbar at column 0, shared by idle lists, LCDML menu lists and the
+// control-map list pages. Slot 0 = track (both rows), slot 1 = thumb.
+// count <= 0 only resets the thumb cache (no LCD writes) for non-list modes.
+inline void drawLeftScrollbar(int index, int count) {
+  static const byte track[8] = {B10001, B10001, B10001, B10001, B10001, B10001, B10001, B10001};
+  static bool trackLoaded = false;
+  static int8_t lastThumbPixel = -1;
+  static bool lastLargeList = false;
 
-  NervousSuperMother::getInstance()->allocateBarChars();
-  NervousSuperMother::getInstance()->defineCustomChar(7, inverted_numbers[sc_index]);
-}
-
-inline void write_special_char(long sc_index, bool inverted) {
-  if (sc_index == last_special_char_value &&
-      inverted == previously_inverted) // skip redundant writes
-  {
+  if (count <= 0) {
+    lastThumbPixel = -1;
+    lastLargeList = false;
     return;
   }
 
-  if (inverted) {
-    // Load custom char before setting cursor !!!
-    if (!previously_inverted) {
-      previously_inverted = true;
-      inverted_number_set(sc_index);
-    }
-    NervousSuperMother::getInstance()->writeChar(0, 19, (char)7);
-  } else {
-    lcd.setCursor(19, 0);
-    lcd.print(sc_index + 1);
-    previously_inverted = false;
+  if (!trackLoaded) {
+    NervousSuperMother::getInstance()->defineCustomChar(0, track);
+    trackLoaded = true;
   }
-  last_special_char_value = sc_index;
+
+  // Thumb position in pixels: 0-15 across 2 rows x 8 pixels
+  uint8_t thumbPixel = (count <= 1) ? 0 : (uint8_t)((15 * index) / (count - 1));
+  bool largeList = count > 20;
+
+  // Rebuild the thumb glyph only when position or style changed (CGRAM flicker)
+  if (thumbPixel != (uint8_t)lastThumbPixel || largeList != lastLargeList) {
+    lastThumbPixel = (int8_t)thumbPixel;
+    lastLargeList = largeList;
+    byte thumbChar[8];
+    uint8_t barRow = thumbPixel % 8;
+    if (largeList) {
+      for (byte row = 0; row < 8; row++)
+        thumbChar[row] = (row == barRow) ? B11111 : B10001;
+    } else {
+      if (barRow > 6)
+        barRow = 6;
+      for (byte row = 0; row < 8; row++)
+        thumbChar[row] = (row == barRow || row == barRow + 1) ? B11111 : B10001;
+    }
+    NervousSuperMother::getInstance()->defineCustomChar(1, thumbChar);
+  }
+
+  NervousSuperMother::getInstance()->writeChar(0, 0, (char)0);
+  NervousSuperMother::getInstance()->writeChar(1, 0, (char)0);
+  NervousSuperMother::getInstance()->writeChar(thumbPixel / 8, 0, (char)1);
 }
 
+// CGRAM allocation (8 slots total):
+//  0-1 = idle scrollbar track/thumb
+//  2   = inverted player number (idle) / bar track (menus)
+//  3   = bar thumb (menus)
+//  4-7 = peak meter, dedicated so scrollbars and menu bars never clobber it
+// The peak meter is ALWAYS drawn at the right end of the LCD:
+// column 18 = left channel, column 19 = right channel (rows 0/1 = top/bottom).
 inline void drawDualPeakMeter(byte leftPercent, byte rightPercent) {
   if (leftPercent > 100)
     leftPercent = 100;
@@ -70,7 +86,7 @@ inline void drawDualPeakMeter(byte leftPercent, byte rightPercent) {
   byte leftFilledPixels = (leftPercent * 16 + 50) / 100;
   byte rightFilledPixels = (rightPercent * 16 + 50) / 100;
 
-  // Cache: only rewrite CGRAM (slots 2-5) when filled pixel counts change.
+  // Cache: only rewrite CGRAM (slots 4-7) when filled pixel counts change.
   // Each createChar takes ~300us; 4 chars = ~1200us of LCD busy time per frame.
   static byte lastLeftFilledPixels = 255;
   static byte lastRightFilledPixels = 255;
@@ -97,26 +113,26 @@ inline void drawDualPeakMeter(byte leftPercent, byte rightPercent) {
     for (byte pixel = 0; pixel < rightBottomFill; pixel++)
       rightBottomGlyph[7 - pixel] = B11111;
 
-    // Load all 4 bar-graph chars in one batch (slots 2,3 for left; 4,5 for right)
+    // Load all 4 bar-graph chars in one batch (slots 4,5 = left; 6,7 = right)
     NervousSuperMother *dev = NervousSuperMother::getInstance();
     dev->beginCustomCharBatch();
-    dev->defineCustomChar(2, leftTopGlyph);
-    dev->defineCustomChar(3, leftBottomGlyph);
-    dev->defineCustomChar(4, rightTopGlyph);
-    dev->defineCustomChar(5, rightBottomGlyph);
+    dev->defineCustomChar(4, leftTopGlyph);
+    dev->defineCustomChar(5, leftBottomGlyph);
+    dev->defineCustomChar(6, rightTopGlyph);
+    dev->defineCustomChar(7, rightBottomGlyph);
     dev->endCustomCharBatch();
   }
 
-  // Column 16 = left meter, Column 17 = right meter
+  // Right end of the LCD: column 18 = left meter, column 19 = right meter
   // Row 0 = top, Row 1 = bottom
-  lcd.setCursor(16, 0);
-  lcd.write((uint8_t)2); // left top
-  lcd.setCursor(16, 1);
-  lcd.write((uint8_t)3); // left bottom
-  lcd.setCursor(17, 0);
-  lcd.write((uint8_t)4); // right top
-  lcd.setCursor(17, 1);
-  lcd.write((uint8_t)5); // right bottom
+  lcd.setCursor(18, 0);
+  lcd.write((uint8_t)4); // left top
+  lcd.setCursor(18, 1);
+  lcd.write((uint8_t)5); // left bottom
+  lcd.setCursor(19, 0);
+  lcd.write((uint8_t)6); // right top
+  lcd.setCursor(19, 1);
+  lcd.write((uint8_t)7); // right bottom
 }
 
 #endif

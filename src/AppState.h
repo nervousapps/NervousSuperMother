@@ -14,6 +14,13 @@ public:
   bool menuActive = false;
   IdleNavState idleNavState = NAV_PLAYER_SELECT;
 
+  // Control map context: menu function id whose page slider map currently
+  // overrides SLIDE1-10 (0 = none, sliders follow the user control map)
+  uint8_t activePageFunction = 0;
+
+  // Base-screen list selection (idle screen, no menu open)
+  uint8_t baseListIndex = 0;
+
   // Player selection state
   volatile long playerIndex = 0;
 

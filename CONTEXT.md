@@ -61,3 +61,28 @@ _Avoid_: input, control (too generic)
   set differs.
 - **Clips live in EXTMEM.** A Clip is loaded by playing a WAV file as both input
   and recorded output, capturing the audio into EXTMEM for low-latency playback.
+- **Control map.** Every hardware control (15 mux channels, 3 switches, 2 triggers,
+  4 CVs = 24 entries) is assigned a target parameter + optional player in a map
+  persisted to its own EEPROM block (addr 512, magic `0x4E4D`) — `src/ControlMap.h`.
+  Dispatchers read the active map at call time; while a menu page with a slider map
+  is open, SLIDE1-10 follow the page map, everything else follows the user map.
+  The base screen is a list (ENC1 navigates, ENC1_SW enters); inside menus ENC2
+  navigates/edits and ENC1_SW goes back to base. The base "Control Map" entry
+  holds an Overview (scrollable list of all 24 controls -> assigned parameter)
+  and the hardware-select items (S1-S10, P1-P5, SW1-3, T1-2, CV1-4): selecting
+  a control opens a list of the parameters valid for it, Enter selects the
+  parameter (then a player list for player-scoped targets) and commits to
+  EEPROM + live apply; Quit goes back one step without saving. Sliders/pots
+  take continuous/boolean params, switches/triggers none/play/stop/booleans,
+  CVs everything. The Overview entries inside Players/Effects/Inputs submenus
+  only view the effective map (page map for sliders while a page is open).
+- **Peak meter is always at the right end.** Columns 18 (L) and 19 (R) of the
+  20x2 LCD always show the dual peak meter, in idle and menu modes, drawn every
+  display refresh from `renderHardwareParameterOverlay()`. It owns CGRAM slots
+  4-7; scrollbars use slots 0-1, menu bars and the idle inverted player number
+  use slots 2-3. All other content stays within columns 0-17 (idle player
+  number and clip spinner at col 17, play "!" indicator at col 17 row 0).
+- **Lists: scrollbar on the left, selection = uppercase.** Every list (base
+  screen, LCDML menus, control-map pages) draws a scrollbar at column 0
+  (shared `drawLeftScrollbar()`, CGRAM slots 0-1) and shows the selected row
+  in uppercase; text uses columns 1-17.

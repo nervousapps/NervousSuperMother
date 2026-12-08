@@ -27,6 +27,7 @@ SOFTWARE.*/
 
 // Play an audio clip from EXTMEM, recorded with AudioRecordClip
 // Has start/stop and looping functionality
+// Plays in reverse when the start point is above the end point
 
 class AudioPlayClip : public AudioStream {
 public:
@@ -40,13 +41,18 @@ public:
     if (!isPlaying)
       return;
 
+    // Infer direction from the active region: start above end means reverse.
+    // speed stays a positive magnitude; dir carries the sign.
+    bool reverse = (isLoop && noteOn) ? (loopStartPoint > loopEndPoint) : (startPoint > endPoint);
+    float dir = reverse ? -1.0f : 1.0f;
+
     audio_block_t *block;
     block = allocate();
     if (block == NULL)
       return;
 
     if (speed == 1.0f) {
-      if (isLoop && crossFade != 0 && currentBlock >= loopEndPoint - crossFadeLength) {
+      if (!reverse && isLoop && crossFade != 0 && currentBlock >= loopEndPoint - crossFadeLength) {
         // apply crosfade looping
         float frac = (loopEndPoint - currentBlock) / (float)crossFadeLength;
         int currentFade = currentBlock - crossFadeLength;
@@ -59,14 +65,21 @@ public:
             ((1.0f - frac) * ((int16_t *)clip)[(int)currentBlock * AUDIO_BLOCK_SAMPLES + i] +
              frac * ((int16_t *)clip)[(int)currentFade * AUDIO_BLOCK_SAMPLES + i]);
         }
+      } else if (reverse) {
+        // reverse playback: copy the block backwards
+        for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+          block->data[i] =
+            ((int16_t *)
+               clip)[(int)currentBlock * AUDIO_BLOCK_SAMPLES + (AUDIO_BLOCK_SAMPLES - 1 - i)];
+        }
       } else {
         // copy data and send to output
         memcpy(block->data, &clip[(int)currentBlock], sizeof(audio_block_data_t));
       }
       // update playing position
-      currentBlock++;
+      currentBlock += dir;
     } else {
-      if (isLoop && crossFade != 0 && currentBlock >= loopEndPoint - crossFadeLength) {
+      if (!reverse && isLoop && crossFade != 0 && currentBlock >= loopEndPoint - crossFadeLength) {
         // apply crosfade looping
         float fadeFrac = (loopEndPoint - currentBlock) / (float)crossFadeLength;
         int currentFade = currentBlock - crossFadeLength;
@@ -92,25 +105,42 @@ public:
       }
       // interpolate data and send to output
       for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
-        float pos = currentBlock * AUDIO_BLOCK_SAMPLES + (float)i * speed;
-        int posPrev = (int)pos;
+        float pos = currentBlock * AUDIO_BLOCK_SAMPLES + (float)i * speed * dir;
+        int posPrev = (int)floorf(pos);
         int posNext = posPrev + 1;
-        float frac = pos - posPrev;
+        float frac = pos - (float)posPrev;
+        if (posPrev < 0) {
+          // reverse playback near sample 0: stay inside the EXTMEM clip
+          posPrev = 0;
+          posNext = 0;
+        }
         block->data[i] =
           ((1.0f - frac) * ((int16_t *)clip)[posPrev] + frac * ((int16_t *)clip)[posNext]);
       }
       // update playing position
-      currentBlock += speed;
+      currentBlock += speed * dir;
     }
     transmit(block);
     // check loop and end points
     if (isLoop && noteOn) {
-      if (currentBlock >= loopEndPoint)
-        currentBlock = loopStartPoint;
+      if (!reverse) {
+        if (currentBlock >= loopEndPoint)
+          currentBlock = loopStartPoint;
+      } else {
+        if (currentBlock <= loopEndPoint)
+          currentBlock = loopStartPoint;
+      }
     } else {
-      if (currentBlock >= endPoint || currentBlock >= limit) {
-        currentBlock = startPoint;
-        isPlaying = false;
+      if (!reverse) {
+        if (currentBlock >= endPoint || currentBlock >= limit) {
+          currentBlock = startPoint;
+          isPlaying = false;
+        }
+      } else {
+        if (currentBlock <= endPoint) {
+          currentBlock = startPoint;
+          isPlaying = false;
+        }
       }
     }
 

@@ -1,15 +1,12 @@
 #include "MenuInit.h"
+#include "ControlMap.h"
 #include "idle_render.h"
-#include <hardware/HardwareControls.h>
 #include "menu/MenuCallbacks.h"
+#include <hardware/HardwareControls.h>
 
 LCDMenuLib2_menu LCDML_0(255, 0, 0, NULL, NULL);
 
 #include "MenuDefinition.h"
-
-// Scrollbar track: vertical bars only (slot 0)
-static byte menuScrollBarTrack[8] = {B10001, B10001, B10001, B10001,
-                                     B10001, B10001, B10001, B10001};
 
 LCDMenuLib2 LCDML(LCDML_0, _LCDML_DISP_rows, _LCDML_DISP_cols, lcdml_menu_display, lcdml_menu_clear,
                   lcdml_menu_control);
@@ -18,103 +15,48 @@ void lcdml_menu_display(void) {
   if (!appState().menuActive)
     return;
 
-  if (LCDML.DISP_checkMenuUpdate()) {
+  bool menuUpdate = LCDML.DISP_checkMenuUpdate();
+  bool cursorUpdate = LCDML.DISP_checkMenuCursorUpdate();
+  if (!menuUpdate && !cursorUpdate)
+    return;
+
+  if (menuUpdate)
     LCDML.DISP_clear();
-    char content_text[_LCDML_DISP_cols + 1] = {};
-    LCDMenuLib2_menu *tmp;
-    uint8_t i = LCDML.MENU_getScroll();
-    uint8_t maxi = _LCDML_DISP_rows + i;
-    uint8_t n = 0;
 
-    if ((tmp = LCDML.MENU_getDisplayedObj()) != NULL) {
-      do {
-        if (tmp->checkCondition()) {
-          if (tmp->checkType_menu() == true) {
-            LCDML_getContent(content_text, tmp->getID());
-            content_text[_LCDML_DISP_cols - 2] = '\0';
-            lcd.setCursor(1, n);
-            lcd.print(content_text);
-          } else {
-            if (tmp->checkType_dynParam()) {
-              tmp->callback(n);
-            }
+  // Reprint both rows on menu AND cursor updates: the selected row is shown
+  // in uppercase, the scrollbar sits at col 0 (left), text uses cols 1-17
+  // (cols 18-19 always show the peak meter).
+  char content_text[_LCDML_DISP_cols + 1] = {};
+  LCDMenuLib2_menu *tmp;
+  uint8_t i = LCDML.MENU_getScroll();
+  uint8_t maxi = _LCDML_DISP_rows + i;
+  uint8_t n = 0;
+  uint8_t selectedRow = LCDML.MENU_getCursorPos();
+
+  if ((tmp = LCDML.MENU_getDisplayedObj()) != NULL) {
+    do {
+      if (tmp->checkCondition()) {
+        if (tmp->checkType_menu() == true) {
+          LCDML_getContent(content_text, tmp->getID());
+          content_text[_LCDML_DISP_cols - 3] = '\0';
+          if (n == selectedRow) {
+            for (char *p = content_text; *p; p++)
+              *p = (char)toupper((unsigned char)*p);
           }
-          i++;
-          n++;
-        }
-      } while (((tmp = tmp->getSibling(1)) != NULL) && (i < maxi));
-    }
-  }
-
-  if (LCDML.DISP_checkMenuCursorUpdate()) {
-    uint8_t childCount = LCDML.MENU_getChilds();
-    uint8_t n_max = (childCount >= _LCDML_DISP_rows) ? _LCDML_DISP_rows : childCount;
-
-    for (uint8_t n = 0; n < n_max; n++) {
-      lcd.setCursor(0, n);
-      if (n == LCDML.MENU_getCursorPos()) {
-        lcd.write(_LCDML_DISP_cfg_cursor);
-      } else {
-        lcd.write(' ');
-      }
-
-      if (_LCDML_DISP_cfg_scrollbar == 1) {
-        lcd.setCursor(_LCDML_DISP_cols - 1, n);
-        lcd.write(' ');
-      }
-    }
-
-    if (_LCDML_DISP_cfg_scrollbar == 1 && childCount > n_max && n_max > 0) {
-      // Load track character (vertical bars) into slot 0 — cached to avoid
-      // rewriting CGRAM every frame (causes horizontal bar flicker)
-      static bool menuTrackLoaded = false;
-      static int8_t lastMenuThumbPixel = -1;
-      if (!menuTrackLoaded) {
-        lcd.createChar(0, menuScrollBarTrack);
-        menuTrackLoaded = true;
-      }
-
-      // Compute thumb position in pixels (0-15 across 2 rows x 8px each)
-      uint8_t cursorPositionAbs = LCDML.MENU_getCursorPosAbs();
-      uint8_t thumbPixel = (15 * cursorPositionAbs) / (childCount - 1); // 0-15
-
-      // Only rebuild thumb character if position changed (avoids CGRAM flicker)
-      if (thumbPixel != (uint8_t)lastMenuThumbPixel) {
-        lastMenuThumbPixel = (int8_t)thumbPixel;
-        // Build thumb character: vertical bars with horizontal bar at thumbPixel
-        byte thumbChar[8];
-        uint8_t barRow = thumbPixel % 8; // 0-7 pixel position within 8-pixel char
-        if (childCount > 20) {
-          // 1-pixel bar for large lists (more precise positioning)
-          for (uint8_t row = 0; row < 8; row++) {
-            thumbChar[row] = (row == barRow) ? B11111 : B10001;
-          }
+          lcd.setCursor(1, n);
+          lcd.print(content_text);
         } else {
-          // 2-pixel bar for small lists (more visible thumb)
-          if (barRow > 6)
-            barRow = 6;
-          for (uint8_t row = 0; row < 8; row++) {
-            thumbChar[row] = (row == barRow || row == barRow + 1) ? B11111 : B10001;
+          if (tmp->checkType_dynParam()) {
+            tmp->callback(n);
           }
         }
-        // Load thumb into slot 1
-        lcd.createChar(1, thumbChar);
+        i++;
+        n++;
       }
-
-      // Draw track on all visible rows
-      for (uint8_t n = 0; n < n_max; n++) {
-        lcd.setCursor(_LCDML_DISP_cols - 1, n);
-        lcd.write((uint8_t)0);
-      }
-
-      // Draw thumb at computed row (thumbPixel / 8 = 0 or 1)
-      uint8_t thumbRow = thumbPixel / 8;
-      if (thumbRow >= n_max)
-        thumbRow = n_max - 1;
-      lcd.setCursor(_LCDML_DISP_cols - 1, thumbRow);
-      lcd.write((uint8_t)1);
-    }
+    } while (((tmp = tmp->getSibling(1)) != NULL) && (i < maxi));
   }
+
+  drawLeftScrollbar(LCDML.MENU_getCursorPosAbs(), LCDML.MENU_getChilds());
 }
 
 void lcdml_menu_clear(void) {
@@ -127,19 +69,34 @@ static bool menuEncoder0Editing = false;
 static uint8_t menuEditorFunction = _LCDML_NO_FUNC;
 static bool pendingButtonPress[2] = {false, false};
 static unsigned long pendingButtonPressAt[2] = {0, 0};
-static uint8_t savedMenuCursorID = 0;   // Persisted menu cursor position
-static bool savedWasInFunction = false; // Whether we were in a function when exiting
 
-long getPreviousMenuEncoder0() { return previousMenuEncoder0; }
-void setPreviousMenuEncoder0(long value) { previousMenuEncoder0 = value; }
+long getPreviousMenuEncoder0() {
+  return previousMenuEncoder0;
+}
+void setPreviousMenuEncoder0(long value) {
+  previousMenuEncoder0 = value;
+}
+
+// Wrap-aware diff for a rollover encoder clamped/wrapped at 0..maxVal
+static long wrapDiff(long value, long previous, long maxVal) {
+  long diff = value - previous;
+  if (diff > (maxVal + 1) / 2) {
+    diff -= maxVal + 1;
+  } else if (diff < -(maxVal + 1) / 2) {
+    diff += maxVal + 1;
+  }
+  return diff;
+}
 
 static void resetMenuEncoder0(void) {
-  NervousSuperMother::getInstance()->updateEncodeursMaxValue(0, MENU_ENCODER_MAX);
-  NervousSuperMother::getInstance()->updateEncodeursValue(0, 0);
+  // Inside menus ENC2 (encoder 1) is the nav/edit encoder
+  NervousSuperMother::getInstance()->updateEncodeursMaxValue(1, MENU_ENCODER_MAX);
+  NervousSuperMother::getInstance()->updateEncodeursValue(1, 0);
   previousMenuEncoder0 = 0;
   menuEncoder0Editing = false;
   menuEditorFunction = _LCDML_NO_FUNC;
-  restoreSlide1Default();
+  // Sliders follow the user control map again (no page map active)
+  appState().activePageFunction = 0;
 }
 
 static void prepareMenuEditor(uint8_t functionId) {
@@ -153,74 +110,121 @@ static void prepareMenuEditor(uint8_t functionId) {
     NervousSuperMother::getInstance()->updateEncodeursMaxValue(1, 7);
     NervousSuperMother::getInstance()->updateEncodeursValue(1, appState().playerIndex);
     UI_menuRefreshHardwareParameter(functionId);
-  } else {
-    NervousSuperMother::getInstance()->updateEncodeursMaxValue(1, 0);
-    NervousSuperMother::getInstance()->updateEncodeursValue(1, 0);
   }
-  if (UI_menuFunctionHasSliderRemap(functionId)) {
-    remapSlide1ForMenuFunction(functionId);
-  } else {
-    restoreSlide1Default();
-  }
+  // A mapping page overrides all 10 sliders while open; dispatchers read the
+  // active map at call time, so only the active page id is swapped here
+  appState().activePageFunction = UI_menuFunctionHasSliderRemap(functionId) ? functionId : 0;
 }
 
-static void openMenu(void) {
-  NervousSuperMother::getInstance()->updateEncodeursMaxValue(0, MENU_ENCODER_MAX);
-  NervousSuperMother::getInstance()->updateEncodeursValue(0, 0);
-  NervousSuperMother::getInstance()->updateEncodeursMaxValue(1, 7);
-  NervousSuperMother::getInstance()->updateEncodeursValue(1, appState().playerIndex);
+// Exit the menu entirely: back to the base list (idle screen)
+static void exitToBaseMenu(void) {
+  appState().menuActive = false;
+  resetMenuEncoder0();
+  // ENC1 navigates the base list again, ENC2 keeps the idle state machine
+  NervousSuperMother::getInstance()->updateEncodeursMaxValue(0, BASE_LIST_MAX);
+  NervousSuperMother::getInstance()->updateEncodeursValue(0, appState().baseListIndex);
+  previousMenuEncoder0 = appState().baseListIndex;
+  syncIdleEncoder1();
+  LCDML.OTHER_jumpToFunc(UI_func_main_screen);
+  idle_render();
+  applyCurrentControlMapping();
+}
+
+// Enter the menu at a specific element (submenu or FUNC) from the base list
+static void openMenuJumpTo(uint8_t id) {
+  NervousSuperMother::getInstance()->updateEncodeursMaxValue(1, MENU_ENCODER_MAX);
+  NervousSuperMother::getInstance()->updateEncodeursValue(1, 0);
   previousMenuEncoder0 = 0;
   menuEncoder0Editing = false;
   menuEditorFunction = _LCDML_NO_FUNC;
-  if (savedMenuCursorID != 0 && savedMenuCursorID != _LCDML_NO_FUNC) {
-    if (savedWasInFunction) {
-      LCDML.OTHER_jumpToID(savedMenuCursorID);
-    } else {
-      LCDML.OTHER_setCursorToID(savedMenuCursorID);
-    }
-  } else {
-    LCDML.OTHER_setCursorToID(LCDML.MENU_getChilds() > 0 ? LCDML.MENU_getElementIDFromCursorPos()
-                                                         : 0);
-  }
+  appState().activePageFunction = 0;
   appState().menuActive = true;
+  LCDML.OTHER_jumpToID(id);
+  applyCurrentControlMapping();
 }
 
+// Base list item activation (ENC1_SW on the idle screen)
+static void activateBaseItem(void) {
+  switch (appState().baseListIndex) {
+  case 0:
+    openMenuJumpTo(3); // Players
+    break;
+  case 1: // Samples -> legacy bank/file flow (NAV_BANK_SELECT / NAV_SAMPLE_SELECT)
+    appState().idleNavState = NAV_BANK_SELECT;
+    if (banks().totalDirectories > 0) {
+      NervousSuperMother::getInstance()->updateEncodeursMaxValue(1, banks().totalDirectories - 1);
+      NervousSuperMother::getInstance()->updateEncodeursValue(1, appState().numDirectory);
+    }
+    idle_render();
+    break;
+  case 2:
+    openMenuJumpTo(21); // I2S input -> I2S2 volume page
+    break;
+  case 3:
+    openMenuJumpTo(23); // USB input -> USB volume page
+    break;
+  case 4:
+    openMenuJumpTo(15); // Reverb submenu
+    break;
+  case 5:
+    openMenuJumpTo(28); // Slides -> control map customization
+    break;
+  case 6:
+    openMenuJumpTo(0); // Patch
+    break;
+  case 7:
+    openMenuJumpTo(26); // MIDI channel
+    break;
+  case 8:
+    openMenuJumpTo(27); // Save settings
+    break;
+  default:
+    break;
+  }
+}
+
+// ENC1 (encoder 0): base-screen list navigation, only when no menu is open
 static void menuEncoder0Changed(byte inputIndex, long value) {
-  appState().enc0Val = value;
-  if (!appState().menuActive)
+  if (appState().menuActive || appState().idleNavState != NAV_PLAYER_SELECT)
     return;
 
-  uint8_t functionId = LCDML.FUNC_getID();
-  if (functionId != _LCDML_NO_FUNC) {
-    prepareMenuEditor(functionId);
-    return;
+  long diff = wrapDiff(value, previousMenuEncoder0, BASE_LIST_MAX);
+  if (diff != 0) {
+    appState().baseListIndex =
+      constrain(appState().baseListIndex + (diff > 0 ? 1 : -1), 0, BASE_LIST_MAX);
+    previousMenuEncoder0 = value;
+    idle_render();
   }
-
-  if (menuEncoder0Editing) {
-    resetMenuEncoder0();
-  }
-
-  long diff = value - previousMenuEncoder0;
-  if (diff > (MENU_ENCODER_MAX + 1) / 2) {
-    diff -= MENU_ENCODER_MAX + 1;
-  } else if (diff < -(MENU_ENCODER_MAX + 1) / 2) {
-    diff += MENU_ENCODER_MAX + 1;
-  }
-
-  if (diff > 0) {
-    LCDML.BT_down();
-  } else if (diff < 0) {
-    LCDML.BT_up();
-  }
-  previousMenuEncoder0 = value;
 }
 
+// ENC2 (encoder 1): navigation/editing inside menus; idle nav state machine
+// (player select / bank select / sample select) on the base screen
 static void menuEncoder1Changed(byte inputIndex, long value) {
   appState().enc1Val = value;
+
   if (appState().menuActive) {
-    if (LCDML.FUNC_loop() && UI_menuFunctionHasPlayer(LCDML.FUNC_getID())) {
-      UI_menuSelectPlayer(constrain(value, 0, 7));
+    uint8_t functionId = LCDML.FUNC_getID();
+    if (functionId != _LCDML_NO_FUNC) {
+      if (UI_menuFunctionHasPlayer(functionId)) {
+        UI_menuSelectPlayer(constrain(value, 0, 7));
+      } else {
+        appState().enc0Val = value;
+      }
+      prepareMenuEditor(functionId);
+      return;
     }
+
+    if (menuEncoder0Editing) {
+      resetMenuEncoder0();
+    }
+
+    long diff = wrapDiff(value, previousMenuEncoder0, MENU_ENCODER_MAX);
+    if (diff > 0) {
+      LCDML.BT_down();
+    } else if (diff < 0) {
+      LCDML.BT_up();
+    }
+    previousMenuEncoder0 = value;
     return;
   }
 
@@ -254,43 +258,38 @@ static void menuButton0Pressed(byte inputIndex) {
   pendingButtonPressAt[0] = millis();
 }
 
+// ENC1_SW double press inside a menu: same as single press (back to base)
 static void menuButton0DoublePressed(byte inputIndex) {
   pendingButtonPress[0] = false;
   if (appState().menuActive) {
-    LCDML.BT_quit();
-    resetMenuEncoder0();
+    exitToBaseMenu();
   }
 }
 
 static void menuButton1Pressed(byte inputIndex) {
-  if (!appState().menuActive) {
-    pendingButtonPress[1] = true;
-    pendingButtonPressAt[1] = millis();
-  }
+  pendingButtonPress[1] = true;
+  pendingButtonPressAt[1] = millis();
 }
 
+// ENC2_SW double press: up one menu level (in menu) / back one nav level (idle)
 static void menuButton1DoublePressed(byte inputIndex) {
   pendingButtonPress[1] = false;
-  if (!appState().menuActive) {
+  if (appState().menuActive) {
+    LCDML.BT_quit();
+    resetMenuEncoder0();
+  } else {
     idleNavHandleDoublePress();
   }
 }
 
+// ENC2_SW long press: exit to the base screen
 static void menuButton1LongPressed(byte inputIndex) {
   pendingButtonPress[1] = false;
   pendingButtonPress[0] = false;
   if (!appState().menuActive) {
     idleNavHandleLongPress();
   }
-  // Save current menu cursor position and whether we were in a function
-  savedMenuCursorID = LCDML.MENU_getElementIDFromCursorPos();
-  savedWasInFunction = LCDML.FUNC_loop();
-  appState().menuActive = false;
-  resetMenuEncoder0();
-  NervousSuperMother::getInstance()->updateEncodeursMaxValue(1, 7);
-  NervousSuperMother::getInstance()->updateEncodeursValue(1, appState().playerIndex);
-  LCDML.OTHER_jumpToFunc(UI_func_main_screen);
-  idle_render();
+  exitToBaseMenu();
 }
 
 void lcdml_menu_control(void) {
@@ -310,14 +309,16 @@ void lcdml_menu_control(void) {
 
     pendingButtonPress[button] = false;
     if (button == 0) {
+      // ENC1_SW: enter highlighted base item / back to base from inside a menu
       if (appState().menuActive) {
-        LCDML.BT_enter();
-        // Do not reset encoder here - let menuEncoder0Changed track cursor naturally
-        // resetMenuEncoder0() is called on double-click (BT_quit) and function exit
+        exitToBaseMenu();
       } else {
-        openMenu();
+        activateBaseItem();
       }
-    } else if (!appState().menuActive) {
+    } else if (appState().menuActive) {
+      // ENC2_SW: enter item / confirm inside menus
+      LCDML.BT_enter();
+    } else {
       idleNavHandleShortPress();
     }
   }

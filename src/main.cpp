@@ -16,6 +16,7 @@ MIDI_CREATE_DEFAULT_INSTANCE();
 #include "SamplePlayer.h"
 #include "Settings.h"
 #include "menu/MenuInit.h"
+#include "ControlMap.h"
 #include "EffectsMenu.h"
 #include "idle_render.h"
 #include "AppState.h"
@@ -32,13 +33,15 @@ uint8_t g_leftPeak = 0;
 uint8_t g_rightPeak = 0;
 
 void renderHardwareParameterOverlay() {
-  // Draw idle screen overlay first (scrollbar at col 0, player number at col 19)
-  // Then draw peak meter LAST so its CGRAM glyphs (slots 2,3,4,5) persist
-  // Peak meter draws at columns 16,17 which are skipped by writeLineToLCD
+  // Idle screen overlay: scrollbar at col 0, player number at col 17 row 1
   if (!appState().menuActive) {
     renderIdleOverlay();
-    drawDualPeakMeter(g_leftPeak, g_rightPeak);
   }
+
+  // Peak meter is ALWAYS displayed at the right end (cols 18 = L, 19 = R),
+  // in idle and menu modes alike. It owns CGRAM slots 4-7, so scrollbars
+  // (slots 0,1) and menu bars (slots 2,3) never clobber its glyphs.
+  drawDualPeakMeter(g_leftPeak, g_rightPeak);
 
   if (hardwareParameterVisible && millis() - hardwareParameterChangedAt >= 500) {
     hardwareParameterVisible = false;
@@ -91,7 +94,7 @@ void notifyHardwareParameter(int menuFunctionId, const char *label, const char *
 #define MASTER_VOLUME_MAX 1.0f
 
 // previousVolume stores the NORMALIZED volume (0.0-1.0), not raw ADC
-float previousVolume = -1.0f;  // -1 = uninitialized
+float previousVolume = -1.0f; // -1 = uninitialized
 
 void onVolChange(float value) {
   if (value > 0) {
@@ -171,6 +174,7 @@ void setup() {
   banks().init_sd_card();
 
   settings.load();
+  loadControlMap();
 
   applySettingsToAudio();
 
@@ -185,8 +189,8 @@ void setup() {
   // dacVolume(): 0.0 = mute, 1.0 = 0dB (max) — NOT inverted like headphone volume()
   sgtl5000_1.dacVolume(constrain(settings.getMasterVolume(), 0.0f, 1.0f));
   sgtl5000_1.muteHeadphone();
-  sgtl5000_1.unmuteLineout();   // Ensure line output is enabled
-  sgtl5000_1.lineOutLevel(13);  // Set line out to ~1.2 Vrms (0x1D1D default is OK, but explicit)
+  sgtl5000_1.unmuteLineout();  // Ensure line output is enabled
+  sgtl5000_1.lineOutLevel(13); // Set line out to ~1.2 Vrms (0x1D1D default is OK, but explicit)
   sgtl5000_1.inputSelect(AUDIO_INPUT_LINEIN);
   // Attenuate line input ADC for hot signals (Eurorack ~10Vpp).
   // lineInLevel 0=3.16Vpp ... 15=0.24Vpp. Level 4 = ~1.58Vpp.
@@ -228,22 +232,20 @@ void setup() {
   LCDML.OTHER_jumpToFunc(UI_func_main_screen);
   idle_render();
 
-  NervousSuperMother::getInstance()->setHandleMuxControlChange(SLIDE1, setStart1);
-  NervousSuperMother::getInstance()->setHandleMuxControlChange(SLIDE2, setEnd1);
-  NervousSuperMother::getInstance()->setHandleMuxControlChange(SLIDE3, setSpeed1);
-  NervousSuperMother::getInstance()->setHandleMuxControlChange(SLIDE4, setLoopStartPoint1);
-  NervousSuperMother::getInstance()->setHandleMuxControlChange(SLIDE5, setStart2);
-  NervousSuperMother::getInstance()->setHandleMuxControlChange(SLIDE6, setEnd2);
-  NervousSuperMother::getInstance()->setHandleMuxControlChange(SLIDE7, setSpeed2);
-  NervousSuperMother::getInstance()->setHandleMuxControlChange(SLIDE8, setLoopStartPoint2);
-  NervousSuperMother::getInstance()->setHandleMuxControlChange(POT1, setPan1);
-  NervousSuperMother::getInstance()->setHandleMuxControlChange(POT2, setPan2);
-
-  NervousSuperMother::getInstance()->setHandleMuxControlChange(SLIDE9, fxReverbDampingHandler);
-  NervousSuperMother::getInstance()->setHandleMuxControlChange(SLIDE10, fxReverbTimeHandler);
-  NervousSuperMother::getInstance()->setHandleMuxControlChange(POT4, fxPlayerToReverbSendHandler);
-  NervousSuperMother::getInstance()->setHandleMuxControlChange(POT5, fxReverbLevelHandler);
-  NervousSuperMother::getInstance()->setHandleMuxControlChange(POT3, fxI2s2FxSendHandler);
+  // Control map dispatchers: every mux channel, switch, trigger and CV is
+  // routed through the persisted map (see ControlMap.h). Dispatchers read
+  // the active map at call time, so menu pages can override the sliders.
+  for (byte ch = 0; ch < NB_MUX_CHANNELS; ch++)
+    NervousSuperMother::getInstance()->setHandleMuxControlChange(ch, muxDispatch);
+  for (byte i = 0; i < NB_SWITCHES; i++)
+    NervousSuperMother::getInstance()->setHandleSwitchChange(i, switchDispatch);
+  for (byte i = 0; i < NB_TRIGGERS; i++) {
+    NervousSuperMother::getInstance()->setHandleRisingTrigger(i, triggerDispatchRising);
+    NervousSuperMother::getInstance()->setHandleFallingTrigger(i, triggerDispatchFalling);
+  }
+  for (byte i = 0; i < NB_CVS; i++)
+    NervousSuperMother::getInstance()->setHandleCVChange(i, cvDispatch);
+  applyCurrentControlMapping();
 
   // Encoder and button callbacks are registered by initLCDMenu().
 }
@@ -256,7 +258,8 @@ void loop() {
   NervousSuperMother::getInstance()->update();
   LCDML.loop();
 
-  if (!hardwareParameterVisible && !appState().menuActive && fps > 24) {
+  // Peak meter is always live (idle and menus)
+  if (fps > 24) {
     if (peak_L.available()) {
       g_leftPeak = peak_L.read() * 100.0;
     }

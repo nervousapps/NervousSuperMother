@@ -19,40 +19,7 @@
 extern LiquidCrystal lcd;
 extern LCDMenuLib2 LCDML;
 
-// SD/navigation state moved to AppState/BankManager
-extern AudioAmplifier *amplifiers;
-extern AudioMixer4 samplemixL;
-extern AudioMixer4 samplemixR;
-extern AudioPlayClip playclip1;
-extern AudioPlayClip playclip2;
-extern AudioPlayClip playclip3;
-extern AudioPlayClip playclip4;
-extern AudioRecordClip *recordclips;
 extern midi::MidiInterface<midi::SerialMIDI<HardwareSerial>> MIDI;
-// extern long loadingClipIndex; - moved to AppState
-extern void load_sd_sample(long clipIndex);
-extern AudioPlaySdWav *playsdwavs;
-extern AudioMixer4 masterMixL;
-extern AudioMixer4 masterMixR;
-extern AudioControlSGTL5000 sgtl5000_1;
-extern AudioAmplifier input_amplifier_L;
-extern AudioAmplifier input_amplifier_R;
-extern void applyPan(byte playerIndex, float pan);
-extern void applyReverbTime(float);
-extern void applyReverbLevel(float);
-extern void applyReverbDamping(float);
-extern void applySend(float);
-extern void applyInputGain(float);
-extern void applyI2s2Volume(float);
-extern void applyI2s2FxSend(float);
-extern void applyUsbVolume(float);
-extern void applyUsbFxSend(float);
-
-#define REVERB_TIME_MIN 0.1f
-#define REVERB_TIME_MAX 5.0f
-#define LEVEL_MIN 0.0f
-#define LEVEL_MAX 2.0f
-#define INPUT_GAIN_MAX 5.0f
 
 static void setMenuEncoder0(long maxValue, long value) {
   NervousSuperMother::getInstance()->updateEncodeursMaxValue(0, maxValue);
@@ -95,31 +62,61 @@ static void drawMenuPanBar(byte percent, const char *valueLabel) {
   lcd.print(valueLabel);
 }
 
-// Helper: get player's clip (players 0-3 use playclip1-4, players 4-7 use playsdwavs - no clip
-// params)
-inline AudioPlayClip &getPlayerClip(long idx) {
-  switch (idx) {
-  case 0:
-    return playclip1;
-  case 1:
-    return playclip2;
-  case 2:
-    return playclip3;
-  case 3:
-    return playclip4;
-  default:
-    return playclip1; // fallback for players 4-7 (uses playsdwavs, no clip params)
+// ============================================================
+// PARAMETER PAGES — one shared callback for all 19 parameter pages.
+// The parameter table (src/Parameters.h) owns the title, encoder domain,
+// read/write, formatting and bar style. The page id comes from the UI
+// context (uiFunctionId() wraps the single LCDML poll in UiContext.cpp).
+// ============================================================
+
+static void printPageTitle(const ParamDef *def, uint8_t player) {
+  lcd.setCursor(0, 0);
+  lcd.print("                  ");
+  lcd.setCursor(0, 0);
+  lcd.print(def->title);
+  if (def->flags & PARAM_PLAYER_PAGE) {
+    lcd.print(" P");
+    lcd.print(player + 1);
   }
+}
+
+// Bar percent is always normalized*100: the table's ranges are unified, so
+// every parameter's full travel maps to the full bar (pan uses the center bar).
+static void drawPageBar(const ParamDef *def, float normalized) {
+  char valueLabel[6];
+  paramFormat(def->id, normalized, valueLabel, sizeof(valueLabel));
+  byte percent = (byte)(normalized * 100.0f);
+  if (percent > 100)
+    percent = 100;
+  if (def->flags & PARAM_CENTER_BAR)
+    drawMenuPanBar(percent, valueLabel);
+  else
+    drawMenuValueBar(percent, valueLabel, true);
+}
+
+// Redraw the open page's value after a hardware-driven change (called from
+// notifyHardwareParameter and when entering a player page).
+void UI_menuRefreshHardwareParameter(uint8_t functionId) {
+  const ParamDef *def = paramDef((ParamId)functionId);
+  if (!def)
+    return;
+  if ((def->flags & PARAM_CLIP_ONLY) && appState().playerIndex >= 4) {
+    lcd.setCursor(0, 0);
+    lcd.print("N/A for SD player ");
+    return;
+  }
+  drawPageBar(def, paramRead(def->id, appState().playerIndex));
 }
 
 void UI_menuSelectPlayer(uint8_t selectedPlayer) {
   if (selectedPlayer >= 8 || selectedPlayer == appState().playerIndex)
     return;
 
-  uint8_t functionId = LCDML.FUNC_getID();
+  const uint8_t functionId = uiFunctionId();
+  const ParamDef *def = paramDef((ParamId)functionId);
 
-  // Clip param functions (7-12) only work for players 0-3
-  if (paramIsClipOnly(functionId) && selectedPlayer >= 4) {
+  // Clip-only pages only work for players 0-3
+  if (def && (def->flags & PARAM_CLIP_ONLY) && selectedPlayer >= 4) {
     lcd.clear();
     lcd.setCursor(0, 0);
     lcd.print("Player ");
@@ -127,230 +124,56 @@ void UI_menuSelectPlayer(uint8_t selectedPlayer) {
     lcd.setCursor(0, 1);
     lcd.print("N/A: SD player");
     delay(1500);
-    // Restore display for current player
     UI_menuRefreshHardwareParameter(functionId);
     return;
   }
 
   appState().playerIndex = selectedPlayer;
-  long value = 0;
-  const char *title = "";
-
-  switch (functionId) {
-  case 4:
-    value = (long)settings.getPlayerVolume(appState().playerIndex);
-    title = "Vol P%ld";
-    break;
-  case 5:
-    value = (long)(settings.getPlayerPan(appState().playerIndex) * 100.0f);
-    title = "Pan P%ld";
-    break;
-  case 6:
-    value = (long)(getPlayerClip(appState().playerIndex).getSpeed() * 100.0f);
-    title = "Speed P%ld";
-    break;
-  case 7:
-    value = (long)(getPlayerClip(appState().playerIndex).getLoopStartNormalized() * 100.0f);
-    title = "Loop Start P%ld";
-    break;
-  case 8:
-    value = (long)(getPlayerClip(appState().playerIndex).getLoopEndNormalized() * 100.0f);
-    title = "Loop End P%ld";
-    break;
-  case 9:
-    value = (long)(getPlayerClip(appState().playerIndex).getLoopCrossFade() * 100.0f);
-    title = "Loop XFade P%ld";
-    break;
-  case 10:
-    value = getPlayerClip(appState().playerIndex).isLooping() ? 1 : 0;
-    title = "Loop Enable P%ld";
-    break;
-  case 11:
-    value = (long)(getPlayerClip(appState().playerIndex).getStartPointNormalized() * 100.0f);
-    title = "Sample Start P%ld";
-    break;
-  case 12:
-    value = (long)(getPlayerClip(appState().playerIndex).getEndPointNormalized() * 100.0f);
-    title = "Sample End P%ld";
-    break;
-  case 13:
-    value = settings.getPlayerCvEnabled(appState().playerIndex) ? 1 : 0;
-    title = "CV Enable P%ld";
-    break;
-  default:
+  if (!def)
     return;
-  }
 
+  long value = paramEncoderFromNormalized(def->id, paramRead(def->id, selectedPlayer));
   appState().enc0Val = value;
   NervousSuperMother::getInstance()->updateEncodeursValue(0, value);
   setPreviousMenuEncoder0(value);
-  char label[19];
-  snprintf(label, sizeof(label), title, appState().playerIndex + 1);
-  lcd.setCursor(0, 0);
-  lcd.print("                  ");
-  lcd.setCursor(0, 0);
-  lcd.print(label);
+  printPageTitle(def, selectedPlayer);
 }
 
-void UI_menuRefreshHardwareParameter(uint8_t functionId) {
-  char valueLabel[6];
+void UI_func_parameter_page(uint8_t param) {
+  static long lastEncVal = -1;
 
-  // Clip param functions (7-12) only valid for players 0-3
-  if (paramIsClipOnly(functionId) && appState().playerIndex >= 4) {
-    lcd.setCursor(0, 0);
-    lcd.print("N/A for SD player ");
+  const uint8_t functionId = uiFunctionId();
+  const ParamDef *def = paramDef((ParamId)functionId);
+  if (!def) {
+    LCDML.FUNC_goBackToMenu();
     return;
   }
 
-  // IDs match the LCDML_add IDs in MenuDefinition.h
-  switch (functionId) {
-  case 4: { // Volume
-    int vol = (int)settings.getPlayerVolume(appState().playerIndex);
-    snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)vol);
-    drawMenuValueBar((byte)vol, valueLabel, true);
-    break;
-  }
-  case 5: { // Pan
-    float pan = settings.getPlayerPan(appState().playerIndex);
-    snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(pan * 100.0f));
-    drawMenuPanBar((byte)(pan * 100.0f), valueLabel);
-    break;
-  }
-  case 6: { // Speed (only players 0-3 reach here)
-    float speed = getPlayerClip(appState().playerIndex).getSpeed();
-    snprintf(valueLabel, sizeof(valueLabel), "%.2fx", speed);
-    drawMenuValueBar((byte)(speed * 20.0f), valueLabel, true);
-    break;
-  }
-  case 7: { // Loop Start
-    AudioPlayClip &clip = getPlayerClip(appState().playerIndex);
-    float loopStart = clip.getLoopStartNormalized();
-    snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(loopStart * 100.0f));
-    drawMenuValueBar((byte)(loopStart * 100.0f), valueLabel, true);
-    break;
-  }
-  case 8: { // Loop End
-    AudioPlayClip &clip = getPlayerClip(appState().playerIndex);
-    float loopEnd = clip.getLoopEndNormalized();
-    snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(loopEnd * 100.0f));
-    drawMenuValueBar((byte)(loopEnd * 100.0f), valueLabel, true);
-    break;
-  }
-  case 9: { // Loop Crossfade
-    AudioPlayClip &clip = getPlayerClip(appState().playerIndex);
-    float loopXFade = clip.getLoopCrossFade();
-    snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(loopXFade * 100.0f));
-    drawMenuValueBar((byte)(loopXFade * 100.0f), valueLabel, true);
-    break;
-  }
-  case 10: { // Loop Enabled
-    AudioPlayClip &clip = getPlayerClip(appState().playerIndex);
-    snprintf(valueLabel, sizeof(valueLabel), "%s", clip.isLooping() ? "ON" : "OFF");
-    drawMenuValueBar(clip.isLooping() ? 100 : 0, valueLabel, true);
-    break;
-  }
-  case 11: { // Sample Start
-    AudioPlayClip &clip = getPlayerClip(appState().playerIndex);
-    float sampleStart = clip.getStartPointNormalized();
-    snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(sampleStart * 100.0f));
-    drawMenuValueBar((byte)(sampleStart * 100.0f), valueLabel, true);
-    break;
-  }
-  case 12: { // Sample End
-    AudioPlayClip &clip = getPlayerClip(appState().playerIndex);
-    float sampleEnd = clip.getEndPointNormalized();
-    snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(sampleEnd * 100.0f));
-    drawMenuValueBar((byte)(sampleEnd * 100.0f), valueLabel, true);
-    break;
-  }
-  case 13: { // CV Enabled
-    snprintf(valueLabel, sizeof(valueLabel), "%s",
-             settings.getPlayerCvEnabled(appState().playerIndex) ? "ON" : "OFF");
-    drawMenuValueBar(settings.getPlayerCvEnabled(appState().playerIndex) ? 100 : 0, valueLabel,
-                     true);
-    break;
-  }
-  case 16: // Reverb Time
-    snprintf(valueLabel, sizeof(valueLabel), "%.1fs", settings.getFxReverbTime());
-    drawMenuValueBar((byte)((settings.getFxReverbTime() - REVERB_TIME_MIN) * 100.0f /
-                            (REVERB_TIME_MAX - REVERB_TIME_MIN)),
-                     valueLabel);
-    break;
-  case 17: // Reverb Level
-    snprintf(valueLabel, sizeof(valueLabel), "%u%%",
-             (unsigned)(settings.getFxReverbLevel() * 100.0f));
-    drawMenuValueBar((byte)(settings.getFxReverbLevel() * 100.0f), valueLabel);
-    break;
-  case 18: // Reverb Damping
-    snprintf(valueLabel, sizeof(valueLabel), "%u%%",
-             (unsigned)(settings.getFxReverbDamping() * 100.0f));
-    drawMenuValueBar((byte)(settings.getFxReverbDamping() * 100.0f), valueLabel);
-    break;
-  case 19: // FX Send
-    snprintf(valueLabel, sizeof(valueLabel), "%u%%",
-             (unsigned)(settings.getPlayerToFxSend() * 100.0f));
-    drawMenuValueBar((byte)(settings.getPlayerToFxSend() * 100.0f), valueLabel);
-    break;
-  case 20: // Input Gain
-    snprintf(valueLabel, sizeof(valueLabel), "%.1f", settings.getFxInputGain());
-    drawMenuValueBar((byte)(settings.getFxInputGain() * 100.0f / INPUT_GAIN_MAX), valueLabel);
-    break;
-  case 21: // I2S2 Volume (0.0-2.0, bar shows 50% per 1.0)
-    snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(settings.getI2s2Volume() * 100));
-    drawMenuValueBar((byte)(settings.getI2s2Volume() * 50), valueLabel);
-    break;
-  case 22: // I2S2 FX Send
-    snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(settings.getI2s2FxSend() * 100));
-    drawMenuValueBar((byte)(settings.getI2s2FxSend() * 100), valueLabel);
-    break;
-  case 23: // USB Volume (0.0-2.0, bar shows 50% per 1.0)
-    snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(settings.getUsbVolume() * 100));
-    drawMenuValueBar((byte)(settings.getUsbVolume() * 50), valueLabel);
-    break;
-  case 24: // USB FX Send
-    snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(settings.getUsbFxSend() * 100));
-    drawMenuValueBar((byte)(settings.getUsbFxSend() * 100), valueLabel);
-    break;
-  }
-}
-
-// ============================================================
-// 2. Volume FUNC (Wave 2) - bar at col 19
-// ============================================================
-
-void UI_func_player_volume(uint8_t param) {
-  static long lastEncVal = -1;
-  static byte lastPercent = 255;
-
   if (LCDML.FUNC_setup()) {
-    int vol = (int)settings.getPlayerVolume(appState().playerIndex);
-    setMenuEncoder0(100, vol);
+    // Clip parameters only exist for players 0-3
+    if ((def->flags & PARAM_CLIP_ONLY) && appState().playerIndex >= 4) {
+      lcd.clear();
+      printPageTitle(def, appState().playerIndex);
+      lcd.setCursor(0, 1);
+      lcd.print("N/A: SD player");
+      delay(1500);
+      LCDML.FUNC_goBackToMenu();
+      return;
+    }
+    float n = paramRead(def->id, appState().playerIndex);
+    setMenuEncoder0(def->encoderMax, paramEncoderFromNormalized(def->id, n));
     lastEncVal = appState().enc0Val;
     lcd.clear();
-    lcd.setCursor(0, 0);
-    lcd.print("Vol P");
-    lcd.print(appState().playerIndex + 1);
-    byte pct = (byte)vol;
-    char valueLabel[6];
-    snprintf(valueLabel, sizeof(valueLabel), "%u%%", pct);
-    drawMenuValueBar(pct, valueLabel, true);
-    lastPercent = pct;
+    printPageTitle(def, appState().playerIndex);
+    drawPageBar(def, n);
   }
 
   if (LCDML.FUNC_loop()) {
     if (appState().enc0Val != lastEncVal) {
       lastEncVal = appState().enc0Val;
-      int vol = constrain(appState().enc0Val, 0, 100);
-      uint8_t currentPlayer = appState().playerIndex;
-      settings.setPlayerVolume(currentPlayer, (float)vol);
-      amplifiers[currentPlayer].gain(vol / 10.0f);
-      byte pct = (byte)vol;
-      if (pct != lastPercent) {
-        char valueLabel[6];
-        snprintf(valueLabel, sizeof(valueLabel), "%u%%", pct);
-        drawMenuValueBar(pct, valueLabel, true);
-        lastPercent = pct;
-      }
+      // paramApply also notifies -> UI_menuRefreshHardwareParameter redraws
+      paramApply(def->id, appState().playerIndex,
+                 paramNormalizedFromEncoder(def->id, appState().enc0Val));
     }
 
     if (LCDML.BT_checkEnter() || LCDML.BT_checkQuit()) {
@@ -360,464 +183,7 @@ void UI_func_player_volume(uint8_t param) {
   }
 
   if (LCDML.FUNC_close()) {
-    // Persisted on Enter/Quit
-  }
-}
-
-// ============================================================
-// 3. Pan FUNC (Wave 2)
-// ============================================================
-
-void UI_func_player_pan(uint8_t param) {
-  static long lastEncVal = -1;
-
-  if (LCDML.FUNC_setup()) {
-    float pan = settings.getPlayerPan(appState().playerIndex);
-    setMenuEncoder0(100, (long)(pan * 100));
-    lastEncVal = appState().enc0Val;
-    lcd.clear();
-    lcd.setCursor(0, 0);
-    lcd.print("Pan P");
-    lcd.print(appState().playerIndex + 1);
-    char valueLabel[6];
-    snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(pan * 100));
-    drawMenuPanBar((byte)(pan * 100.0f), valueLabel);
-  }
-
-  if (LCDML.FUNC_loop()) {
-    if (appState().enc0Val != lastEncVal) {
-      lastEncVal = appState().enc0Val;
-      float pan = constrain(appState().enc0Val / 100.0f, 0.0f, 1.0f);
-      uint8_t currentPlayer = appState().playerIndex;
-      applyPan(currentPlayer, pan);
-      settings.setPlayerPan(currentPlayer, pan);
-      char valueLabel[6];
-      snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(pan * 100));
-      drawMenuPanBar((byte)(pan * 100.0f), valueLabel);
-    }
-
-    if (LCDML.BT_checkEnter() || LCDML.BT_checkQuit()) {
-      settings.save();
-      LCDML.FUNC_goBackToMenu();
-    }
-  }
-
-  if (LCDML.FUNC_close()) {
-    // Persisted in loop
-  }
-}
-
-// ============================================================
-// 4. Speed FUNC (Wave 2)
-// ============================================================
-
-void UI_func_player_speed(uint8_t param) {
-  static long lastEncVal = -1;
-
-  if (LCDML.FUNC_setup()) {
-    // Speed only applies to clip players (0-3); SD players (4-7) use playsdwavs
-    if (appState().playerIndex >= 4) {
-      lcd.clear();
-      lcd.setCursor(0, 0);
-      lcd.print("Speed P");
-      lcd.print(appState().playerIndex + 1);
-      lcd.setCursor(0, 1);
-      lcd.print("N/A for SD player");
-      delay(1500);
-      LCDML.FUNC_goBackToMenu();
-      return;
-    }
-    float speed = getPlayerClip(appState().playerIndex).getSpeed();
-    setMenuEncoder0(500, (long)(speed * 100));
-    lastEncVal = appState().enc0Val;
-    lcd.clear();
-    lcd.setCursor(0, 0);
-    lcd.print("Speed P");
-    lcd.print(appState().playerIndex + 1);
-    char valueLabel[6];
-    snprintf(valueLabel, sizeof(valueLabel), "%.2fx", speed);
-    drawMenuValueBar((byte)(speed * 20), valueLabel, true);
-  }
-
-  if (LCDML.FUNC_loop()) {
-    if (appState().enc0Val != lastEncVal) {
-      lastEncVal = appState().enc0Val;
-      float speed = constrain(appState().enc0Val / 100.0f, 0.0f, 5.0f);
-      uint8_t currentPlayer = appState().playerIndex;
-      AudioPlayClip &clip = getPlayerClip(currentPlayer);
-      clip.setSpeed(speed);
-      // Persist like the slider handler: players 0-3 -> speedMin1, 4-7 -> speedMin2
-      if (currentPlayer < 4) {
-        settings.setSpeedMin1(speed);
-      } else {
-        settings.setSpeedMin2(speed);
-      }
-      char valueLabel[6];
-      snprintf(valueLabel, sizeof(valueLabel), "%.2fx", speed);
-      drawMenuValueBar((byte)(speed * 20), valueLabel, true);
-    }
-
-    if (LCDML.BT_checkEnter() || LCDML.BT_checkQuit()) {
-      settings.save();
-      LCDML.FUNC_goBackToMenu();
-    }
-  }
-
-  if (LCDML.FUNC_close()) {
-    // Persisted in loop
-  }
-}
-
-// ============================================================
-// 5. Loop Start FUNC (Wave 3) - RAM only (clip players 0-3 only)
-// ============================================================
-
-void UI_func_loop_start(uint8_t param) {
-  static long lastEncVal = -1;
-
-  if (LCDML.FUNC_setup()) {
-    if (appState().playerIndex >= 4) {
-      lcd.clear();
-      lcd.setCursor(0, 0);
-      lcd.print("Loop Start P");
-      lcd.print(appState().playerIndex + 1);
-      lcd.setCursor(0, 1);
-      lcd.print("N/A for SD player");
-      delay(1500);
-      LCDML.FUNC_goBackToMenu();
-      return;
-    }
-    AudioPlayClip &clip = getPlayerClip(appState().playerIndex);
-    setMenuEncoder0(100, (long)(clip.getLoopStartNormalized() * 100));
-    lastEncVal = appState().enc0Val;
-    lcd.clear();
-    lcd.setCursor(0, 0);
-    lcd.print("Loop Start P");
-    lcd.print(appState().playerIndex + 1);
-    char valueLabel[6];
-    snprintf(valueLabel, sizeof(valueLabel), "%u%%",
-             (unsigned)(clip.getLoopStartNormalized() * 100));
-    drawMenuValueBar((byte)(clip.getLoopStartNormalized() * 100), valueLabel, true);
-  }
-
-  if (LCDML.FUNC_loop()) {
-    if (appState().enc0Val != lastEncVal) {
-      lastEncVal = appState().enc0Val;
-      float pos = constrain(appState().enc0Val / 100.0f, 0.0f, 1.0f);
-      uint8_t currentPlayer = appState().playerIndex;
-      AudioPlayClip &clip = getPlayerClip(currentPlayer);
-      clip.setLoopStartPoint(pos);
-      char valueLabel[6];
-      snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(pos * 100));
-      drawMenuValueBar((byte)(pos * 100), valueLabel, true);
-    }
-
-    if (LCDML.BT_checkEnter() || LCDML.BT_checkQuit()) {
-      // NOT persisted to EEPROM (Q5: runtime-only)
-      LCDML.FUNC_goBackToMenu();
-    }
-  }
-
-  if (LCDML.FUNC_close()) {
-    // No persistence - runtime only
-  }
-}
-
-// ============================================================
-// 6. Loop End FUNC (Wave 3) - RAM only (clip players 0-3 only)
-// ============================================================
-
-void UI_func_loop_end(uint8_t param) {
-  static long lastEncVal = -1;
-
-  if (LCDML.FUNC_setup()) {
-    if (appState().playerIndex >= 4) {
-      lcd.clear();
-      lcd.setCursor(0, 0);
-      lcd.print("Loop End P");
-      lcd.print(appState().playerIndex + 1);
-      lcd.setCursor(0, 1);
-      lcd.print("N/A for SD player");
-      delay(1500);
-      LCDML.FUNC_goBackToMenu();
-      return;
-    }
-    AudioPlayClip &clip = getPlayerClip(appState().playerIndex);
-    setMenuEncoder0(100, (long)(clip.getLoopEndNormalized() * 100));
-    lastEncVal = appState().enc0Val;
-    lcd.clear();
-    lcd.setCursor(0, 0);
-    lcd.print("Loop End P");
-    lcd.print(appState().playerIndex + 1);
-    char valueLabel[6];
-    snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(clip.getLoopEndNormalized() * 100));
-    drawMenuValueBar((byte)(clip.getLoopEndNormalized() * 100), valueLabel, true);
-  }
-
-  if (LCDML.FUNC_loop()) {
-    if (appState().enc0Val != lastEncVal) {
-      lastEncVal = appState().enc0Val;
-      float pos = constrain(appState().enc0Val / 100.0f, 0.0f, 1.0f);
-      uint8_t currentPlayer = appState().playerIndex;
-      AudioPlayClip &clip = getPlayerClip(currentPlayer);
-      clip.setLoopEndPoint(pos);
-      char valueLabel[6];
-      snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(pos * 100));
-      drawMenuValueBar((byte)(pos * 100), valueLabel, true);
-    }
-
-    if (LCDML.BT_checkEnter() || LCDML.BT_checkQuit()) {
-      LCDML.FUNC_goBackToMenu();
-    }
-  }
-
-  if (LCDML.FUNC_close()) {
-    // No persistence
-  }
-}
-
-// ============================================================
-// 7. Loop Crossfade FUNC (Wave 3) - RAM only (clip players 0-3 only)
-// ============================================================
-
-void UI_func_loop_crossfade(uint8_t param) {
-  static long lastEncVal = -1;
-
-  if (LCDML.FUNC_setup()) {
-    if (appState().playerIndex >= 4) {
-      lcd.clear();
-      lcd.setCursor(0, 0);
-      lcd.print("Loop XFade P");
-      lcd.print(appState().playerIndex + 1);
-      lcd.setCursor(0, 1);
-      lcd.print("N/A for SD player");
-      delay(1500);
-      LCDML.FUNC_goBackToMenu();
-      return;
-    }
-    AudioPlayClip &clip = getPlayerClip(appState().playerIndex);
-    setMenuEncoder0(100, (long)(clip.getLoopCrossFade() * 100));
-    lastEncVal = appState().enc0Val;
-    lcd.clear();
-    lcd.setCursor(0, 0);
-    lcd.print("Loop XFade P");
-    lcd.print(appState().playerIndex + 1);
-    char valueLabel[6];
-    snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(clip.getLoopCrossFade() * 100));
-    drawMenuValueBar((byte)(clip.getLoopCrossFade() * 100), valueLabel, true);
-  }
-
-  if (LCDML.FUNC_loop()) {
-    if (appState().enc0Val != lastEncVal) {
-      lastEncVal = appState().enc0Val;
-      float ratio = constrain(appState().enc0Val / 100.0f, 0.0f, 1.0f);
-      uint8_t currentPlayer = appState().playerIndex;
-      AudioPlayClip &clip = getPlayerClip(currentPlayer);
-      clip.setLoopCrossFade(ratio);
-      char valueLabel[6];
-      snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(ratio * 100));
-      drawMenuValueBar((byte)(ratio * 100), valueLabel, true);
-    }
-
-    if (LCDML.BT_checkEnter() || LCDML.BT_checkQuit()) {
-      LCDML.FUNC_goBackToMenu();
-    }
-  }
-
-  if (LCDML.FUNC_close()) {
-    // No persistence
-  }
-}
-
-// ============================================================
-// 8. Loop Enabled FUNC (Wave 3) - RAM only (clip players 0-3 only)
-// ============================================================
-
-void UI_func_loop_enabled(uint8_t param) {
-  static bool lastLoopState = false;
-
-  if (LCDML.FUNC_setup()) {
-    if (appState().playerIndex >= 4) {
-      lcd.clear();
-      lcd.setCursor(0, 0);
-      lcd.print("Loop Enable P");
-      lcd.print(appState().playerIndex + 1);
-      lcd.setCursor(0, 1);
-      lcd.print("N/A for SD player");
-      delay(1500);
-      LCDML.FUNC_goBackToMenu();
-      return;
-    }
-    AudioPlayClip &clip = getPlayerClip(appState().playerIndex);
-    lastLoopState = clip.isLooping();
-    setMenuEncoder0(1, lastLoopState ? 1 : 0);
-    lcd.clear();
-    lcd.setCursor(0, 0);
-    lcd.print("Loop Enable P");
-    lcd.print(appState().playerIndex + 1);
-    drawMenuValueBar(lastLoopState ? 100 : 0, lastLoopState ? "ON" : "OFF", true);
-  }
-
-  if (LCDML.FUNC_loop()) {
-    if (appState().enc0Val != (lastLoopState ? 1 : 0)) {
-      lastLoopState = (appState().enc0Val >= 1);
-      uint8_t currentPlayer = appState().playerIndex;
-      AudioPlayClip &clip = getPlayerClip(currentPlayer);
-      clip.loop(lastLoopState);
-      drawMenuValueBar(lastLoopState ? 100 : 0, lastLoopState ? "ON" : "OFF", true);
-    }
-
-    if (LCDML.BT_checkEnter() || LCDML.BT_checkQuit()) {
-      LCDML.FUNC_goBackToMenu();
-    }
-  }
-
-  if (LCDML.FUNC_close()) {
-    // No persistence
-  }
-}
-
-// ============================================================
-// 8b. Sample Start FUNC (Wave 3) - RAM only (clip players 0-3 only)
-// ============================================================
-
-void UI_func_sample_start(uint8_t param) {
-  static long lastEncVal = -1;
-
-  if (LCDML.FUNC_setup()) {
-    if (appState().playerIndex >= 4) {
-      lcd.clear();
-      lcd.setCursor(0, 0);
-      lcd.print("Sample Start P");
-      lcd.print(appState().playerIndex + 1);
-      lcd.setCursor(0, 1);
-      lcd.print("N/A for SD player");
-      delay(1500);
-      LCDML.FUNC_goBackToMenu();
-      return;
-    }
-    AudioPlayClip &clip = getPlayerClip(appState().playerIndex);
-    setMenuEncoder0(100, (long)(clip.getStartPointNormalized() * 100));
-    lastEncVal = appState().enc0Val;
-    lcd.clear();
-    lcd.setCursor(0, 0);
-    lcd.print("Sample Start P");
-    lcd.print(appState().playerIndex + 1);
-    char valueLabel[6];
-    snprintf(valueLabel, sizeof(valueLabel), "%u%%",
-             (unsigned)(clip.getStartPointNormalized() * 100));
-    drawMenuValueBar((byte)(clip.getStartPointNormalized() * 100), valueLabel, true);
-  }
-
-  if (LCDML.FUNC_loop()) {
-    if (appState().enc0Val != lastEncVal) {
-      lastEncVal = appState().enc0Val;
-      float pos = constrain(appState().enc0Val / 100.0f, 0.0f, 1.0f);
-      uint8_t currentPlayer = appState().playerIndex;
-      AudioPlayClip &clip = getPlayerClip(currentPlayer);
-      clip.setStartPoint(pos);
-      char valueLabel[6];
-      snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(pos * 100));
-      drawMenuValueBar((byte)(pos * 100), valueLabel, true);
-    }
-
-    if (LCDML.BT_checkEnter() || LCDML.BT_checkQuit()) {
-      LCDML.FUNC_goBackToMenu();
-    }
-  }
-
-  if (LCDML.FUNC_close()) {
-    // No persistence - runtime only
-  }
-}
-
-// ============================================================
-// 8c. Sample End FUNC (Wave 3) - RAM only (clip players 0-3 only)
-// ============================================================
-
-void UI_func_sample_end(uint8_t param) {
-  static long lastEncVal = -1;
-
-  if (LCDML.FUNC_setup()) {
-    if (appState().playerIndex >= 4) {
-      lcd.clear();
-      lcd.setCursor(0, 0);
-      lcd.print("Sample End P");
-      lcd.print(appState().playerIndex + 1);
-      lcd.setCursor(0, 1);
-      lcd.print("N/A for SD player");
-      delay(1500);
-      LCDML.FUNC_goBackToMenu();
-      return;
-    }
-    AudioPlayClip &clip = getPlayerClip(appState().playerIndex);
-    setMenuEncoder0(100, (long)(clip.getEndPointNormalized() * 100));
-    lastEncVal = appState().enc0Val;
-    lcd.clear();
-    lcd.setCursor(0, 0);
-    lcd.print("Sample End P");
-    lcd.print(appState().playerIndex + 1);
-    char valueLabel[6];
-    snprintf(valueLabel, sizeof(valueLabel), "%u%%",
-             (unsigned)(clip.getEndPointNormalized() * 100));
-    drawMenuValueBar((byte)(clip.getEndPointNormalized() * 100), valueLabel, true);
-  }
-
-  if (LCDML.FUNC_loop()) {
-    if (appState().enc0Val != lastEncVal) {
-      lastEncVal = appState().enc0Val;
-      float pos = constrain(appState().enc0Val / 100.0f, 0.0f, 1.0f);
-      uint8_t currentPlayer = appState().playerIndex;
-      AudioPlayClip &clip = getPlayerClip(currentPlayer);
-      clip.setEndPoint(pos);
-      char valueLabel[6];
-      snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(pos * 100));
-      drawMenuValueBar((byte)(pos * 100), valueLabel, true);
-    }
-
-    if (LCDML.BT_checkEnter() || LCDML.BT_checkQuit()) {
-      LCDML.FUNC_goBackToMenu();
-    }
-  }
-
-  if (LCDML.FUNC_close()) {
-    // No persistence - runtime only
-  }
-}
-
-// ============================================================
-// 8d. CV Enabled FUNC (Wave 3) - persisted per player
-// ============================================================
-
-void UI_func_cv_enabled(uint8_t param) {
-  static bool lastCvState = false;
-
-  if (LCDML.FUNC_setup()) {
-    lastCvState = settings.getPlayerCvEnabled(appState().playerIndex);
-    setMenuEncoder0(1, lastCvState ? 1 : 0);
-    lcd.clear();
-    lcd.setCursor(0, 0);
-    lcd.print("CV Enable P");
-    lcd.print(appState().playerIndex + 1);
-    drawMenuValueBar(lastCvState ? 100 : 0, lastCvState ? "ON" : "OFF", true);
-  }
-
-  if (LCDML.FUNC_loop()) {
-    if (appState().enc0Val != (lastCvState ? 1 : 0)) {
-      lastCvState = (appState().enc0Val >= 1);
-      uint8_t currentPlayer = appState().playerIndex;
-      settings.setPlayerCvEnabled(currentPlayer, lastCvState);
-      drawMenuValueBar(lastCvState ? 100 : 0, lastCvState ? "ON" : "OFF", true);
-    }
-
-    if (LCDML.BT_checkEnter() || LCDML.BT_checkQuit()) {
-      settings.save();
-      LCDML.FUNC_goBackToMenu();
-    }
-  }
-
-  if (LCDML.FUNC_close()) {
-    // Persisted on Enter/Quit
+    // Persisted on Enter/Quit (and immediately for PARAM_PERSIST params)
   }
 }
 
@@ -1152,7 +518,7 @@ void UI_func_patch_save(uint8_t param) {
             float speed;
             int speedInt;
             if (player < 4) {
-              speed = getPlayerClip(player).getSpeed(); // Per-player clip speed
+              speed = clipForPlayer(player)->getSpeed(); // Per-player clip speed
               speedInt = (int)(speed * 100.0f);
             } else {
               speed = settings.getSpeedMin2(); // Global for SD players 4-7
@@ -1163,7 +529,7 @@ void UI_func_patch_save(uint8_t param) {
             int loopStart = 0, loopEnd = 100, loopXFade = 0, loopEnabled = 0;
             int sampleStart = 0, sampleEnd = 100;
             if (player < 4) {
-              AudioPlayClip &clip = getPlayerClip(player);
+              AudioPlayClip &clip = *clipForPlayer(player);
               loopStart = (int)(clip.getLoopStartNormalized() * 100.0f);
               loopEnd = (int)(clip.getLoopEndNormalized() * 100.0f);
               loopXFade = (int)(clip.getLoopCrossFade() * 100.0f);
@@ -1198,364 +564,6 @@ void UI_func_patch_save(uint8_t param) {
       LCDML.FUNC_goBackToMenu();
   }
 }
-// ============================================================
-// 11. Reverb Time FUNC (Wave 5)
-// ============================================================
-
-void UI_func_reverb_time(uint8_t param) {
-  static long lastEncVal = -1;
-
-  if (LCDML.FUNC_setup()) {
-    setMenuEncoder0(5000, (long)(settings.getFxReverbTime() * 1000)); // 0.1-5.0s in ms
-    lastEncVal = appState().enc0Val;
-    lcd.clear();
-    lcd.setCursor(0, 0);
-    lcd.print("Reverb Time");
-    char valueLabel[6];
-    snprintf(valueLabel, sizeof(valueLabel), "%.1fs", settings.getFxReverbTime());
-    drawMenuValueBar((byte)((settings.getFxReverbTime() - REVERB_TIME_MIN) * 100.0f /
-                            (REVERB_TIME_MAX - REVERB_TIME_MIN)),
-                     valueLabel);
-  }
-
-  if (LCDML.FUNC_loop()) {
-    if (appState().enc0Val != lastEncVal) {
-      lastEncVal = appState().enc0Val;
-      float reverbTime = constrain(appState().enc0Val / 1000.0f, REVERB_TIME_MIN, REVERB_TIME_MAX);
-      applyReverbTime(reverbTime);
-      char valueLabel[6];
-      snprintf(valueLabel, sizeof(valueLabel), "%.1fs", reverbTime);
-      drawMenuValueBar(
-        (byte)((reverbTime - REVERB_TIME_MIN) * 100.0f / (REVERB_TIME_MAX - REVERB_TIME_MIN)),
-        valueLabel);
-    }
-
-    if (LCDML.BT_checkEnter() || LCDML.BT_checkQuit()) {
-      settings.save();
-      LCDML.FUNC_goBackToMenu();
-    }
-  }
-
-  if (LCDML.FUNC_close()) {
-    // Persisted in loop
-  }
-}
-
-// ============================================================
-// 12. Reverb Level FUNC (Wave 5)
-// ============================================================
-
-void UI_func_reverb_level(uint8_t param) {
-  static long lastEncVal = -1;
-
-  if (LCDML.FUNC_setup()) {
-    setMenuEncoder0(510, (long)(settings.getFxReverbLevel() * 255)); // 0.0-2.0 mapped to 0-510
-    lastEncVal = appState().enc0Val;
-    lcd.clear();
-    lcd.setCursor(0, 0);
-    lcd.print("Reverb Level");
-    char valueLabel[6];
-    snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(settings.getFxReverbLevel() * 100));
-    drawMenuValueBar((byte)(settings.getFxReverbLevel() * 100), valueLabel);
-  }
-
-  if (LCDML.FUNC_loop()) {
-    if (appState().enc0Val != lastEncVal) {
-      lastEncVal = appState().enc0Val;
-      float reverbLevel = constrain(appState().enc0Val / 255.0f, LEVEL_MIN, LEVEL_MAX);
-      applyReverbLevel(reverbLevel);
-      char valueLabel[6];
-      snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(reverbLevel * 100));
-      drawMenuValueBar((byte)(reverbLevel * 100), valueLabel);
-    }
-
-    if (LCDML.BT_checkEnter() || LCDML.BT_checkQuit()) {
-      settings.save();
-      LCDML.FUNC_goBackToMenu();
-    }
-  }
-
-  if (LCDML.FUNC_close()) {
-    // Persisted in loop
-  }
-}
-
-// ============================================================
-// 13. Reverb Damping FUNC (Wave 5)
-// ============================================================
-
-void UI_func_reverb_damping(uint8_t param) {
-  static long lastEncVal = -1;
-
-  if (LCDML.FUNC_setup()) {
-    setMenuEncoder0(255, (long)(settings.getFxReverbDamping() * 255));
-    lastEncVal = appState().enc0Val;
-    lcd.clear();
-    lcd.setCursor(0, 0);
-    lcd.print("Reverb Damp");
-    char valueLabel[6];
-    snprintf(valueLabel, sizeof(valueLabel), "%u%%",
-             (unsigned)(settings.getFxReverbDamping() * 100));
-    drawMenuValueBar((byte)(settings.getFxReverbDamping() * 100), valueLabel);
-  }
-
-  if (LCDML.FUNC_loop()) {
-    if (appState().enc0Val != lastEncVal) {
-      lastEncVal = appState().enc0Val;
-      float reverbDamping = constrain(appState().enc0Val / 255.0f, LEVEL_MIN, LEVEL_MAX);
-      applyReverbDamping(reverbDamping);
-      char valueLabel[6];
-      snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(reverbDamping * 100));
-      drawMenuValueBar((byte)(reverbDamping * 100), valueLabel);
-    }
-
-    if (LCDML.BT_checkEnter() || LCDML.BT_checkQuit()) {
-      settings.save();
-      LCDML.FUNC_goBackToMenu();
-    }
-  }
-
-  if (LCDML.FUNC_close()) {
-    // Persisted in loop
-  }
-}
-
-// ============================================================
-// 14. FX Send FUNC (Wave 5)
-// ============================================================
-
-void UI_func_fx_send(uint8_t param) {
-  static long lastEncVal = -1;
-
-  if (LCDML.FUNC_setup()) {
-    setMenuEncoder0(255, (long)(settings.getPlayerToFxSend() * 255));
-    lastEncVal = appState().enc0Val;
-    lcd.clear();
-    lcd.setCursor(0, 0);
-    lcd.print("FX Send P");
-    lcd.print(appState().playerIndex + 1);
-    char valueLabel[6];
-    snprintf(valueLabel, sizeof(valueLabel), "%u%%",
-             (unsigned)(settings.getPlayerToFxSend() * 100));
-    drawMenuValueBar((byte)(settings.getPlayerToFxSend() * 100), valueLabel);
-  }
-
-  if (LCDML.FUNC_loop()) {
-    if (appState().enc0Val != lastEncVal) {
-      lastEncVal = appState().enc0Val;
-      float send = constrain(appState().enc0Val / 255.0f, LEVEL_MIN, LEVEL_MAX);
-      applySend(send);
-      char valueLabel[6];
-      snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(send * 100));
-      drawMenuValueBar((byte)(send * 100), valueLabel);
-    }
-
-    if (LCDML.BT_checkEnter() || LCDML.BT_checkQuit()) {
-      settings.save();
-      LCDML.FUNC_goBackToMenu();
-    }
-  }
-
-  if (LCDML.FUNC_close()) {
-    // Persisted in loop
-  }
-}
-
-// ============================================================
-// 15. Input Gain FUNC (Wave 5)
-// ============================================================
-
-void UI_func_input_gain(uint8_t param) {
-  static long lastEncVal = -1;
-
-  if (LCDML.FUNC_setup()) {
-    setMenuEncoder0(500, (long)(settings.getFxInputGain() * 100)); // 0.0-5.0
-    lastEncVal = appState().enc0Val;
-    lcd.clear();
-    lcd.setCursor(0, 0);
-    lcd.print("Input Gain");
-    char valueLabel[6];
-    snprintf(valueLabel, sizeof(valueLabel), "%.1f", settings.getFxInputGain());
-    drawMenuValueBar((byte)(settings.getFxInputGain() * 100.0f / INPUT_GAIN_MAX), valueLabel);
-  }
-
-  if (LCDML.FUNC_loop()) {
-    if (appState().enc0Val != lastEncVal) {
-      lastEncVal = appState().enc0Val;
-      float inputGain = constrain(appState().enc0Val / 100.0f, 0.0f, INPUT_GAIN_MAX);
-      applyInputGain(inputGain);
-      char valueLabel[6];
-      snprintf(valueLabel, sizeof(valueLabel), "%.1f", inputGain);
-      drawMenuValueBar((byte)(inputGain * 100.0f / INPUT_GAIN_MAX), valueLabel);
-    }
-
-    if (LCDML.BT_checkEnter() || LCDML.BT_checkQuit()) {
-      settings.save();
-      LCDML.FUNC_goBackToMenu();
-    }
-  }
-
-  if (LCDML.FUNC_close()) {
-    // Persisted in loop
-  }
-}
-
-// ============================================================
-// 16. I2S2 Volume FUNC (Wave 5)
-// ============================================================
-
-void UI_func_i2s2_volume(uint8_t param) {
-  static long lastEncVal = -1;
-
-  if (LCDML.FUNC_setup()) {
-    setMenuEncoder0(510, (long)(settings.getI2s2Volume() * 255)); // 0.0-2.0 mapped to 0-510
-    lastEncVal = appState().enc0Val;
-    lcd.clear();
-    lcd.setCursor(0, 0);
-    lcd.print("I2S2 Volume");
-    char valueLabel[6];
-    snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(settings.getI2s2Volume() * 100));
-    drawMenuValueBar((byte)(settings.getI2s2Volume() * 50), valueLabel); // 50% per 1.0
-  }
-
-  if (LCDML.FUNC_loop()) {
-    if (appState().enc0Val != lastEncVal) {
-      lastEncVal = appState().enc0Val;
-      float volume = constrain(appState().enc0Val / 255.0f, LEVEL_MIN, LEVEL_MAX);
-      applyI2s2Volume(volume);
-      char valueLabel[6];
-      snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(volume * 100));
-      drawMenuValueBar((byte)(volume * 50), valueLabel); // 50% per 1.0
-    }
-
-    if (LCDML.BT_checkEnter() || LCDML.BT_checkQuit()) {
-      settings.save();
-      LCDML.FUNC_goBackToMenu();
-    }
-  }
-
-  if (LCDML.FUNC_close()) {
-    // Persisted in loop
-  }
-}
-
-// ============================================================
-// 17. I2S2 FX Send FUNC (Wave 5)
-// ============================================================
-
-void UI_func_i2s2_fx_send(uint8_t param) {
-  static long lastEncVal = -1;
-
-  if (LCDML.FUNC_setup()) {
-    setMenuEncoder0(255, (long)(settings.getI2s2FxSend() * 255)); // 0.0-1.0 mapped to 0-255
-    lastEncVal = appState().enc0Val;
-    lcd.clear();
-    lcd.setCursor(0, 0);
-    lcd.print("I2S2 FX Send");
-    char valueLabel[6];
-    snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(settings.getI2s2FxSend() * 100));
-    drawMenuValueBar((byte)(settings.getI2s2FxSend() * 100), valueLabel);
-  }
-
-  if (LCDML.FUNC_loop()) {
-    if (appState().enc0Val != lastEncVal) {
-      lastEncVal = appState().enc0Val;
-      float send = constrain(appState().enc0Val / 255.0f, LEVEL_MIN, LEVEL_MAX);
-      applyI2s2FxSend(send);
-      char valueLabel[6];
-      snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(send * 100));
-      drawMenuValueBar((byte)(send * 100), valueLabel);
-    }
-
-    if (LCDML.BT_checkEnter() || LCDML.BT_checkQuit()) {
-      settings.save();
-      LCDML.FUNC_goBackToMenu();
-    }
-  }
-
-  if (LCDML.FUNC_close()) {
-    // Persisted in loop
-  }
-}
-
-// ============================================================
-// 18. USB Volume FUNC (Wave 5)
-// ============================================================
-
-void UI_func_usb_volume(uint8_t param) {
-  static long lastEncVal = -1;
-
-  if (LCDML.FUNC_setup()) {
-    setMenuEncoder0(510, (long)(settings.getUsbVolume() * 255)); // 0.0-2.0 mapped to 0-510
-    lastEncVal = appState().enc0Val;
-    lcd.clear();
-    lcd.setCursor(0, 0);
-    lcd.print("USB Volume");
-    char valueLabel[6];
-    snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(settings.getUsbVolume() * 100));
-    drawMenuValueBar((byte)(settings.getUsbVolume() * 50), valueLabel); // 50% per 1.0
-  }
-
-  if (LCDML.FUNC_loop()) {
-    if (appState().enc0Val != lastEncVal) {
-      lastEncVal = appState().enc0Val;
-      float volume = constrain(appState().enc0Val / 255.0f, LEVEL_MIN, LEVEL_MAX);
-      applyUsbVolume(volume);
-      char valueLabel[6];
-      snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(volume * 100));
-      drawMenuValueBar((byte)(volume * 50), valueLabel); // 50% per 1.0
-    }
-
-    if (LCDML.BT_checkEnter() || LCDML.BT_checkQuit()) {
-      settings.save();
-      LCDML.FUNC_goBackToMenu();
-    }
-  }
-
-  if (LCDML.FUNC_close()) {
-    // Persisted in loop
-  }
-}
-
-// ============================================================
-// 19. USB FX Send FUNC (Wave 5)
-// ============================================================
-
-void UI_func_usb_fx_send(uint8_t param) {
-  static long lastEncVal = -1;
-
-  if (LCDML.FUNC_setup()) {
-    setMenuEncoder0(255, (long)(settings.getUsbFxSend() * 255)); // 0.0-1.0 mapped to 0-255
-    lastEncVal = appState().enc0Val;
-    lcd.clear();
-    lcd.setCursor(0, 0);
-    lcd.print("USB FX Send");
-    char valueLabel[6];
-    snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(settings.getUsbFxSend() * 100));
-    drawMenuValueBar((byte)(settings.getUsbFxSend() * 100), valueLabel);
-  }
-
-  if (LCDML.FUNC_loop()) {
-    if (appState().enc0Val != lastEncVal) {
-      lastEncVal = appState().enc0Val;
-      float send = constrain(appState().enc0Val / 255.0f, LEVEL_MIN, LEVEL_MAX);
-      applyUsbFxSend(send);
-      char valueLabel[6];
-      snprintf(valueLabel, sizeof(valueLabel), "%u%%", (unsigned)(send * 100));
-      drawMenuValueBar((byte)(send * 100), valueLabel);
-    }
-
-    if (LCDML.BT_checkEnter() || LCDML.BT_checkQuit()) {
-      settings.save();
-      LCDML.FUNC_goBackToMenu();
-    }
-  }
-
-  if (LCDML.FUNC_close()) {
-    // Persisted in loop
-  }
-}
-
 // ============================================================
 // 20. Save Settings FUNC (Wave 6)
 // ============================================================

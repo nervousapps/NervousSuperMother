@@ -43,7 +43,7 @@ authoritative domain language and system rules.
 │   ├── menu/                   # LCDMenuLib2 layer
 │   │   ├── MenuDefinition.h    # LCDML_add tree (ids are persisted control-map targets)
 │   │   ├── MenuInit.h/.cpp     # LCDML object + display callbacks + handler registration
-│   │   └── MenuCallbacks.h/.cpp# UI_func_* pages, refresh/select-player, patch + control-map editors
+│   │   └── MenuCallbacks.h/.cpp# shared parameter page, patch + control-map editors
 │   └── custom-objects/         # play_clip.h, record_clip.h, wav_clip_loader.h,
 │                               # effect_freeverbf.*, AudioUtility.h, CustomAudioObjects.h
 ├── lib/NervousSuperMother/     # private PlatformIO library (deep+ LDF)
@@ -109,11 +109,10 @@ authoritative domain language and system rules.
   with French suffixes; callback typedefs PascalCase+`Callback`.
 
 ## ANTI-PATTERNS (THIS PROJECT)
-- **Parallel parameter paths**: the parameter table (`src/Parameters.h` +
-  `ParametersFormat.cpp` + `Parameters.cpp`, see `docs/adr/ADR-0001`) owns
-  ranges/format/application for hardware dispatchers and patches. The
-  `UI_func_*` pages and `UI_menuRefreshHardwareParameter` still carry their
-  own copies — being collapsed into one shared page callback.
+- **Parameter pages share one callback**: all 19 parameter pages are
+  `UI_func_parameter_page` (MenuCallbacks.cpp), driven by the parameter table
+  (ADR-0001). Adding a parameter = one table row + one `LCDML_add` line; do
+  not add per-page `UI_func_*` copies or id-range predicates.
 - **Screen identity lives in the UI context** (`src/UiContext.h`, ADR-0002):
   `inMenu`/`activePageId`/`navState`/`baseListIndex` and the encoder contract.
   Do not reintroduce `LCDML.FUNC_getID()` polls outside `UiContext.cpp`, and

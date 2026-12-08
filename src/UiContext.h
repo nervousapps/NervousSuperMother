@@ -103,6 +103,11 @@ private:
   uint8_t baseListIndex_ = 0;
 };
 
+// The currently open LCDML function id (0 / _LCDML_NO_FUNC when none).
+// Implemented in UiContext.cpp — the single point of contact with the menu
+// framework; callers use this instead of polling LCDML themselves.
+uint8_t uiFunctionId();
+
 inline UiContext &ui() {
   static UiContext instance;
   return instance;

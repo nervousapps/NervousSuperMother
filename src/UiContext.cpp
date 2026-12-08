@@ -281,6 +281,10 @@ void UiContext::onNavLongPress() {
   }
 }
 
+uint8_t uiFunctionId() {
+  return LCDML.FUNC_getID();
+}
+
 // Track the open parameter page. lcdml_menu_control is the ONLY place that
 // polls LCDML.FUNC_getID(); everyone else reads ui().activePageId().
 static void prepareMenuEditor(uint8_t functionId) {

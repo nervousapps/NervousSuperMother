@@ -64,6 +64,9 @@ inline void idle_render() {
   if (ui().inMenu())
     return;
 
+  // TEMP DIAG: confirm the render runs with the updated index
+  Serial.print("RENDER base idx=");
+  Serial.println(ui().baseListIndex());
   idleRedrawFlag() = true;
   char line1[67];
   char line2[21];

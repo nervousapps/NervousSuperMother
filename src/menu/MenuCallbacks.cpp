@@ -84,73 +84,51 @@ static void drawPageBar(const ParamDef *def, float normalized) {
 // Redraw the open page's value after a hardware-driven change (called from
 // notifyHardwareParameter and when entering a player page).
 void UI_menuRefreshHardwareParameter(uint8_t functionId) {
-  const ParamDef *def = paramDef((ParamId)functionId);
+  const ParamId paramId = paramIdForPage(functionId);
+  const ParamDef *def = paramDef(paramId);
   if (!def)
     return;
-  if ((def->flags & PARAM_CLIP_ONLY) && appState().playerIndex >= 4) {
+  int pp = playerForPage(functionId);
+  uint8_t player = pp >= 0 ? (uint8_t)pp : (uint8_t)appState().playerIndex;
+  if ((def->flags & PARAM_CLIP_ONLY) && player >= 4) {
     lcd.setCursor(0, 0);
     lcd.print("N/A for SD player ");
     return;
   }
-  drawPageBar(def, paramRead(def->id, appState().playerIndex));
-}
-
-void UI_menuSelectPlayer(uint8_t selectedPlayer) {
-  if (selectedPlayer >= 8 || selectedPlayer == appState().playerIndex)
-    return;
-
-  const uint8_t functionId = uiFunctionId();
-  const ParamDef *def = paramDef((ParamId)functionId);
-
-  // Clip-only pages only work for players 0-3
-  if (def && (def->flags & PARAM_CLIP_ONLY) && selectedPlayer >= 4) {
-    lcd.clear();
-    lcd.setCursor(0, 0);
-    lcd.print("Player ");
-    lcd.print(selectedPlayer + 1);
-    lcd.setCursor(0, 1);
-    lcd.print("N/A: SD player");
-    delay(1500);
-    UI_menuRefreshHardwareParameter(functionId);
-    return;
-  }
-
-  appState().playerIndex = selectedPlayer;
-  if (!def)
-    return;
-
-  long value = paramEncoderFromNormalized(def->id, paramRead(def->id, selectedPlayer));
-  appState().enc0Val = value;
-  NervousSuperMother::getInstance()->updateEncodeursValue(0, value);
-  setPreviousMenuEncoder0(value);
-  printPageTitle(def, selectedPlayer);
-  // Redraw immediately: the page no longer polls for value changes.
-  UI_menuRefreshHardwareParameter(functionId);
+  drawPageBar(def, paramRead(paramId, player));
 }
 
 void UI_func_parameter_page(uint8_t param) {
-  const uint8_t functionId = uiFunctionId();
-  const ParamDef *def = paramDef((ParamId)functionId);
+  const uint8_t pageId = uiFunctionId();
+  const ParamId paramId = paramIdForPage(pageId);
+  const ParamDef *def = paramDef(paramId);
   if (!def) {
     LCDML.FUNC_goBackToMenu();
     return;
   }
 
   if (LCDML.FUNC_setup()) {
+    // Per-player pages are bound to their submenu's player (and make it the
+    // selected player); global pages keep the current selection.
+    int pp = playerForPage(pageId);
+    if (pp >= 0)
+      appState().playerIndex = pp;
+    uint8_t player = (uint8_t)appState().playerIndex;
+
     // Clip parameters only exist for players 0-3
-    if ((def->flags & PARAM_CLIP_ONLY) && appState().playerIndex >= 4) {
+    if ((def->flags & PARAM_CLIP_ONLY) && player >= 4) {
       lcd.clear();
-      printPageTitle(def, appState().playerIndex);
+      printPageTitle(def, player);
       lcd.setCursor(0, 1);
       lcd.print("N/A: SD player");
       delay(1500);
       LCDML.FUNC_goBackToMenu();
       return;
     }
-    float n = paramRead(def->id, appState().playerIndex);
-    setMenuEncoder0(def->encoderMax, paramEncoderFromNormalized(def->id, n));
+    float n = paramRead(paramId, player);
+    setMenuEncoder0(def->encoderMax, paramEncoderFromNormalized(paramId, n));
     lcd.clear();
-    printPageTitle(def, appState().playerIndex);
+    printPageTitle(def, player);
     drawPageBar(def, n);
   }
 

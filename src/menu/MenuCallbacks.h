@@ -15,7 +15,6 @@ void UI_func_patch_save(uint8_t param);
 void UI_func_save_settings(uint8_t param);
 void UI_func_midi_channel(uint8_t param);
 
-void UI_menuSelectPlayer(uint8_t playerIndex);
 void UI_menuRefreshHardwareParameter(uint8_t functionId);
 
 // Control map UI: Slides view (effective slider map) + per-control editor

@@ -102,6 +102,36 @@ void paramFormat(ParamId id, float normalized, char *buf, uint8_t size);
 class AudioPlayClip;
 AudioPlayClip *clipForPlayer(uint8_t player);
 
+// ---- per-player parameter pages ----
+// Menu structure: Players -> P1..P8 (submenu ids 57-64) -> 10 parameter pages
+// per player. LCDML id layout: 65 + player*10 + paramSlot (0..9), contiguous.
+static const uint8_t PLAYER_PAGE_BASE = 65;
+static const uint8_t PLAYER_PAGE_STRIDE = 10;
+static const uint8_t PLAYER_PAGE_END = PLAYER_PAGE_BASE + 8 * PLAYER_PAGE_STRIDE; // 145
+
+inline bool isPlayerParamPage(uint8_t pageId) {
+  return pageId >= PLAYER_PAGE_BASE && pageId < PLAYER_PAGE_END;
+}
+
+// The parameter a page displays. Classic ids (16-24 effects, 1/2 patch, ...)
+// map to themselves; per-player pages resolve through the slot table.
+inline ParamId paramIdForPage(uint8_t pageId) {
+  if (isPlayerParamPage(pageId)) {
+    static const ParamId slots[PLAYER_PAGE_STRIDE] = {
+      PARAM_VOLUME, PARAM_PAN, PARAM_SPEED, PARAM_LOOP_START, PARAM_LOOP_END,
+      PARAM_LOOP_XFADE, PARAM_LOOP_ENABLE, PARAM_SAMPLE_START, PARAM_SAMPLE_END,
+      PARAM_CV_ENABLE};
+    return slots[(pageId - PLAYER_PAGE_BASE) % PLAYER_PAGE_STRIDE];
+  }
+  return (ParamId)pageId;
+}
+
+// The player a page is bound to, or -1 when the page follows the selected
+// player (global pages, or anything outside the per-player submenus).
+inline int playerForPage(uint8_t pageId) {
+  return isPlayerParamPage(pageId) ? (pageId - PLAYER_PAGE_BASE) / PLAYER_PAGE_STRIDE : -1;
+}
+
 // A (target, player) assignment — same field layout as ControlMapEntry.
 struct ParamTarget {
   uint8_t target;

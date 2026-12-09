@@ -42,7 +42,7 @@ authoritative domain language and system rules.
 │   ├── EffectProcessorAudioConnections.h
 │   ├── main_utils.h            # MIDI_CHANNEL, chipSelect, DEBUG cpu monitor
 │   ├── menu/                   # LCDMenuLib2 layer
-│   │   ├── MenuDefinition.h    # LCDML_add tree (ids are persisted control-map targets)
+│   │   ├── MenuDefinition.h    # LCDML tree: Players=P1-P8 submenus; page ids 65+p*10+k (4-13 hidden)
 │   │   ├── MenuInit.h/.cpp     # LCDML object + display callbacks + handler registration
 │   │   └── MenuCallbacks.h/.cpp# shared parameter page, patch + control-map editors
 │   └── custom-objects/         # play_clip.h, record_clip.h, wav_clip_loader.h,
@@ -110,10 +110,14 @@ authoritative domain language and system rules.
   with French suffixes; callback typedefs PascalCase+`Callback`.
 
 ## ANTI-PATTERNS (THIS PROJECT)
-- **Parameter pages share one callback**: all 19 parameter pages are
-  `UI_func_parameter_page` (MenuCallbacks.cpp), driven by the parameter table
-  (ADR-0001). Adding a parameter = one table row + one `LCDML_add` line; do
-  not add per-page `UI_func_*` copies or id-range predicates.
+- **Parameter pages share one callback**: `UI_func_parameter_page`
+  (MenuCallbacks.cpp) resolves `paramIdForPage()`/`playerForPage()` from the
+  LCDML id (Parameters.h). Players = P1-P8 submenus, each with 10 parameter
+  pages (ids `65 + player*10 + slot`, slot table in Parameters.h). On those
+  pages SLIDE1 edits the page's parameter for that player (others disabled)
+  and ENC2 edits the value. Adding a player parameter = one table row + one
+  slot entry + one `LCDML_add` line per player. Do not add per-page
+  `UI_func_*` copies or id-range predicates.
 - **Screen identity lives in the UI context** (`src/UiContext.h`, ADR-0002):
   `inMenu`/`activePageId`/`navState`/`baseListIndex` and the encoder contract.
   Do not reintroduce `LCDML.FUNC_getID()` polls outside `UiContext.cpp`, and

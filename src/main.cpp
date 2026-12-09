@@ -49,15 +49,16 @@ void notifyHardwareParameter(int menuFunctionId, long encoderValue, int hardware
   }
 
   // Sync only when the hardware event targets the parameter the open page
-  // displays (the page id is stored in the UI context at menu transitions).
-  if (menuFunctionId < 0 || ui().activePageId() != menuFunctionId) {
+  // displays (page id -> ParamId via the table; a control mapped to the same
+  // parameter syncs the page even on a different mux channel).
+  uint8_t pageId = ui().activePageId();
+  if (menuFunctionId < 0 || paramIdForPage(pageId) != menuFunctionId) {
     return;
   }
-  // Per-player pages (Players submenu + FX Send) only sync when the hardware
-  // control belongs to the same player group (0-3 vs 4-7) as the menu player
-  if (paramHasPlayerPage(menuFunctionId) && hardwarePlayer >= 0 &&
-      ((hardwarePlayer == 0 && appState().playerIndex >= 4) ||
-       (hardwarePlayer == 4 && appState().playerIndex < 4))) {
+  // Per-player pages only sync for their own player, not for another player's
+  // control mapped to the same parameter.
+  int pp = playerForPage(pageId);
+  if (pp >= 0 && hardwarePlayer >= 0 && hardwarePlayer != pp) {
     return;
   }
   appState().enc0Val = encoderValue;
@@ -67,7 +68,7 @@ void notifyHardwareParameter(int menuFunctionId, long encoderValue, int hardware
   if (ui().contract().enc1 == ENC_ROLE_PAGE_VALUE) {
     NervousSuperMother::getInstance()->updateEncodeursValue(1, encoderValue);
   }
-  UI_menuRefreshHardwareParameter(menuFunctionId);
+  UI_menuRefreshHardwareParameter(pageId);
 }
 
 #define MASTER_VOLUME_MAX 1.0f

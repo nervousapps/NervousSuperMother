@@ -88,6 +88,8 @@ _Avoid_: mode (there are no modes), UI state (too generic)
   persisted to its own EEPROM block (addr 512, magic `0x4E4D`) — `src/ControlMap.h`.
   Dispatchers read the active map at call time; while a menu page with a slider map
   is open, SLIDE1-10 follow the page map, everything else follows the user map.
+  Per-player parameter pages are the exception: only SLIDE1 is overridden (the
+  page's parameter for that player) and all other sliders are disabled.
   The base screen is a list (ENC1 navigates, ENC1_SW enters); inside menus ENC2
   navigates/edits and ENC1_SW goes back to base. The base "Control Map" entry
   holds an Overview (scrollable list of all 24 controls -> assigned parameter)
@@ -112,3 +114,8 @@ _Avoid_: mode (there are no modes), UI state (too generic)
   screen, LCDML menus, control-map pages) draws a scrollbar at column 0
   (shared `drawLeftScrollbar()`, CGRAM slots 0-1) and shows the selected row
   in uppercase; text uses columns 1-17.
+- **Players = pick the player first, then the parameters.** The Players
+  submenu opens P1-P8; each player submenu holds the 10 parameter pages for
+  that player. On those pages SLIDE1 edits the page's parameter for that
+  player (all other sliders disabled) and ENC2 edits the same value; entering
+  a page also makes its player the selected player.

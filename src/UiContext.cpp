@@ -152,6 +152,15 @@ void UiContext::onBaseEncoder(long value) {
     return;
 
   long diff = wrapDiff(value, previousMenuEncoder0, BASE_LIST_MAX);
+  // TEMP DIAG: is the base-list index advancing when the encoder turns?
+  Serial.print("BASE v=");
+  Serial.print(value);
+  Serial.print(" prev=");
+  Serial.print(previousMenuEncoder0);
+  Serial.print(" diff=");
+  Serial.print(diff);
+  Serial.print(" idx=");
+  Serial.println(baseListIndex_);
   if (diff != 0) {
     setBaseListIndex(constrain(baseListIndex_ + (diff > 0 ? 1 : -1), 0, BASE_LIST_MAX));
     previousMenuEncoder0 = value;
@@ -165,17 +174,16 @@ void UiContext::onMenuEncoder(long value) {
   if (inMenu_) {
     uint8_t functionId = LCDML.FUNC_getID();
     if (functionId != _LCDML_NO_FUNC) {
-      const ParamDef *def = paramDef((ParamId)functionId);
-      if (paramHasPlayerPage(functionId)) {
-        UI_menuSelectPlayer(constrain(value, 0, 7));
-      } else {
-        appState().enc0Val = value;
-        if (def && def->write) {
-          // Value edit: apply once, right here (event-driven). The shared
-          // page no longer polls the encoder value and re-applies it.
-          paramApply((ParamId)functionId, appState().playerIndex,
-                     paramNormalizedFromEncoder((ParamId)functionId, value));
-        }
+      const ParamId paramId = paramIdForPage(functionId);
+      const ParamDef *def = paramDef(paramId);
+      appState().enc0Val = value;
+      if (def && def->write) {
+        // Value edit: apply once, right here (event-driven). The shared page
+        // no longer polls the encoder value and re-applies it. Per-player
+        // pages edit their own player, global pages the selected one.
+        int pp = playerForPage(functionId);
+        uint8_t player = pp >= 0 ? (uint8_t)pp : (uint8_t)appState().playerIndex;
+        paramApply(paramId, player, paramNormalizedFromEncoder(paramId, value));
       }
       prepareMenuEditor(functionId);
       return;

@@ -34,7 +34,7 @@ static void test_flag_assignments(void) {
   for (uint8_t i = 0; i < PARAM_COUNT; i++) {
     uint8_t id = kParams[i].id;
     bool mapPlayer = (id >= 1 && id <= 13);
-    bool playerPage = (id >= 4 && id <= 13) || id == 19;
+    bool playerPage = (id >= 4 && id <= 13);
     bool boolean = (id == 10 || id == 13);
     bool clipOnly = (id == 6 || (id >= 7 && id <= 12));
     bool persist = (id >= 16 && id <= 24 && id != 19);
@@ -115,16 +115,15 @@ struct OraclePage {
 };
 
 static const OraclePage ORACLE[] = {
-  {4, {{4, 0}, {4, 1}, {4, 2}, {4, 3}, {4, 4}, {4, 5}, {4, 6}, {4, 7}, {0, -1}, {0, -1}}},
-  {5, {{5, 0}, {5, 1}, {5, 2}, {5, 3}, {5, 4}, {5, 5}, {5, 6}, {5, 7}, {0, -1}, {0, -1}}},
-  {6, {{6, 0}, {6, 1}, {6, 2}, {6, 3}, {6, 4}, {6, 5}, {6, 6}, {6, 7}, {0, -1}, {0, -1}}},
-  {7, {{7, 0}, {8, 0}, {7, 1}, {8, 1}, {7, 2}, {8, 2}, {7, 3}, {8, 3}, {0, -1}, {0, -1}}},
-  {8, {{7, 0}, {8, 0}, {7, 1}, {8, 1}, {7, 2}, {8, 2}, {7, 3}, {8, 3}, {0, -1}, {0, -1}}},
-  {9, {{9, 0}, {9, 1}, {9, 2}, {9, 3}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}}},
-  {10, {{10, 0}, {10, 1}, {10, 2}, {10, 3}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}}},
-  {11, {{11, 0}, {12, 0}, {11, 1}, {12, 1}, {11, 2}, {12, 2}, {11, 3}, {12, 3}, {0, -1}, {0, -1}}},
-  {12, {{11, 0}, {12, 0}, {11, 1}, {12, 1}, {11, 2}, {12, 2}, {11, 3}, {12, 3}, {0, -1}, {0, -1}}},
-  {13, {{13, 0}, {13, 1}, {13, 2}, {13, 3}, {13, 4}, {13, 5}, {13, 6}, {13, 7}, {0, -1}, {0, -1}}},
+  // Per-player parameter pages: SLIDE1 = the page's parameter for the page's
+  // player, all other sliders disabled (the old 11 hand-written arrays are
+  // kept below for the FX pages, which still use SEQUENCE maps).
+  {65, {{4, 0}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}}},
+  {66, {{5, 0}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}}},
+  {69, {{8, 0}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}}},
+  {75, {{4, 1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}}},
+  {135, {{4, 7}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}}},
+  {144, {{13, 7}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}}},
   {16, {{16, -1}, {17, -1}, {18, -1}, {19, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}}},
   {17, {{16, -1}, {17, -1}, {18, -1}, {19, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}}},
   {18, {{16, -1}, {17, -1}, {18, -1}, {19, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}}},
@@ -149,7 +148,7 @@ static void test_page_maps_match_oracle(void) {
 
 static void test_pages_without_map_return_false(void) {
   ParamTarget out[10];
-  const uint8_t noMapPages[] = {0, 1, 2, 3, 14, 15, 25, 26, 27, 28, 29, 33, 56};
+  const uint8_t noMapPages[] = {0, 1, 2, 3, 4, 13, 14, 15, 25, 26, 27, 28, 29, 33, 56};
   for (uint8_t id : noMapPages)
     TEST_ASSERT_FALSE(paramPageSliderMap(id, out));
 }
@@ -161,6 +160,22 @@ static void test_page_map_targets_exist(void) {
     for (uint8_t s = 0; s < 10; s++)
       TEST_ASSERT_NOT_NULL(paramDef((ParamId)out[s].target));
   }
+}
+
+static void test_per_player_page_resolution(void) {
+  TEST_ASSERT_EQUAL(PARAM_VOLUME, paramIdForPage(65));
+  TEST_ASSERT_EQUAL_INT(0, playerForPage(65));
+  TEST_ASSERT_EQUAL(PARAM_LOOP_END, paramIdForPage(69));
+  TEST_ASSERT_EQUAL(PARAM_CV_ENABLE, paramIdForPage(144));
+  TEST_ASSERT_EQUAL_INT(7, playerForPage(144));
+  TEST_ASSERT_EQUAL_INT(3, playerForPage(95)); // 65 + 3*10 = P4 volume
+  TEST_ASSERT_EQUAL(PARAM_REVERB_TIME, paramIdForPage(16));
+  TEST_ASSERT_EQUAL_INT(-1, playerForPage(16));
+  TEST_ASSERT_FALSE(isPlayerParamPage(4));
+  TEST_ASSERT_FALSE(isPlayerParamPage(64));
+  TEST_ASSERT_TRUE(isPlayerParamPage(65));
+  TEST_ASSERT_TRUE(isPlayerParamPage(144));
+  TEST_ASSERT_FALSE(isPlayerParamPage(145));
 }
 
 int main(int argc, char **argv) {
@@ -176,5 +191,6 @@ int main(int argc, char **argv) {
   RUN_TEST(test_page_maps_match_oracle);
   RUN_TEST(test_pages_without_map_return_false);
   RUN_TEST(test_page_map_targets_exist);
+  RUN_TEST(test_per_player_page_resolution);
   return UNITY_END();
 }

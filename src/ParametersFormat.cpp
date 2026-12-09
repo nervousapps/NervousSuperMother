@@ -78,8 +78,8 @@ const ParamDef kParams[PARAM_COUNT] = {
       readReverbLevel, writeReverbLevel, formatLevel2),
   ROW(PARAM_REVERB_DAMPING, "DMP", "reverb damping", "Reverb Damp", 0, 255, PARAM_PERSIST,
       readReverbDamping, writeReverbDamping, formatPercent),
-  ROW(PARAM_FX_SEND, "SND", "fx send", "FX Send", 0, 255, PARAM_PLAYER_PAGE, readFxSend,
-      writeFxSend, formatPercent),
+  ROW(PARAM_FX_SEND, "SND", "fx send", "FX Send", 0, 255, 0, readFxSend, writeFxSend,
+      formatPercent),
   ROW(PARAM_INPUT_GAIN, "ING", "input gain", "Input Gain", 0, 500, PARAM_PERSIST, readInputGain,
       writeInputGain, formatGain),
   ROW(PARAM_I2S2_VOLUME, "I2S", "i2s2 volume", "I2S2 Volume", 0, 510, PARAM_PERSIST,
@@ -137,16 +137,6 @@ void paramFormat(ParamId id, float normalized, char *buf, uint8_t size) {
 // ---- page slider maps ----
 
 const PageMapDef kPageMaps[] = {
-  {4, PAGE_MAP_PER_PLAYER, PARAM_VOLUME, PARAM_NONE, PARAM_NONE, PARAM_NONE, 8},
-  {5, PAGE_MAP_PER_PLAYER, PARAM_PAN, PARAM_NONE, PARAM_NONE, PARAM_NONE, 8},
-  {6, PAGE_MAP_PER_PLAYER, PARAM_SPEED, PARAM_NONE, PARAM_NONE, PARAM_NONE, 8},
-  {7, PAGE_MAP_PAIRS, PARAM_LOOP_START, PARAM_LOOP_END, PARAM_NONE, PARAM_NONE, 4},
-  {8, PAGE_MAP_PAIRS, PARAM_LOOP_START, PARAM_LOOP_END, PARAM_NONE, PARAM_NONE, 4},
-  {9, PAGE_MAP_PER_PLAYER, PARAM_LOOP_XFADE, PARAM_NONE, PARAM_NONE, PARAM_NONE, 4},
-  {10, PAGE_MAP_PER_PLAYER, PARAM_LOOP_ENABLE, PARAM_NONE, PARAM_NONE, PARAM_NONE, 4},
-  {11, PAGE_MAP_PAIRS, PARAM_SAMPLE_START, PARAM_SAMPLE_END, PARAM_NONE, PARAM_NONE, 4},
-  {12, PAGE_MAP_PAIRS, PARAM_SAMPLE_START, PARAM_SAMPLE_END, PARAM_NONE, PARAM_NONE, 4},
-  {13, PAGE_MAP_PER_PLAYER, PARAM_CV_ENABLE, PARAM_NONE, PARAM_NONE, PARAM_NONE, 8},
   {16, PAGE_MAP_SEQUENCE, PARAM_REVERB_TIME, PARAM_REVERB_LEVEL, PARAM_REVERB_DAMPING,
    PARAM_FX_SEND, 0},
   {17, PAGE_MAP_SEQUENCE, PARAM_REVERB_TIME, PARAM_REVERB_LEVEL, PARAM_REVERB_DAMPING,
@@ -165,6 +155,15 @@ const PageMapDef kPageMaps[] = {
 const uint8_t kPageMapCount = sizeof(kPageMaps) / sizeof(kPageMaps[0]);
 
 bool paramPageSliderMap(uint8_t pageId, ParamTarget out[10]) {
+  // Per-player parameter pages: SLIDE1 edits the page's parameter for the
+  // page's player; every other slider is disabled while the page is open.
+  if (isPlayerParamPage(pageId)) {
+    for (uint8_t i = 0; i < 10; i++)
+      out[i] = {PARAM_NONE, -1};
+    out[0] = {(uint8_t)paramIdForPage(pageId), (int8_t)playerForPage(pageId)};
+    return true;
+  }
+
   const PageMapDef *def = nullptr;
   for (uint8_t i = 0; i < kPageMapCount; i++) {
     if (kPageMaps[i].pageId == pageId) {

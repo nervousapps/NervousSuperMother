@@ -4,11 +4,11 @@
 // audio/settings side effects.
 #include "Parameters.h"
 
-#define READ_STUB(name)                                                                            \
-  float name(uint8_t) {                                                                            \
-    return 0.0f;                                                                                   \
+#define READ_STUB(name) \
+  float name(uint8_t) { \
+    return 0.0f;        \
   }
-#define WRITE_STUB(name)                                                                           \
+#define WRITE_STUB(name) \
   void name(uint8_t, float) {}
 
 READ_STUB(readVolume)
@@ -50,3 +50,9 @@ WRITE_STUB(writeI2s2Volume)
 WRITE_STUB(writeI2s2FxSend)
 WRITE_STUB(writeUsbVolume)
 WRITE_STUB(writeUsbFxSend)
+
+// Host-test stub for uiFunctionId() (defined in target-only UiContext.cpp).
+// Returns 0 = no LCDML function active (root menu page).
+uint8_t uiFunctionId() {
+  return 0;
+}

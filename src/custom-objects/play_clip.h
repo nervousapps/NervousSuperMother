@@ -29,6 +29,19 @@ SOFTWARE.*/
 // Has start/stop and looping functionality
 // Plays in reverse when the start point is above the end point
 
+// Clamp a sample index into [0, totalSamples-1]; returns 0 when the clip is empty.
+// Prevents out-of-bounds reads past the end of the EXTMEM clip buffer (which
+// previously injected PSRAM garbage into the sample output).
+static inline int clampSampleIndex(int idx, int totalSamples) {
+  if (totalSamples <= 0)
+    return 0;
+  if (idx < 0)
+    return 0;
+  if (idx > totalSamples - 1)
+    return totalSamples - 1;
+  return idx;
+}
+
 class AudioPlayClip : public AudioStream {
 public:
   AudioPlayClip() : AudioStream(0, NULL) {
@@ -38,20 +51,26 @@ public:
     if (clip == NULL)
       return;
 
-    if (!isPlaying)
+    // releasing: keep emitting the frozen last position while fading out
+    if (!isPlaying && !releasing)
       return;
 
     // Infer direction from the active region: start above end means reverse.
     // speed stays a positive magnitude; dir carries the sign.
     bool reverse = (isLoop && noteOn) ? (loopStartPoint > loopEndPoint) : (startPoint > endPoint);
     float dir = reverse ? -1.0f : 1.0f;
+    int totalSamples = (int)clipLength * AUDIO_BLOCK_SAMPLES;
 
     audio_block_t *block;
     block = allocate();
     if (block == NULL)
       return;
 
-    if (speed == 1.0f) {
+    if (!isPlaying) {
+      // releasing: hold the last position so the fade-out stays continuous
+      int blockIdx = clampSampleIndex((int)currentBlock, (int)clipLength);
+      memcpy(block->data, &clip[blockIdx], sizeof(audio_block_data_t));
+    } else if (speed == 1.0f) {
       if (!reverse && isLoop && crossFade != 0 && currentBlock >= loopEndPoint - crossFadeLength) {
         // apply crosfade looping
         float frac = (loopEndPoint - currentBlock) / (float)crossFadeLength;
@@ -61,20 +80,22 @@ public:
           Serial.println("ERROR: AudioPlayClip::update(), currentFade < 0");
         }
         for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+          int idx = clampSampleIndex((int)currentBlock * AUDIO_BLOCK_SAMPLES + i, totalSamples);
+          int idxFade = clampSampleIndex((int)currentFade * AUDIO_BLOCK_SAMPLES + i, totalSamples);
           block->data[i] =
-            ((1.0f - frac) * ((int16_t *)clip)[(int)currentBlock * AUDIO_BLOCK_SAMPLES + i] +
-             frac * ((int16_t *)clip)[(int)currentFade * AUDIO_BLOCK_SAMPLES + i]);
+            ((1.0f - frac) * ((int16_t *)clip)[idx] + frac * ((int16_t *)clip)[idxFade]);
         }
       } else if (reverse) {
         // reverse playback: copy the block backwards
         for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
-          block->data[i] =
-            ((int16_t *)
-               clip)[(int)currentBlock * AUDIO_BLOCK_SAMPLES + (AUDIO_BLOCK_SAMPLES - 1 - i)];
+          int idx = clampSampleIndex(
+            (int)currentBlock * AUDIO_BLOCK_SAMPLES + (AUDIO_BLOCK_SAMPLES - 1 - i), totalSamples);
+          block->data[i] = ((int16_t *)clip)[idx];
         }
       } else {
         // copy data and send to output
-        memcpy(block->data, &clip[(int)currentBlock], sizeof(audio_block_data_t));
+        int blockIdx = clampSampleIndex((int)currentBlock, (int)clipLength);
+        memcpy(block->data, &clip[blockIdx], sizeof(audio_block_data_t));
       }
       // update playing position
       currentBlock += dir;
@@ -90,12 +111,12 @@ public:
         // interpolate data with crossfade
         for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
           float pos = currentBlock * AUDIO_BLOCK_SAMPLES + (float)i * speed;
-          int posPrev = (int)pos;
-          int posNext = posPrev + 1;
-          float frac = pos - posPrev;
+          int posPrev = clampSampleIndex((int)pos, totalSamples);
+          int posNext = clampSampleIndex(posPrev + 1, totalSamples);
+          float frac = (posNext == posPrev) ? 0.0f : (pos - (float)posPrev);
           float posFade = currentFade * AUDIO_BLOCK_SAMPLES + (float)i * speed;
-          int posPrevFade = (int)posFade;
-          int posNextFade = posPrevFade + 1;
+          int posPrevFade = clampSampleIndex((int)posFade, totalSamples);
+          int posNextFade = clampSampleIndex(posPrevFade + 1, totalSamples);
           int16_t currentSample =
             ((1.0f - frac) * ((int16_t *)clip)[posPrev] + frac * ((int16_t *)clip)[posNext]);
           int16_t fadeSample = ((1.0f - frac) * ((int16_t *)clip)[posPrevFade] +
@@ -106,40 +127,60 @@ public:
       // interpolate data and send to output
       for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
         float pos = currentBlock * AUDIO_BLOCK_SAMPLES + (float)i * speed * dir;
-        int posPrev = (int)floorf(pos);
-        int posNext = posPrev + 1;
-        float frac = pos - (float)posPrev;
-        if (posPrev < 0) {
-          // reverse playback near sample 0: stay inside the EXTMEM clip
-          posPrev = 0;
-          posNext = 0;
-        }
+        int posPrev = clampSampleIndex((int)floorf(pos), totalSamples);
+        int posNext = clampSampleIndex(posPrev + 1, totalSamples);
+        float frac = (posNext == posPrev) ? 0.0f : (pos - (float)posPrev);
         block->data[i] =
           ((1.0f - frac) * ((int16_t *)clip)[posPrev] + frac * ((int16_t *)clip)[posNext]);
       }
       // update playing position
       currentBlock += speed * dir;
     }
-    transmit(block);
-    // check loop and end points
-    if (isLoop && noteOn) {
-      if (!reverse) {
-        if (currentBlock >= loopEndPoint)
-          currentBlock = loopStartPoint;
-      } else {
-        if (currentBlock <= loopEndPoint)
-          currentBlock = loopStartPoint;
+
+    // attack/release envelope, applied per sample to avoid clicks
+    if (isPlaying) {
+      for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+        if (envelope < 1.0f)
+          block->data[i] = (int16_t)(block->data[i] * envelope);
+        envelope += 1.0f / AUDIO_BLOCK_SAMPLES; // ~1 block attack
+        if (envelope > 1.0f)
+          envelope = 1.0f;
       }
     } else {
-      if (!reverse) {
-        if (currentBlock >= endPoint || currentBlock >= limit) {
-          currentBlock = startPoint;
-          isPlaying = false;
+      for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+        if (envelope > 0.0f)
+          block->data[i] = (int16_t)(block->data[i] * envelope);
+        envelope -= 0.5f / AUDIO_BLOCK_SAMPLES; // ~2 block release
+        if (envelope < 0.0f) {
+          envelope = 0.0f;
+          releasing = false;
+        }
+      }
+    }
+
+    transmit(block);
+    // check loop and end points
+    if (isPlaying) {
+      if (isLoop && noteOn) {
+        if (!reverse) {
+          if (currentBlock >= loopEndPoint)
+            currentBlock = loopStartPoint;
+        } else {
+          if (currentBlock <= loopEndPoint)
+            currentBlock = loopStartPoint;
         }
       } else {
-        if (currentBlock <= endPoint) {
-          currentBlock = startPoint;
-          isPlaying = false;
+        // end of one-shot playback: fade out instead of cutting to silence
+        if (!reverse) {
+          if (currentBlock >= endPoint || currentBlock >= limit) {
+            isPlaying = false;
+            releasing = true;
+          }
+        } else {
+          if (currentBlock <= endPoint) {
+            isPlaying = false;
+            releasing = true;
+          }
         }
       }
     }
@@ -169,11 +210,15 @@ public:
     isPlaying = true;
     noteOn = true;
     currentBlock = startPoint;
+    envelope = 0.0f; // attack ramp avoids the start click
+    releasing = false;
     __enable_irq();
   }
-  // stop playing immediately
+  // stop playing: fade out over ~2 blocks instead of cutting immediately
   void stop(void) {
     __disable_irq();
+    if (isPlaying)
+      releasing = true;
     isPlaying = false;
     noteOn = false;
     __enable_irq();
@@ -288,7 +333,10 @@ private:
   audio_block_data_t *clip;
   float speed = 1.0f;
   float currentBlock = 0.0f;
-  float crossFade = 0.0f;
+  // Default loop crossfade: without it the loop wrap is a hard step (click)
+  float crossFade = 0.1f;
+  float envelope = 1.0f; // attack/release envelope, 0..1
+  bool releasing = false;
   uint16_t startPoint = 0;
   uint16_t endPoint = 0;
   uint16_t loopStartPoint = 0;

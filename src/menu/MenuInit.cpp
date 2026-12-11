@@ -1,8 +1,10 @@
 #include "MenuInit.h"
 #include "ControlMap.h"
 #include "UiContext.h"
-#include "idle_render.h"
+#include "clip_spinner.h"
+#include "display_utils.h"
 #include "menu/MenuCallbacks.h"
+#include <NervousSuperMother.h>
 #include <hardware/HardwareControls.h>
 
 LCDMenuLib2_menu LCDML_0(255, 0, 0, NULL, NULL);

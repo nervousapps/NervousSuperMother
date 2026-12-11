@@ -34,7 +34,6 @@ public:
   float patchLoopEnd[NB_PLAYERS] = {1.0f};
   float patchLoopXFade[NB_PLAYERS] = {0.0f};
   bool patchLoopEnabled[NB_PLAYERS] = {false};
-  bool patchCvEnabled[NB_PLAYERS] = {true};
 };
 
 /**

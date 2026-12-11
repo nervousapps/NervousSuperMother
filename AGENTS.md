@@ -33,7 +33,7 @@ authoritative domain language and system rules.
 │   ├── Settings.h/.cpp         # AppSettings EEPROM block (addr 0) + typed accessors
 │   ├── BankManager.h           # banks() singleton: SD bank listing + editableBank paths
 │   ├── SamplePlayer.h          # clip loading, patch apply, MIDI, setupSampleplayer()
-│   ├── idle_render.h           # base-screen render + overlay + clip spinner (drawing only)
+│   ├── clip_spinner.h          # clip-load spinner animation (drawing only)
 │   ├── display_covenant.h      # pure: layout covenant, GlyphSlot registry, glyph helpers
 │   ├── display_utils.h         # LcdWriter target adapter (lcdOut()) + no-arg wrappers
 │   ├── EffectsProcessor.h      # apply* audio functions + initFxAudioObjects()

@@ -14,11 +14,14 @@
 #include "BankManager.h"
 #include "Settings.h"
 #include "UiContext.h"
-#include "idle_render.h"
+#include "clip_spinner.h"
 #include "menu/MenuCallbacks.h"
 #include "menu/MenuInit.h"
 
+void load_sd_sample(long clipIndex);
+
 static const long MENU_ENCODER_MAX = 127;
+static const unsigned long IDLE_BTN_DOUBLE_MAX = 300;
 
 static long previousMenuEncoder0 = 0;
 static bool menuEncoder0Editing = false;
@@ -55,6 +58,9 @@ void UiContext::applyEncoderContract() {
   if (c.enc0 == ENC_ROLE_BASE_LIST) {
     dev->updateEncodeursMaxValue(0, BASE_LIST_MAX);
     dev->updateEncodeursValue(0, baseListIndex_);
+  } else if (c.enc0 == ENC_ROLE_PLAYER) {
+    dev->updateEncodeursMaxValue(0, 7);
+    dev->updateEncodeursValue(0, appState().playerIndex);
   }
 
   switch (c.enc1) {
@@ -74,8 +80,8 @@ void UiContext::applyEncoderContract() {
     break;
   case ENC_ROLE_SAMPLE:
     if (banks().directoriesList[appState().numDirectory].numberFile > 0) {
-      dev->updateEncodeursMaxValue(
-        1, banks().directoriesList[appState().numDirectory].numberFile - 1);
+      dev->updateEncodeursMaxValue(1,
+                                   banks().directoriesList[appState().numDirectory].numberFile - 1);
       dev->updateEncodeursValue(1, appState().numFile);
     }
     break;
@@ -94,6 +100,9 @@ void UiContext::openMenu(uint8_t id) {
   menuEncoder0Editing = false;
   menuEditorFunction = _LCDML_NO_FUNC;
   previousMenuEncoder0 = 0;
+  // Unlock the player when leaving the Players menu (ids 3-13)
+  if (id < 3 || id > 13)
+    unlockPlayer();
   applyEncoderContract();
   LCDML.OTHER_jumpToID(id);
 }
@@ -106,7 +115,7 @@ void UiContext::exitToBase() {
   menuEditorFunction = _LCDML_NO_FUNC;
   applyEncoderContract();
   previousMenuEncoder0 = baseListIndex_;
-  idle_render();
+  unlockPlayer(); // leaving any menu unlocks the player
 }
 
 // Base list item activation (ENC1_SW on the idle screen)
@@ -118,7 +127,6 @@ void UiContext::onBaseActivate() {
   case 1: // Samples -> bank/sample navigation on the base screen
     setNavState(NAV_BANK_SELECT);
     applyEncoderContract();
-    idle_render();
     break;
   case 2:
     openMenu(21); // I2S input -> I2S2 volume page
@@ -146,25 +154,35 @@ void UiContext::onBaseActivate() {
   }
 }
 
-// ENC1 (encoder 0): base-screen list navigation, only when no menu is open
+// ENC1 (encoder 0): base-screen list navigation when in PLAYER_SELECT, or
+// player number selection during bank/sample navigation (BANK_SELECT /
+// SAMPLE_SELECT). In the Players menu, Enc1 selects the player number (turn)
+// and locks/unlocks it (press, handled in lcdml_menu_control).
 void UiContext::onBaseEncoder(long value) {
-  if (inMenu_ || navState_ != NAV_PLAYER_SELECT)
+  if (inMenu_) {
+    // In the Players menu (ids 3-13): Enc1 selects the player number.
+    uint8_t funcId = LCDML.FUNC_getID();
+    if (funcId != _LCDML_NO_FUNC && funcId >= 3 && funcId <= 13) {
+      if (appState().playerIndex != value) {
+        appState().playerIndex = constrain(value, 0, 7);
+        NervousSuperMother::getInstance()->updateEncodeursValue(0, appState().playerIndex);
+        UI_menuRefreshHardwareParameter(funcId);
+      }
+    }
     return;
+  }
 
-  long diff = wrapDiff(value, previousMenuEncoder0, BASE_LIST_MAX);
-  // TEMP DIAG: is the base-list index advancing when the encoder turns?
-  Serial.print("BASE v=");
-  Serial.print(value);
-  Serial.print(" prev=");
-  Serial.print(previousMenuEncoder0);
-  Serial.print(" diff=");
-  Serial.print(diff);
-  Serial.print(" idx=");
-  Serial.println(baseListIndex_);
-  if (diff != 0) {
-    setBaseListIndex(constrain(baseListIndex_ + (diff > 0 ? 1 : -1), 0, BASE_LIST_MAX));
-    previousMenuEncoder0 = value;
-    idle_render();
+  if (navState_ == NAV_PLAYER_SELECT) {
+    long diff = wrapDiff(value, previousMenuEncoder0, BASE_LIST_MAX);
+    if (diff != 0) {
+      setBaseListIndex(constrain(baseListIndex_ + (diff > 0 ? 1 : -1), 0, BASE_LIST_MAX));
+      previousMenuEncoder0 = value;
+    }
+  } else if (navState_ == NAV_BANK_SELECT || navState_ == NAV_SAMPLE_SELECT) {
+    // Select the player number that will receive the loaded sample.
+    if (appState().playerIndex != value) {
+      appState().playerIndex = constrain(value, 0, 7);
+    }
   }
 }
 
@@ -209,16 +227,13 @@ void UiContext::onMenuEncoder(long value) {
 
   switch (navState_) {
   case NAV_PLAYER_SELECT:
-    if (appState().playerIndex != value) {
-      appState().playerIndex = constrain(value, 0, 7);
-      idle_render();
-    }
+    // ENC2 no longer selects the player here — ENC1 handles player selection
+    // in onBaseEncoder() during bank/sample navigation.
     break;
   case NAV_BANK_SELECT:
     if (banks().totalDirectories > 0 && appState().numDirectory != value) {
       appState().numDirectory = constrain(value, 0, banks().totalDirectories - 1);
       appState().numFile = 0;
-      idle_render();
     }
     break;
   case NAV_SAMPLE_SELECT:
@@ -226,7 +241,6 @@ void UiContext::onMenuEncoder(long value) {
         appState().numFile != value) {
       appState().numFile =
         constrain(value, 0, banks().directoriesList[appState().numDirectory].numberFile - 1);
-      idle_render();
     }
     break;
   }
@@ -261,7 +275,6 @@ void UiContext::onNavShortPress() {
     // Stay in SAMPLE_SELECT - bank and player remain locked
     break;
   }
-  idle_render();
 }
 
 // Double press: back one nav level (SAMPLE -> BANK -> PLAYER)
@@ -281,7 +294,6 @@ void UiContext::onNavDoublePress() {
   default:
     break;
   }
-  idle_render();
 }
 
 // Long press: unlock the player and return to PLAYER_SELECT from any state
@@ -291,7 +303,6 @@ void UiContext::onNavLongPress() {
     setNavState(NAV_PLAYER_SELECT);
     applyEncoderContract();
     previousMenuEncoder0 = baseListIndex_;
-    idle_render();
   }
 }
 
@@ -320,12 +331,9 @@ static void menuButton0Pressed(byte inputIndex) {
   pendingButtonPressAt[0] = millis();
 }
 
-// ENC1_SW double press inside a menu: same as single press (back to base)
+// ENC1_SW double press: reserved — ENC1 button is player lock/unlock only.
 static void menuButton0DoublePressed(byte inputIndex) {
   pendingButtonPress[0] = false;
-  if (ui().inMenu()) {
-    ui().exitToBase();
-  }
 }
 
 static void menuButton1Pressed(byte inputIndex) {
@@ -379,12 +387,11 @@ void lcdml_menu_control(void) {
 
     pendingButtonPress[button] = false;
     if (button == 0) {
-      // ENC1_SW: enter highlighted base item / back to base from inside a menu
-      if (ui().inMenu()) {
-        ui().exitToBase();
-      } else {
-        ui().onBaseActivate();
-      }
+      // ENC1_SW: player number lock/unlock only. Turning ENC1 selects the
+      // player; pressing ENC1 toggles the lock on that player. ENC1 button is
+      // never used to exit menus or activate base-list items (those are ENC2's
+      // domain).
+      ui().togglePlayerLock();
     } else if (ui().inMenu()) {
       // ENC2_SW: enter item / confirm inside menus
       LCDML.BT_enter();

@@ -29,8 +29,8 @@
 // ============================================================
 
 AudioControlSGTL5000 sgtl5000_1;
-AudioOutputI2S i2s1;            // Main stereo output (I2S1 / codec)
-AudioInputI2S i2s2;             // Line input (I2S2)
+AudioOutputI2S i2s1; // Main stereo output (I2S1 / codec)
+AudioInputI2S i2s2;  // Line input (I2S2)
 
 // Master mixers — combine four buses:
 //   channel 0: sample player (main_amplifier_L/R)
@@ -56,7 +56,7 @@ AudioAnalyzePeak peak_R;
 // mixers, then routes the master mixers to the I2S codec.
 // ============================================================
 
-// --- Effects output side: effectMix -> masterMix (channel 1) ---
+// --- Effects output side: effectMix -> masterMix (channel 3) ---
 AudioConnection effectMix_to_masterMix_L(effectMixL, 0, masterMixL, 3);
 AudioConnection effectMix_to_masterMix_R(effectMixR, 0, masterMixR, 3);
 AudioConnection i2s2_to_input_amplifier_L(i2s2, 0, masterMixL, 1);

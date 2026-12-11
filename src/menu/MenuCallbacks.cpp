@@ -4,9 +4,10 @@
 #include "Settings.h"
 #include "SharedTypes.h"
 #include "UiContext.h"
+#include "clip_spinner.h"
 #include "custom-objects/play_clip.h"
+#include "display_utils.h"
 #include "custom-objects/record_clip.h"
-#include "idle_render.h"
 #include "menu/MenuInit.h"
 #include <Arduino.h>
 #include <Audio.h>
@@ -22,14 +23,11 @@ extern LCDMenuLib2 LCDML;
 extern midi::MidiInterface<midi::SerialMIDI<HardwareSerial>> MIDI;
 
 static void setMenuEncoder0(long maxValue, long value) {
+  // Program encoder 0 (ENC1) only. ENC2 (encoder 1) is dedicated to menu
+  // navigation and parameter value editing; it is never slaved to ENC1's
+  // list-cursor domain.
   NervousSuperMother::getInstance()->updateEncodeursMaxValue(0, maxValue);
   NervousSuperMother::getInstance()->updateEncodeursValue(0, value);
-  // Inside menus ENC2 (encoder 1) is the editing encoder, so mirror the
-  // programmed range/value onto it (ENC1 is base-list nav only)
-  if (ui().inMenu()) {
-    NervousSuperMother::getInstance()->updateEncodeursMaxValue(1, maxValue);
-    NervousSuperMother::getInstance()->updateEncodeursValue(1, value);
-  }
   appState().enc0Val = value;
 }
 
@@ -256,10 +254,8 @@ static bool readPatchPlayerData(const char *patchPath, PatchPlayerData playerDat
 
     // Parse remaining 7 players
     for (byte player = 1; player < 8; player++) {
-      if (!patchFile.available()) {
-        patchFile.close();
-        return false;
-      }
+      if (!patchFile.available())
+        break; // Truncated patch: the remaining players keep their defaults.
       String line = patchFile.readStringUntil('\n');
       line.trim();
 
@@ -331,10 +327,8 @@ static bool readPatchPlayerData(const char *patchPath, PatchPlayerData playerDat
     playerData[0].sampleEnd = 100;
 
     for (byte player = 1; player < 8; player++) {
-      if (!patchFile.available()) {
-        patchFile.close();
-        return false;
-      }
+      if (!patchFile.available())
+        break; // Truncated patch: the remaining players keep their defaults.
       String line = patchFile.readStringUntil('\n');
       line.trim();
       snprintf(playerData[player].samplePath, sizeof(playerData[player].samplePath), "%s",

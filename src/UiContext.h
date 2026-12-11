@@ -45,44 +45,93 @@ struct UiContract {
 };
 
 // The ONE derivation of "what do the encoders do on this screen" — previously
-// written out four times across idle_render.h and MenuInit.cpp.
+// written out across clip_spinner.h and MenuInit.cpp.
+// `functionId` is the LCDML function id of the open menu element (0 when none
+// is active, e.g. the root menu page).
 inline UiContract deriveUiContract(bool inMenu, uint8_t activePageId, bool pageHasPlayer,
-                                   IdleNavState navState) {
+                                   IdleNavState navState, uint8_t functionId = 0) {
   if (inMenu) {
+    if (functionId >= 3 && functionId <= 13) {
+      // Players menu (ids 3-13): ENC1 selects/locks the player number (0-7).
+      if (pageHasPlayer)
+        // Player parameter pages: ENC2 edits the open parameter value.
+        return {ENC_ROLE_PLAYER, ENC_ROLE_PAGE_VALUE};
+      // Players base page: ENC2 has no dedicated role here.
+      return {ENC_ROLE_PLAYER, ENC_ROLE_NONE};
+    }
     if (activePageId == 0)
       return {ENC_ROLE_NONE, ENC_ROLE_MENU_NAV};
     if (pageHasPlayer)
-      return {ENC_ROLE_NONE, ENC_ROLE_PLAYER};
+      return {ENC_ROLE_PLAYER, ENC_ROLE_PAGE_VALUE};
     return {ENC_ROLE_NONE, ENC_ROLE_PAGE_VALUE};
   }
   switch (navState) {
   case NAV_BANK_SELECT:
-    return {ENC_ROLE_NONE, ENC_ROLE_BANK};
+    // ENC1 selects the player number, ENC2 selects the bank (folder)
+    return {ENC_ROLE_PLAYER, ENC_ROLE_BANK};
   case NAV_SAMPLE_SELECT:
-    return {ENC_ROLE_NONE, ENC_ROLE_SAMPLE};
+    // ENC1 selects the player number, ENC2 selects the sample
+    return {ENC_ROLE_PLAYER, ENC_ROLE_SAMPLE};
   case NAV_PLAYER_SELECT:
   default:
-    return {ENC_ROLE_BASE_LIST, ENC_ROLE_PLAYER};
+    // ENC1 navigates the base list; ENC2 is unused here (player selection
+    // happens in the bank/sample states via ENC1)
+    return {ENC_ROLE_BASE_LIST, ENC_ROLE_NONE};
   }
 }
+
+// Forward declared here so the inline UiContext::contract() can call it;
+// defined below the class (polls LCDML).
+uint8_t uiFunctionId();
 
 class UiContext {
 public:
   // ---- screen identity (owned here, not in appState) ----
-  bool inMenu() const { return inMenu_; }
-  uint8_t activePageId() const { return activePageId_; }
-  IdleNavState navState() const { return navState_; }
-  uint8_t baseListIndex() const { return baseListIndex_; }
+  bool inMenu() const {
+    return inMenu_;
+  }
+  uint8_t activePageId() const {
+    return activePageId_;
+  }
+  IdleNavState navState() const {
+    return navState_;
+  }
+  uint8_t baseListIndex() const {
+    return baseListIndex_;
+  }
 
-  void setInMenu(bool active) { inMenu_ = active; }
-  void setActivePage(uint8_t pageId) { activePageId_ = pageId; }
-  void setNavState(IdleNavState state) { navState_ = state; }
-  void setBaseListIndex(uint8_t index) { baseListIndex_ = index; }
+  void setInMenu(bool active) {
+    inMenu_ = active;
+  }
+  void setActivePage(uint8_t pageId) {
+    activePageId_ = pageId;
+  }
+  void setNavState(IdleNavState state) {
+    navState_ = state;
+  }
+  void setBaseListIndex(uint8_t index) {
+    baseListIndex_ = index;
+  }
 
   // ---- derived contract ----
-  bool activePageHasPlayer() const { return paramHasPlayerPage(activePageId_); }
+  bool activePageHasPlayer() const {
+    return paramHasPlayerPage(activePageId_);
+  }
+  bool isPlayerLocked() const {
+    return playerLocked_;
+  }
+  void lockPlayer() {
+    playerLocked_ = true;
+  }
+  void unlockPlayer() {
+    playerLocked_ = false;
+  }
+  void togglePlayerLock() {
+    playerLocked_ = !playerLocked_;
+  }
   UiContract contract() const {
-    return deriveUiContract(inMenu_, activePageId_, activePageHasPlayer(), navState_);
+    return deriveUiContract(inMenu_, activePageId_, activePageHasPlayer(), navState_,
+                            uiFunctionId());
   }
 
   // ---- wiring (UiContext.cpp) ----
@@ -101,11 +150,10 @@ private:
   uint8_t activePageId_ = 0; // 0 = no parameter page open (base / submenu)
   IdleNavState navState_ = NAV_PLAYER_SELECT;
   uint8_t baseListIndex_ = 0;
+  bool playerLocked_ = false; // player locked in the Players menu
 };
 
-// The currently open LCDML function id (0 / _LCDML_NO_FUNC when none).
-// Implemented in UiContext.cpp — the single point of contact with the menu
-// framework; callers use this instead of polling LCDML themselves.
+// Forward declared so UiContext::contract() can call it; defined below the class.
 uint8_t uiFunctionId();
 
 inline UiContext &ui() {

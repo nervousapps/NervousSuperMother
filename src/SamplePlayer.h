@@ -5,12 +5,13 @@
 #include "Arduino.h"
 #include "AudioConnections.h"
 #include "BankManager.h"
+#include "GainSmoother.h"
 #include "Parameters.h"
 #include "Settings.h"
 #include "SharedTypes.h"
+#include "clip_spinner.h"
 #include "custom-objects/wav_clip_loader.h"
 #include "display_utils.h"
-#include "idle_render.h"
 #include "main_utils.h"
 #include <ArduinoJson.h>
 #include <NervousSuperMother.h>
@@ -40,12 +41,16 @@ void applyPan(byte playerIndex, float pan) {
   AudioMixer4 &leftMixer = usesExtraMix ? samplemixExtraL : samplemixL;
   AudioMixer4 &rightMixer = usesExtraMix ? samplemixExtraR : samplemixR;
   float panValue = settings.getPlayerPan(playerIndex);
-  leftMixer.gain(mixerChannel, 0.5f * (1.0f - panValue));
-  rightMixer.gain(mixerChannel, 0.5f * panValue);
+  GainSmoother::setMix(leftMixer, mixerChannel, 0.5f * (1.0f - panValue));
+  GainSmoother::setMix(rightMixer, mixerChannel, 0.5f * panValue);
 }
 
-// Per-player amplifier gain (default 5), restored on player select, persisted per player
+// Per-player amplifier gain is 0..1 (playerVolume 0-100 / 100); the mix
+// headroom lives on sp_postmix_amp so 4 summed players can't hard-clip.
 // (playerVolume, playerLoop removed - use settings.getPlayerVolume()/settings.getPlayerPan())
+
+// Defined below; declared here so a failed load can resume the patch chain.
+void loadNextPatchSample();
 
 void load_sd_sample(long clipIndex) {
   appState().loadingClipIndex = clipIndex;
@@ -58,6 +63,13 @@ void load_sd_sample(long clipIndex) {
   if (!started) {
     NervousSuperMother::getInstance()->updateLine(1, "! File not found  !");
     NervousSuperMother::getInstance()->refreshDisplay(true);
+    // A failed load must not stay latched: loadingClipIndex gates every later
+    // load (UI_func_patch_load skips while it is >= 0) and updateLoadingAnimation()
+    // early-returns on !loadingAnimation.active, so leaving it set wedges the
+    // loader until reboot. A patch load resumes with the next player.
+    appState().loadingClipIndex = -1;
+    if (appState().patchSampleLoadActive)
+      loadNextPatchSample();
     return;
   }
   // Initialize non-blocking loading animation
@@ -85,34 +97,19 @@ void loadNextPatchSample() {
   memset(appState().patchSamplePaths, 0, sizeof(appState().patchSamplePaths));
 }
 
-void loadPlayerPatchSamples(const char *const samplePaths[8],
-                            const PatchPlayerData *patchData) {
-  memset(appState().patchSamplePaths, 0, sizeof(appState().patchSamplePaths));
-}
-
-void loadPlayerPatchSamples(const char *const samplePaths[8], const void *playerData) {
-  // Cast to our patch data structure (defined in MenuCallbacks.cpp)
-  // We need to match the layout: samplePath[100], volume, pan, speed, loopStart, loopEnd,
-  // loopXFade, loopEnabled, cvEnabled, fxSend, sampleStart, sampleEnd
-  struct PatchPlayerData {
-    char samplePath[100];
-    int volume;
-    int pan;
-    int speed;
-    int loopStart;
-    int loopEnd;
-    int loopXFade;
-    bool loopEnabled;
-    bool cvEnabled;
-    int fxSend;
-    int sampleStart;
-    int sampleEnd;
-  };
-
-  const PatchPlayerData *patchData = static_cast<const PatchPlayerData *>(playerData);
-
+// One definition, typed through the shared PatchPlayerData (SharedTypes.h).
+// A patch is a full snapshot of the player bank, so a player with no path in
+// the patch means "no sample" — stop it and drop its path.
+void loadPlayerPatchSamples(const char *const samplePaths[8], const PatchPlayerData *patchData) {
   memset(appState().patchSamplePaths, 0, sizeof(appState().patchSamplePaths));
   for (byte playerIndex = 0; playerIndex < NB_PLAYERS; playerIndex++) {
+    // Stop and clear first: players absent from the patch must not keep a
+    // previously loaded clip (or a stale path the SD players 4-7 would replay).
+    AudioPlayClip *clip = clipForPlayer(playerIndex);
+    if (clip)
+      clip->stop();
+    banks().editableBank[playerIndex][0] = '\0';
+
     if (samplePaths[playerIndex][0] == '\0')
       continue;
 
@@ -139,8 +136,7 @@ void loadPlayerPatchSamples(const char *const samplePaths[8], const void *player
 
       // Clip parameters: apply immediately if a clip is already loaded;
       // otherwise the async loading path applies them after the load.
-      AudioPlayClip *existingClip = clipForPlayer(playerIndex);
-      if (existingClip && existingClip->getClipLength() > 0) {
+      if (clip && clip->getClipLength() > 0) {
         paramApply(PARAM_SAMPLE_START, playerIndex, data.sampleStart / 100.0f);
         paramApply(PARAM_SAMPLE_END, playerIndex, data.sampleEnd / 100.0f);
         paramApply(PARAM_LOOP_START, playerIndex, data.loopStart / 100.0f);
@@ -157,7 +153,6 @@ void loadPlayerPatchSamples(const char *const samplePaths[8], const void *player
       appState().patchLoopEnd[playerIndex] = data.loopEnd / 100.0f;
       appState().patchLoopXFade[playerIndex] = data.loopXFade / 100.0f;
       appState().patchLoopEnabled[playerIndex] = data.loopEnabled;
-      appState().patchCvEnabled[playerIndex] = data.cvEnabled;
     }
   }
 
@@ -262,13 +257,24 @@ void initSpHandlers() {
   usbMIDI.begin();
 }
 
+// Make-up gain after the 4-channel sample mixers. With per-player gain
+// 0..1 and pan <= 0.5 per side, one player at full volume reaches ~full
+// scale; summing several loud players can still clip, so keep this modest.
+#define SP_POSTMIX_GAIN 2.0f
+
 /** Setup sample player audio objects */
 void setupSampleplayer() {
   // Initialize player volumes and pan
   for (int i = 0; i < 8; i++) {
-    amplifiers[i].gain(settings.getPlayerVolume(i) / 10.0f);
+    GainSmoother::setAmp(amplifiers[i], settings.getPlayerVolume(i) / 100.0f);
     applyPan(i, settings.getPlayerPan(i));
   }
+  // Post-mix make-up gain (sp_postmix_amp was left at unity by mistake before)
+  sp_postmix_amp_L.gain(SP_POSTMIX_GAIN);
+  sp_postmix_amp_R.gain(SP_POSTMIX_GAIN);
+  // Explicit unity on the player bus amps (was relying on the constructor default)
+  main_amplifier_L.gain(1.0f);
+  main_amplifier_R.gain(1.0f);
   playclip1.setSpeed(settings.getSpeedMin1());
   playclip2.setSpeed(settings.getSpeedMin2());
 

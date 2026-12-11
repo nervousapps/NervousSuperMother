@@ -19,10 +19,6 @@
 static byte VERTICAL_FILL_0[8] = {B00000, B00000, B00000, B00000, B00000, B00000, B00000, B00000};
 static byte VERTICAL_FILL_6[8] = {B00000, B00000, B11111, B11111, B11111, B11111, B11111, B11111};
 
-// Horizontal scrollbar characters (2 slots: track + thumb)
-// Slot 2 = track (horizontal bars at top and bottom), Slot 3 = thumb (track + vertical bar at center)
-static byte HSCROLL_TRACK[8] = {B11111, B00000, B00000, B00000, B00000, B00000, B00000, B11111};
-
 class DisplayDriver {
 public:
   using CustomDisplayRefresh = void (*)();

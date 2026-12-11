@@ -15,12 +15,12 @@ MIDI_CREATE_DEFAULT_INSTANCE();
 // clang-format off
 #include "SamplePlayer.h"
 #include "Settings.h"
+#include "GainSmoother.h"
 #include "menu/MenuInit.h"
 #include "ControlMap.h"
 #include "EffectsProcessor.h"
 #include "display_utils.h"
 #include "UiContext.h"
-#include "idle_render.h"
 #include "AppState.h"
 #include "BankManager.h"
 // clang-format on
@@ -29,16 +29,12 @@ MIDI_CREATE_DEFAULT_INSTANCE();
 uint8_t g_leftPeak = 0;
 uint8_t g_rightPeak = 0;
 
-// Display refresh: the idle overlay (scrollbar, player number) plus the
-// always-on peak meter. There is no parameter overlay and no play indicator.
+// Display refresh: the always-on peak meter. There is no idle screen,
+// no parameter overlay and no play indicator.
 void renderDisplayOverlay() {
-  if (!ui().inMenu()) {
-    renderIdleOverlay();
-  }
-
   // Peak meter is ALWAYS displayed at the right end (cols 18 = L, 19 = R),
-  // in idle and menus alike. It owns CGRAM slots 4-7, so scrollbars
-  // (slots 0,1) and menu bars (slots 2,3) never clobber its glyphs.
+  // in idle and menus alike. It owns CGRAM slots 4-7, so menu bars
+  // (slots 2,3) never clobber its glyphs.
   drawDualPeakMeter(g_leftPeak, g_rightPeak);
 }
 
@@ -76,6 +72,11 @@ void notifyHardwareParameter(int menuFunctionId, long encoderValue, int hardware
 // previousVolume stores the NORMALIZED volume (0.0-1.0), not raw ADC
 float previousVolume = -1.0f; // -1 = uninitialized
 
+// Master-volume EEPROM save is debounced: the pot moves continuously and
+// settings.save() on every tick wears the EEPROM (100k erase cycles).
+elapsedMillis volSaveTimer;
+bool volSavePending = false;
+
 void onVolChange(float value) {
   if (value > 0) {
     value = value + 512;
@@ -90,13 +91,15 @@ void onVolChange(float value) {
   previousVolume = volume;
   settings.setMasterVolume(volume);
 
-  // dacVolume(): 0.0 = mute, 1.0 = 0dB (max) — direct mapping
+  // dacVolume(): 0.0 = mute, 1.0 = 0dB (max) — direct mapping.
+  // dacVolumeRamp() (enabled in setup) makes the codec ramp these steps.
   sgtl5000_1.dacVolume(volume);
 
   // Keep output chain at unity
   input_amplifier_L.gain(1.0f);
   input_amplifier_R.gain(1.0f);
-  settings.save();
+  volSavePending = true; // persisted from loop() once the pot settles
+  volSaveTimer = 0;
 }
 
 /**
@@ -109,10 +112,10 @@ void applySettingsToAudio() {
     applyPan(i, settings.getPlayerPan(i));
   }
 
-  // Player volume
+  // Player volume (per-player gain 0..1; headroom is on sp_postmix_amp)
   for (int i = 0; i < 8; i++) {
     settings.setPlayerVolume(i, settings.getPlayerVolume(i)); // no-op store, ensures sync
-    amplifiers[i].gain(settings.getPlayerVolume(i) / 10.0f);
+    GainSmoother::setAmp(amplifiers[i], settings.getPlayerVolume(i) / 100.0f);
   }
 
   // Speed floor
@@ -175,9 +178,16 @@ void setup() {
   // Attenuate line input ADC for hot signals (Eurorack ~10Vpp).
   // lineInLevel 0=3.16Vpp ... 15=0.24Vpp. Level 4 = ~1.58Vpp.
   sgtl5000_1.lineInLevel(4, 4);
+  // ADC high-pass filter: blocks DC from the input, which would otherwise
+  // build up in the reverb comb filters (DC gain ~1/(1-feedback)) and
+  // appear as an offset at the output.
+  sgtl5000_1.adcHighPassFilterEnable();
+  // Ramp DAC volume register changes in hardware (0.5 dB steps) so master
+  // volume moves don't click.
+  sgtl5000_1.dacVolumeRamp();
   sgtl5000_1.audioPreProcessorEnable();
   sgtl5000_1.audioPostProcessorEnable();
-  // Disabled: surroundSoundEnable() and enhanceBassEnable() add gain that can clip external inputs
+  // Kept enabled by decision: surround/bass processing stays on the codec.
   sgtl5000_1.surroundSoundEnable();
   sgtl5000_1.enhanceBassEnable();
 
@@ -191,24 +201,107 @@ void setup() {
   MIDI.begin((byte)settings.getMidiChannel());
   usbMIDI.begin();
 
-  lcd.setCursor(0, 0);
-  lcd.print("! NervouSuperSynth !");
-
   setupSampleplayer();
 
   setupEffectsProcessor();
 
-  // Boot animation: value bar through the display covenant
-  for (int i = 0; i <= 100; i++) {
-    drawValueBar((byte)i);
-    delay(1);
+  // Boot animation:
+  //   - "Nervous" snakes letter by letter from the right edge of line 2,
+  //     marches left across line 2 until it reaches the left edge.
+  //   - Then "Nervous" rebuilds on line 1 from col 0 going right (one letter
+  //     per frame).
+  //   - "SuperSampler" snakes letter by letter from the right edge of line 2,
+  //     marches left until centered on line 2, then stops there (never line 1).
+  {
+    LcdWriter &out = lcdOut();
+    const char *nervous = "Nervous";    //  7 chars
+    const char *super   = "SuperSampler"; // 12 chars -> centered at col 4
+    const byte N_LEN = 7;
+    const byte S_LEN = 12;
+    const byte C2 = 4; // (20 - 12) / 2
+
+    lcd.clear();
+
+    // ---- Phase 1: "Nervous" snakes right->left on line 2, head ('N') to col 0 ----
+    char line2[20];
+    for (int c = 0; c < 20; c++)
+      line2[c] = ' ';
+
+    int nNext = 0;
+    int nHead = 20; // off-screen right
+    while (nHead > 0) {
+      for (int c = 0; c < 19; c++)
+        line2[c] = line2[c + 1];
+      line2[19] = ' ';
+      if (nNext < N_LEN) {
+        line2[19] = nervous[nNext];
+        nNext++;
+      }
+      nHead = 20;
+      for (int c = 0; c < 20; c++)
+        if (line2[c] == 'N') {
+          nHead = c;
+          break;
+        }
+      for (int c = 0; c < 20; c++)
+        out.writeChar(1, c, line2[c]);
+      delay(120);
+    }
+
+    // ---- Phase 2: "Nervous" rebuilds on line 1 from col 0 going right ----
+    for (int c = 0; c < 20; c++)
+      out.writeChar(1, c, ' '); // clear line 2
+
+    char line1[20];
+    for (int c = 0; c < 20; c++)
+      line1[c] = ' ';
+
+    int l1 = 0;
+    while (l1 < N_LEN) {
+      line1[l1] = nervous[l1];
+      for (int c = 0; c < 20; c++)
+        out.writeChar(0, c, line1[c]);
+      l1++;
+      delay(120);
+    }
+
+    // ---- Phase 3: "SuperSampler" snakes right->left on line 2, stops centered ----
+    char sLine[20];
+    for (int c = 0; c < 20; c++)
+      sLine[c] = ' ';
+
+    int sNext = 0;
+    int sHead = 20; // off-screen right
+    while (sHead > C2) {
+      for (int c = 0; c < 19; c++)
+        sLine[c] = sLine[c + 1];
+      sLine[19] = ' ';
+      if (sNext < S_LEN) {
+        sLine[19] = super[sNext];
+        sNext++;
+      }
+      sHead = 20;
+      for (int c = 0; c < 20; c++)
+        if (sLine[c] == 'S') {
+          sHead = c;
+          break;
+        }
+      for (int c = 0; c < 20; c++)
+        out.writeChar(1, c, sLine[c]);
+      delay(120);
+    }
+
+    delay(1000);
   }
 
   initLCDMenu();
   NervousSuperMother::getInstance()->setCustomDisplayRefresh(renderDisplayOverlay);
 
-  // Draw the base screen (list + idle nav state machine)
-  idle_render();
+  // Show the menu directly after the boot animation: no button press is
+  // required to bring it up. Menu id 3 ("Players") is the canonical first
+  // screen — it is the same target entered by pressing ENC1_SW on the "Players"
+  // base item (UiContext::onBaseActivate).
+  ui().openMenu(3);
 
   // Control map dispatchers: every mux channel, switch, trigger and CV is
   // routed through the persisted map (see ControlMap.h). Dispatchers read
@@ -244,6 +337,15 @@ void loop() {
       g_rightPeak = peak_R.read() * 100.0;
     }
     fps = 0;
+  }
+
+  // Ramp all smoothed gains toward their targets (anti-zipper)
+  GainSmoother::tick();
+
+  // Debounced master-volume EEPROM save
+  if (volSavePending && volSaveTimer > 800) {
+    settings.save();
+    volSavePending = false;
   }
 
   updateLoadingAnimation();

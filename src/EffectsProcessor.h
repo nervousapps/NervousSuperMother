@@ -2,6 +2,7 @@
 #define EFFECTS_PROCESSOR_H
 
 #include "AudioConnections.h"
+#include "GainSmoother.h"
 #include <Arduino.h>
 #include <Audio.h>
 #include <NervousSuperMother.h>
@@ -29,7 +30,7 @@ NervousSuperMother *const fxDevice = NervousSuperMother::getInstance();
 #define REVERB_DAMPING_DEFAULT 0.5f
 
 #define LEVEL_MIN 0.0f
-#define LEVEL_MAX 2.0f
+#define LEVEL_MAX 1.0f // dry levels clamped to unity: masterMix sums ch0..ch3, >1 clips
 #define LEVEL_DEFAULT 0.5f
 
 #define INPUT_GAIN_MAX 5.0f
@@ -49,8 +50,8 @@ void applyReverbTime(float value) {
 
 void applyReverbLevel(float value) {
   settings.setFxReverbLevel(value);
-  fxReverb_amplifier_L.gain(value);
-  fxReverb_amplifier_R.gain(value);
+  GainSmoother::setAmp(fxReverb_amplifier_L, value);
+  GainSmoother::setAmp(fxReverb_amplifier_R, value);
 }
 
 void applyReverbDamping(float value) {
@@ -60,38 +61,44 @@ void applyReverbDamping(float value) {
 
 void applySend(float value) {
   settings.setPlayerToFxSend(constrain(value, 0.0f, 1.0f));
-  effectInputMixL.gain(1, settings.getPlayerToFxSend());
-  effectInputMixR.gain(1, settings.getPlayerToFxSend());
+  // Player send is tapped pre-volume: ch1 = EXTMEM clips, ch3 = SD players.
+  GainSmoother::setMix(effectInputMixL, 1, settings.getPlayerToFxSend());
+  GainSmoother::setMix(effectInputMixR, 1, settings.getPlayerToFxSend());
+  GainSmoother::setMix(effectInputMixL, 3, settings.getPlayerToFxSend());
+  GainSmoother::setMix(effectInputMixR, 3, settings.getPlayerToFxSend());
 }
 
 void applyInputGain(float value) {
+  // Dry i2s2 level (masterMix ch1) is owned solely by applyI2s2Volume.
+  // Input gain lives on the dedicated i2s2_fx_preamp feeding only the FX
+  // path, so it can never clobber the dry level (last write wins there).
   settings.setFxInputGain(constrain(value, 0.0f, 5.0f));
-  masterMixL.gain(1, settings.getFxInputGain());
-  masterMixR.gain(1, settings.getFxInputGain());
+  GainSmoother::setAmp(i2s2_fx_preamp_L, settings.getFxInputGain());
+  GainSmoother::setAmp(i2s2_fx_preamp_R, settings.getFxInputGain());
 }
 
 void applyI2s2Volume(float value) {
   settings.setI2s2Volume(constrain(value, 0.0f, LEVEL_MAX));
-  masterMixL.gain(1, settings.getI2s2Volume());
-  masterMixR.gain(1, settings.getI2s2Volume());
+  GainSmoother::setMix(masterMixL, 1, settings.getI2s2Volume());
+  GainSmoother::setMix(masterMixR, 1, settings.getI2s2Volume());
 }
 
 void applyI2s2FxSend(float value) {
   settings.setI2s2FxSend(constrain(value, 0.0f, 1.0f));
-  effectInputMixL.gain(0, settings.getI2s2FxSend());
-  effectInputMixR.gain(0, settings.getI2s2FxSend());
+  GainSmoother::setMix(effectInputMixL, 0, settings.getI2s2FxSend());
+  GainSmoother::setMix(effectInputMixR, 0, settings.getI2s2FxSend());
 }
 
 void applyUsbVolume(float value) {
   settings.setUsbVolume(constrain(value, 0.0f, LEVEL_MAX));
-  masterMixL.gain(2, settings.getUsbVolume());
-  masterMixR.gain(2, settings.getUsbVolume());
+  GainSmoother::setMix(masterMixL, 2, settings.getUsbVolume());
+  GainSmoother::setMix(masterMixR, 2, settings.getUsbVolume());
 }
 
 void applyUsbFxSend(float value) {
   settings.setUsbFxSend(constrain(value, 0.0f, 1.0f));
-  effectInputMixL.gain(2, settings.getUsbFxSend());
-  effectInputMixR.gain(2, settings.getUsbFxSend());
+  GainSmoother::setMix(effectInputMixL, 2, settings.getUsbFxSend());
+  GainSmoother::setMix(effectInputMixR, 2, settings.getUsbFxSend());
 }
 
 // ============================================================
@@ -110,15 +117,22 @@ void initFxAudioObjects() {
   effectMixR.gain(0, 1.0f);
 
   // Initialize effect input mixer (sums i2s2 + sample player + usb)
-  //   channel 0: i2s2 line input (FX send)
-  //   channel 1: sample player send
+  //   channel 0: i2s2 line input via preamp (FX send)
+  //   channel 1: EXTMEM clip send (pre-volume tap)
   //   channel 2: usb input (FX send)
+  //   channel 3: SD player send (pre-volume tap)
   effectInputMixL.gain(0, settings.getI2s2FxSend());     // i2s2 FX send
-  effectInputMixL.gain(1, settings.getPlayerToFxSend()); // sample player send
+  effectInputMixL.gain(1, settings.getPlayerToFxSend()); // EXTMEM clip send
   effectInputMixL.gain(2, settings.getUsbFxSend());      // usb FX send
+  effectInputMixL.gain(3, settings.getPlayerToFxSend()); // SD player send
   effectInputMixR.gain(0, settings.getI2s2FxSend());
   effectInputMixR.gain(1, settings.getPlayerToFxSend());
   effectInputMixR.gain(2, settings.getUsbFxSend());
+  effectInputMixR.gain(3, settings.getPlayerToFxSend());
+
+  // i2s2 FX preamp (fxInputGain 0..5) — separate from the dry path
+  i2s2_fx_preamp_L.gain(settings.getFxInputGain());
+  i2s2_fx_preamp_R.gain(settings.getFxInputGain());
 
   // Initialize master mixers via apply functions (single source of truth)
   //   channel 0: sample player passthrough (1.0 = full level)
@@ -132,8 +146,8 @@ void initFxAudioObjects() {
   applyI2s2Volume(settings.getI2s2Volume());
   applyUsbVolume(settings.getUsbVolume());
 
-  fxReverb_amplifier_L.gain(settings.getFxReverbLevel());
-  fxReverb_amplifier_R.gain(settings.getFxReverbLevel());
+  GainSmoother::setAmp(fxReverb_amplifier_L, settings.getFxReverbLevel());
+  GainSmoother::setAmp(fxReverb_amplifier_R, settings.getFxReverbLevel());
 
   AudioInterrupts();
 }

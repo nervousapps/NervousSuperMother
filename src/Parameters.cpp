@@ -8,6 +8,7 @@
 #include <Arduino.h>
 #include <Audio.h>
 
+#include "GainSmoother.h"
 #include "Parameters.h"
 #include "Settings.h"
 #include "SharedTypes.h"
@@ -59,7 +60,8 @@ void writeVolume(uint8_t player, float normalized) {
   if (v > 100)
     v = 100;
   settings.setPlayerVolume(player, (float)v);
-  amplifiers[player].gain(v / 10.0f);
+  // Per-player gain 0..1 (headroom is on sp_postmix_amp); smoothed to avoid zipper noise
+  GainSmoother::setAmp(amplifiers[player], v / 100.0f);
 }
 
 float readPan(uint8_t player) {

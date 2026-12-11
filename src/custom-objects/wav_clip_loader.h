@@ -64,6 +64,9 @@ public:
     output = reinterpret_cast<int16_t *>(clip);
     outputCapacity = (uint32_t)maxBlocks * AUDIO_BLOCK_SAMPLES;
     phase = 0;
+    lastSample = 0;
+    dcX = 0.0f;
+    dcY = 0.0f;
     outputCount = 0;
     frameBytes = channels * (bitsPerSample / 8);
     carryCount = 0;
@@ -91,20 +94,40 @@ public:
     for (uint16_t offset = 0; offset < completeBytes; offset += frameBytes) {
       int16_t sample;
       if (bitsPerSample == 16) {
-        sample = (int16_t)read16(bytes + offset);
+        int32_t s = (int16_t)read16(bytes + offset);
+        if (channels == 2)
+          s = (s + (int16_t)read16(bytes + offset + 2)) / 2; // stereo -> mono downmix
+        sample = (int16_t)s;
       } else {
-        sample = ((int16_t)bytes[offset] - 128) << 8;
+        int32_t s = (int)bytes[offset] - 128;
+        if (channels == 2)
+          s = (s + ((int)bytes[offset + 1] - 128)) / 2;
+        sample = (int16_t)(s << 8);
       }
 
+      // Resample with linear interpolation between the previous and current
+      // frame (nearest-neighbour aliased when downsampling).
       phase += (uint32_t)AUDIO_SAMPLE_RATE_EXACT;
       while (phase >= sampleRate) {
         if (outputCount >= outputCapacity) {
           finish(true);
           return;
         }
-        output[outputCount++] = sample;
+        float frac = (float)(phase - sampleRate) / (float)AUDIO_SAMPLE_RATE_EXACT;
+        float interp = lastSample + (sample - lastSample) * frac;
+        // One-pole DC block (~7 Hz at 44.1 kHz): keeps DC out of the clip and
+        // out of the reverb comb filters.
+        dcY = interp - dcX + 0.999f * dcY;
+        dcX = interp;
+        int32_t v = (int32_t)dcY;
+        if (v > 32767)
+          v = 32767;
+        if (v < -32768)
+          v = -32768;
+        output[outputCount++] = (int16_t)v;
         phase -= sampleRate;
       }
+      lastSample = sample;
     }
 
     carryCount = availableBytes - completeBytes;
@@ -113,8 +136,12 @@ public:
       finish(carryCount == 0);
   }
 
-  bool isFinished() const { return finished; }
-  bool wasSuccessful() const { return succeeded; }
+  bool isFinished() const {
+    return finished;
+  }
+  bool wasSuccessful() const {
+    return succeeded;
+  }
   uint16_t lengthBlocks() const {
     return (outputCount + AUDIO_BLOCK_SAMPLES - 1) / AUDIO_BLOCK_SAMPLES;
   }
@@ -165,6 +192,9 @@ private:
   uint32_t dataBytesRemaining = 0;
   uint32_t sampleRate = 0;
   uint32_t phase = 0;
+  int16_t lastSample = 0;
+  float dcX = 0.0f;
+  float dcY = 0.0f;
   uint16_t channels = 0;
   uint16_t bitsPerSample = 0;
   uint8_t frameBytes = 0;

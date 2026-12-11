@@ -25,8 +25,8 @@ AudioAmplifier *amplifiers = new AudioAmplifier[NB_PLAYERS];
 AudioAmplifier main_amplifier_L;
 AudioAmplifier main_amplifier_R;
 
-// Given: after the players mixers, when sample-player audio flows to the
-// main amplifiers, then this amplifier applies gain 5.0 (set in initSpAudioObjects).
+// Post-mix sample amplifier. Runs at unity gain (there is no initSpAudioObjects);
+// sample level is set per-player via amplifiers[] and the codec/master volume.
 AudioAmplifier sp_postmix_amp_L;
 AudioAmplifier sp_postmix_amp_R;
 
@@ -74,8 +74,10 @@ AudioConnection extraAmpPatchCord5(amplifiers[6], 0, samplemixExtraR, 2);
 AudioConnection extraAmpPatchCord6(amplifiers[7], 0, samplemixExtraL, 3);
 AudioConnection extraAmpPatchCord7(amplifiers[7], 0, samplemixExtraR, 3);
 
-// Given: sample player mix, when routing to main amplifier, then through post-mix amplifier
-// (gain 5.0).
+// Sample player mix -> post-mix amplifier -> main amplifier.
+// sp_postmix_amp carries the make-up gain (SP_POSTMIX_GAIN, set in
+// setupSampleplayer) so the per-player amps can stay at 0..1 and the
+// 4-channel mixers keep headroom.
 AudioConnection outputpatchCord0(samplemixL, 0, sp_postmix_amp_L, 0);
 AudioConnection outputpatchCord1(samplemixR, 0, sp_postmix_amp_R, 0);
 AudioConnection postmixToMainL(sp_postmix_amp_L, 0, main_amplifier_L, 0);

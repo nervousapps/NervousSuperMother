@@ -21,4 +21,13 @@ void UI_menuRefreshHardwareParameter(uint8_t functionId);
 void UI_func_slides_view(uint8_t param);
 void UI_func_map_edit_control(uint8_t param);
 
+// "Samples" menu function id (see MenuDefinition.h): folder list -> sample
+// list -> load into the player whose number is selected/locked with ENC1.
+static const uint8_t SAMPLE_MENU_ID = 145;
+
+// Samples menu flow. ENC1 (turn) picks the player number, ENC1 press selects
+// (inverts) / deselects it; ENC2 scrolls folders/samples; ENC2 press loads a
+// sample (flashes "X" 3x at the player-number spot if none is selected).
+void UI_func_sample_select(uint8_t param);
+
 #endif

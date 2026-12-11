@@ -206,66 +206,87 @@ void setup() {
   setupEffectsProcessor();
 
   // Boot animation:
-  //   - "Nervous" snakes letter by letter from the right edge of line 2,
-  //     marches left across line 2 until it reaches the left edge.
-  //   - Then "Nervous" rebuilds on line 1 from col 0 going right (one letter
-  //     per frame).
-  //   - "SuperSampler" snakes letter by letter from the right edge of line 2,
-  //     marches left until centered on line 2, then stops there (never line 1).
+  //   - Reversed "Nervous" (s,u,o,v,r,e,N) snakes right->left on line 2,
+  //     entering from the right edge as a block.
+  //   - Each letter, when it reaches col 0 of line 2, lifts to line 1 and
+  //     marches right to a fixed target column so line 1 ends reading
+  //     "Nervous" centered (N at col 6 ... s at col 12).
+  //   - Then "SuperSampler" snakes right->left on line 2 until centered.
   {
     LcdWriter &out = lcdOut();
-    const char *nervous = "Nervous";    //  7 chars
+    const char *rev     = "suovreN";    // reversed "Nervous", arrival order s..N
     const char *super   = "SuperSampler"; // 12 chars -> centered at col 4
     const byte N_LEN = 7;
     const byte S_LEN = 12;
-    const byte C2 = 4; // (20 - 12) / 2
+    const byte C1 = 6; // (20 - 7) / 2   -> N at col 6
+    const byte C2 = 4; // (20 - 12) / 2  -> S at col 4
 
     lcd.clear();
 
-    // ---- Phase 1: "Nervous" snakes right->left on line 2, head ('N') to col 0 ----
     char line2[20];
     for (int c = 0; c < 20; c++)
       line2[c] = ' ';
 
-    int nNext = 0;
-    int nHead = 20; // off-screen right
-    while (nHead > 0) {
+    // Line-1 marchers, arrival order k=0..6 (s..N). s targets col 12, N targets col 6.
+    bool  l1Active[N_LEN] = {false};
+    int   l1Col[N_LEN];
+    int   l1Target[N_LEN];
+    for (int k = 0; k < N_LEN; k++) {
+      l1Col[k] = 0;
+      l1Target[k] = C1 + (N_LEN - 1 - k);
+    }
+    int transferred = 0;
+    int nNext = 0; // next reversed letter to feed at col 19
+
+    // ---- Phase A + conveyor on line 2; letters lift to line 1 at col 0 ----
+    while (true) {
+      // shift line 2 left by one, feed new letter at right edge
       for (int c = 0; c < 19; c++)
         line2[c] = line2[c + 1];
       line2[19] = ' ';
       if (nNext < N_LEN) {
-        line2[19] = nervous[nNext];
+        line2[19] = rev[nNext];
         nNext++;
       }
-      nHead = 20;
-      for (int c = 0; c < 20; c++)
-        if (line2[c] == 'N') {
-          nHead = c;
-          break;
-        }
+
+      // lift the letter sitting at col 0 of line 2 onto line 1
+      if (line2[0] != ' ' && transferred < N_LEN) {
+        int k = transferred; // letters transfer in arrival order s..N
+        line2[0] = ' ';
+        l1Active[k] = true;
+        l1Col[k] = 0;
+        transferred++;
+      }
+
+      // march active line-1 letters one step right toward their target
+      for (int k = 0; k < N_LEN; k++)
+        if (l1Active[k] && l1Col[k] < l1Target[k])
+          l1Col[k]++;
+
+      // render line 2
       for (int c = 0; c < 20; c++)
         out.writeChar(1, c, line2[c]);
-      delay(120);
-    }
 
-    // ---- Phase 2: "Nervous" rebuilds on line 1 from col 0 going right ----
-    for (int c = 0; c < 20; c++)
-      out.writeChar(1, c, ' '); // clear line 2
-
-    char line1[20];
-    for (int c = 0; c < 20; c++)
-      line1[c] = ' ';
-
-    int l1 = 0;
-    while (l1 < N_LEN) {
-      line1[l1] = nervous[l1];
+      // render line 1: clear then place each marcher
       for (int c = 0; c < 20; c++)
-        out.writeChar(0, c, line1[c]);
-      l1++;
+        out.writeChar(0, c, ' ');
+      for (int k = 0; k < N_LEN; k++)
+        if (l1Active[k])
+          out.writeChar(0, l1Col[k], rev[k]);
+
       delay(120);
+
+      // done: every letter transferred, parked at target, and line 2 drained
+      bool done = (transferred == N_LEN);
+      for (int k = 0; k < N_LEN && done; k++)
+        if (l1Active[k] && l1Col[k] < l1Target[k]) done = false;
+      bool line2empty = true;
+      for (int c = 0; c < 20; c++)
+        if (line2[c] != ' ') line2empty = false;
+      if (done && line2empty) break;
     }
 
-    // ---- Phase 3: "SuperSampler" snakes right->left on line 2, stops centered ----
+    // ---- Phase C: "SuperSampler" snakes right->left on line 2, stops centered ----
     char sLine[20];
     for (int c = 0; c < 20; c++)
       sLine[c] = ' ';

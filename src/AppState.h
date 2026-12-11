@@ -17,6 +17,10 @@ public:
   int numDirectory = 0;
   int numFile = 0;
 
+  // Samples menu state: 0 = folder list, 1 = sample list; cursor within it.
+  uint8_t sampleMenuLevel = 0;
+  uint8_t sampleMenuCursor = 0;
+
   // Non-blocking sample loading state
   long loadingClipIndex = -1;
   LoadingAnimation loadingAnimation = {0, 0, false};

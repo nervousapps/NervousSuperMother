@@ -124,9 +124,8 @@ void UiContext::onBaseActivate() {
   case 0:
     openMenu(3); // Players
     break;
-  case 1: // Samples -> bank/sample navigation on the base screen
-    setNavState(NAV_BANK_SELECT);
-    applyEncoderContract();
+  case 1: // Samples -> open the LCDML Samples menu (id 145), like all other menu entries
+    openMenu(SAMPLE_MENU_ID);
     break;
   case 2:
     openMenu(21); // I2S input -> I2S2 volume page
@@ -168,6 +167,13 @@ void UiContext::onBaseEncoder(long value) {
         NervousSuperMother::getInstance()->updateEncodeursValue(0, appState().playerIndex);
         UI_menuRefreshHardwareParameter(funcId);
       }
+    } else if (funcId == SAMPLE_MENU_ID || ui().activePageId() == SAMPLE_MENU_ID) {
+      // Samples menu: turn to pick the player number that receives the sample
+      // (press ENC1 to select/invert it).
+      if (appState().playerIndex != value) {
+        appState().playerIndex = constrain(value, 0, 7);
+        NervousSuperMother::getInstance()->updateEncodeursValue(0, appState().playerIndex);
+      }
     }
     return;
   }
@@ -191,6 +197,22 @@ void UiContext::onBaseEncoder(long value) {
 void UiContext::onMenuEncoder(long value) {
   if (inMenu_) {
     uint8_t functionId = LCDML.FUNC_getID();
+    if (functionId == SAMPLE_MENU_ID) {
+      // Encoder 2 scrolls the folder / sample list cursor in the Samples menu.
+      int count = 0;
+      if (appState().sampleMenuLevel == 0) {
+        count = banks().totalDirectories;
+      } else if (appState().numDirectory >= 0 &&
+                 appState().numDirectory < banks().totalDirectories) {
+        count = banks().directoriesList[appState().numDirectory].numberFile;
+      }
+      if (count > 0 && appState().sampleMenuCursor != value) {
+        appState().sampleMenuCursor = constrain(value, 0, count - 1);
+        NervousSuperMother::getInstance()->updateEncodeursValue(1,
+                                                                appState().sampleMenuCursor);
+      }
+      return;
+    }
     if (functionId != _LCDML_NO_FUNC) {
       const ParamId paramId = paramIdForPage(functionId);
       const ParamDef *def = paramDef(paramId);
@@ -247,8 +269,8 @@ void UiContext::onMenuEncoder(long value) {
 }
 
 // Short press (click) on ENC2_SW on the base screen:
-// PLAYER_SELECT: lock player -> BANK_SELECT; BANK_SELECT: lock bank ->
-// SAMPLE_SELECT; SAMPLE_SELECT: load the sample into the locked player.
+// PLAYER_SELECT: lock player -> BANK_SELECT; BANK_SELECT: (dead end, samples
+// are now opened via the LCDML Samples menu).
 void UiContext::onNavShortPress() {
   switch (navState_) {
   case NAV_PLAYER_SELECT:
@@ -256,23 +278,7 @@ void UiContext::onNavShortPress() {
     applyEncoderContract();
     break;
   case NAV_BANK_SELECT:
-    setNavState(NAV_SAMPLE_SELECT);
-    applyEncoderContract();
-    break;
-  case NAV_SAMPLE_SELECT:
-    if (banks().directoriesList[appState().numDirectory].numberFile > 0) {
-      snprintf(banks().editableBank[appState().playerIndex],
-               sizeof(banks().editableBank[appState().playerIndex]), "%s%s/%s",
-               banks().sampleplayerBaseDir,
-               banks().directoriesList[appState().numDirectory].directory.c_str(),
-               banks().directoriesList[appState().numDirectory].files[appState().numFile].c_str());
-      if (appState().playerIndex < 4) {
-        load_sd_sample(appState().playerIndex);
-      }
-      settings.getData().player_index = appState().playerIndex;
-      settings.save();
-    }
-    // Stay in SAMPLE_SELECT - bank and player remain locked
+    // Dead end: samples are now opened via the LCDML Samples menu.
     break;
   }
 }
@@ -281,10 +287,6 @@ void UiContext::onNavShortPress() {
 void UiContext::onNavDoublePress() {
   clipLoadSpinnerStop();
   switch (navState_) {
-  case NAV_SAMPLE_SELECT:
-    setNavState(NAV_BANK_SELECT);
-    applyEncoderContract();
-    break;
   case NAV_BANK_SELECT:
     setNavState(NAV_PLAYER_SELECT);
     applyEncoderContract();
@@ -298,7 +300,7 @@ void UiContext::onNavDoublePress() {
 
 // Long press: unlock the player and return to PLAYER_SELECT from any state
 void UiContext::onNavLongPress() {
-  if (navState_ == NAV_SAMPLE_SELECT || navState_ == NAV_BANK_SELECT) {
+  if (navState_ == NAV_BANK_SELECT) {
     clipLoadSpinnerStop();
     setNavState(NAV_PLAYER_SELECT);
     applyEncoderContract();

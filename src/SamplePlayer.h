@@ -242,10 +242,9 @@ void OnNoteOn(byte channel, byte note, byte velocity) {
 void initSpHandlers() {
   // Trigger/CV/switch/mux handlers are registered as control-map dispatchers
   // in main.cpp (setup), routed through the persisted ControlMap.
-
-  // Initialize encoder 1 for idle nav state machine (player select: 0-7)
-  NervousSuperMother::getInstance()->updateEncodeursMaxValue(1, 7);
-  NervousSuperMother::getInstance()->updateEncodeursValue(1, appState().playerIndex);
+  // Player number selection now happens through the Samples menu (UiContext
+  // nav machine), not at boot on ENC2. Encoder ranges are programmed by
+  // UiContext::applyEncoderContract() at each screen transition.
 
   MIDI.setHandleNoteOff(OnNoteOff);
   MIDI.setHandleNoteOn(OnNoteOn);

@@ -6,13 +6,17 @@
 
 // LCDML_setup(N) uses N as last_element_id: ids must be contiguous 0..N,
 // each with an LCDML_add (the func/lang tables are generated per id 0..N)
-#define _LCDML_DISP_cnt 144
+#define _LCDML_DISP_cnt 145
 
 // ROOT
 LCDML_add(0, LCDML_0, 1, "Patch", NULL);
 LCDML_add(1, LCDML_0_1, 1, "Load", UI_func_patch_load);
 LCDML_add(2, LCDML_0_1, 2, "Save", UI_func_patch_save);
 LCDML_add(3, LCDML_0, 2, "Players", NULL);
+// Samples -> folder list then sample list; ENC1 picks/locks the player number
+// (0-7), ENC2 scrolls the list. Loads the chosen sample into the locked
+// player; flashes "X" 3x if no player is selected.
+LCDML_add(145, LCDML_0, 8, "Samples", UI_func_sample_select);
 // Players -> P1..P8 (one level to pick the player) -> the 10 parameter
 // pages for that player. ids: 57+i player submenus, 65+p*10+k pages.
 LCDML_add(57, LCDML_0_2, 1, "P1", NULL);

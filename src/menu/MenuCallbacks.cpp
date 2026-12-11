@@ -22,6 +22,9 @@ extern LCDMenuLib2 LCDML;
 
 extern midi::MidiInterface<midi::SerialMIDI<HardwareSerial>> MIDI;
 
+// Sample player loader (defined in src/SamplePlayer.h).
+void load_sd_sample(long clipIndex);
+
 static void setMenuEncoder0(long maxValue, long value) {
   // Program encoder 0 (ENC1) only. ENC2 (encoder 1) is dedicated to menu
   // navigation and parameter value editing; it is never slaved to ENC1's
@@ -604,7 +607,7 @@ static void renderListRows(uint8_t cursor, uint8_t count, ListLabelFn getLabel) 
   for (byte row = 0; row < 2; row++) {
     uint8_t idx = first + row;
     lcd.setCursor(1, row);
-    lcd.print("                 "); // clear cols 1-17
+    lcd.print("                 "); // clear cols 1-17 (cols 18-19 always show the peak meter)
     if (idx >= count)
       continue;
     char buf[18];
@@ -762,5 +765,206 @@ void UI_func_map_edit_control(uint8_t param) {
 
   if (LCDML.FUNC_close()) {
     // Committed on Enter, discarded on Quit
+  }
+}
+
+// ============================================================
+// Samples menu: folder list -> sample list -> load into player.
+//   ENC1 (encoder 0): turn = pick player number (0-7); press = select
+//                     (invert) / deselect (the press handler lives in
+//                     UiContext's lcdml_menu_control -> ui().togglePlayerLock)
+//   ENC2 (encoder 1): scroll folders / samples
+//   Col 17 row 1 (just before the peak meter, cols 18-19): player number,
+//   inverted via the project's inverted_numbers glyph (slot 2) when selected;
+//   flashing "X" 3x if a sample is chosen with no player selected.
+// ============================================================
+
+namespace {
+uint8_t g_sampleFlashCount = 0;
+bool g_sampleFlashOn = false;
+bool g_sampleFlashActive = false;
+elapsedMillis g_sampleFlashTimer;
+} // namespace
+
+// Col 17 row 1, just before the peak meter (cols 18-19).
+static void drawSampleNumber(bool flashingX) {
+  lcd.setCursor(17, 1);
+  if (flashingX) {
+    lcd.print(g_sampleFlashOn ? "X" : " ");
+    return;
+  }
+  if (ui().isPlayerLocked()) {
+    // Inverted player number, same custom char as the idle overlay.
+    NervousSuperMother::getInstance()->defineCustomChar(
+        2, inverted_numbers[appState().playerIndex]);
+    lcd.write((char)2);
+  } else {
+    lcd.print((char)('1' + appState().playerIndex));
+  }
+}
+
+// Number of entries in the current list level.
+static int sampleListCount() {
+  if (appState().sampleMenuLevel == 0)
+    return banks().totalDirectories;
+  if (appState().numDirectory < 0 ||
+      appState().numDirectory >= banks().totalDirectories)
+    return 0;
+  return banks().directoriesList[appState().numDirectory].numberFile;
+}
+
+static void renderSampleMenu() {
+  lcd.clear();
+
+  const int count = sampleListCount();
+  const uint8_t cursor =
+      (uint8_t)constrain(appState().sampleMenuCursor, 0,
+                         count > 0 ? count - 1 : 0);
+  const uint8_t first = (cursor / 2) * 2;
+
+  for (byte row = 0; row < 2; row++) {
+    const uint8_t idx = first + row;
+    lcd.setCursor(1, row);
+    lcd.print("                "); // clear cols 1-16 (col 17 holds the player number)
+    if (idx >= (uint8_t)count)
+      continue;
+    String name = (appState().sampleMenuLevel == 0)
+                      ? banks().directoriesList[idx].directory
+                      : banks().directoriesList[appState().numDirectory].files[idx];
+    char buf[18];
+    name.toCharArray(buf, 18);
+    if (idx == cursor) {
+      for (char *p = buf; *p; p++)
+        *p = (char)toupper((unsigned char)*p);
+    }
+    lcd.setCursor(1, row);
+    lcd.print(buf);
+  }
+  drawLeftScrollbar(cursor, count);
+  drawSampleNumber(false);
+}
+
+void UI_func_sample_select(uint8_t param) {
+  if (LCDML.FUNC_setup()) {
+    appState().sampleMenuLevel = 0;
+    appState().sampleMenuCursor = 0;
+
+    // ENC1 (encoder 0): player number (0-7)
+    NervousSuperMother::getInstance()->updateEncodeursMaxValue(0, 7);
+    NervousSuperMother::getInstance()->updateEncodeursValue(0,
+                                                            appState().playerIndex);
+    appState().enc0Val = appState().playerIndex;
+
+    // ENC2 (encoder 1): folder list
+    if (banks().totalDirectories > 0) {
+      NervousSuperMother::getInstance()->updateEncodeursMaxValue(
+          1, banks().totalDirectories - 1);
+      NervousSuperMother::getInstance()->updateEncodeursValue(1, 0);
+    }
+
+    g_sampleFlashActive = false;
+    g_sampleFlashCount = 0;
+    g_sampleFlashOn = false;
+    renderSampleMenu();
+  }
+
+  if (LCDML.FUNC_loop()) {
+    // Redraw when the player selection or its lock state changes.
+    static uint8_t lastPlayer = 255;
+    static bool lastLocked = false;
+    if (appState().playerIndex != lastPlayer ||
+        ui().isPlayerLocked() != lastLocked) {
+      lastPlayer = (uint8_t)appState().playerIndex;
+      lastLocked = ui().isPlayerLocked();
+      drawSampleNumber(false);
+    }
+
+    // Redraw when the list cursor or level changes.
+    static uint8_t lastCursor = 255;
+    static uint8_t lastLevel = 255;
+    if (appState().sampleMenuCursor != lastCursor ||
+        appState().sampleMenuLevel != lastLevel) {
+      lastCursor = appState().sampleMenuCursor;
+      lastLevel = appState().sampleMenuLevel;
+      renderSampleMenu();
+    }
+
+    // Non-blocking "X" flash: 3 flashes at the player-number spot.
+    if (g_sampleFlashActive && g_sampleFlashTimer >= 200) {
+      g_sampleFlashTimer = 0;
+      g_sampleFlashOn = !g_sampleFlashOn;
+      drawSampleNumber(true);
+      if (!g_sampleFlashOn) {
+        g_sampleFlashCount++;
+        if (g_sampleFlashCount >= 3) {
+          g_sampleFlashActive = false;
+          drawSampleNumber(false);
+        }
+      }
+    }
+
+    if (LCDML.BT_checkEnter()) {
+      if (appState().sampleMenuLevel == 0) {
+        // Folder list -> open the selected folder's sample list.
+        if (banks().totalDirectories > 0) {
+          appState().numDirectory = appState().sampleMenuCursor;
+          appState().sampleMenuLevel = 1;
+          appState().sampleMenuCursor = 0;
+          const int count = sampleListCount();
+          if (count > 0) {
+            NervousSuperMother::getInstance()->updateEncodeursMaxValue(
+                1, count - 1);
+            NervousSuperMother::getInstance()->updateEncodeursValue(1, 0);
+          }
+          renderSampleMenu();
+        }
+      } else {
+        // Sample list -> load into the selected player.
+        if (sampleListCount() > 0) {
+          if (!ui().isPlayerLocked()) {
+            g_sampleFlashActive = true;
+            g_sampleFlashCount = 0;
+            g_sampleFlashOn = true;
+            g_sampleFlashTimer = 0;
+            drawSampleNumber(true);
+            return;
+          }
+          snprintf(banks().editableBank[appState().playerIndex],
+                   sizeof(banks().editableBank[appState().playerIndex]),
+                   "%s%s/%s", banks().sampleplayerBaseDir,
+                   banks().directoriesList[appState().numDirectory]
+                       .directory.c_str(),
+                   banks().directoriesList[appState().numDirectory]
+                       .files[appState().sampleMenuCursor]
+                       .c_str());
+          if (appState().playerIndex < 4)
+            load_sd_sample(appState().playerIndex);
+          settings.getData().player_index = appState().playerIndex;
+          settings.save();
+        }
+      }
+    }
+
+    if (LCDML.BT_checkQuit()) {
+      if (appState().sampleMenuLevel == 1) {
+        // One level back: samples -> folders.
+        appState().sampleMenuLevel = 0;
+        appState().sampleMenuCursor = 0;
+        if (banks().totalDirectories > 0) {
+          NervousSuperMother::getInstance()->updateEncodeursMaxValue(
+              1, banks().totalDirectories - 1);
+          NervousSuperMother::getInstance()->updateEncodeursValue(1, 0);
+        }
+        renderSampleMenu();
+      } else {
+        LCDML.FUNC_goBackToMenu();
+      }
+    }
+  }
+
+  if (LCDML.FUNC_close()) {
+    g_sampleFlashActive = false;
+    lcd.setCursor(17, 1);
+    lcd.print(' ');
   }
 }

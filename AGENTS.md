@@ -159,8 +159,8 @@ authoritative domain language and system rules.
 
 ## COMMANDS
 ```bash
-pio run                  # build (teensy41 only; default_envs)
-pio run -t upload        # flash
+pio run                  # build (teensy41 only; default_envs) — always OK to run
+pio run -t upload        # flash — ASK THE USER first; never upload automatically, only build unless explicitly told to flash
 pio test -e native       # host unit tests for the pure modules
 clang-format -i src/ lib/  # format
 ```

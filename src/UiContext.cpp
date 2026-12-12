@@ -162,15 +162,16 @@ void UiContext::onBaseEncoder(long value) {
     // In the Players menu (ids 3-13): Enc1 selects the player number.
     uint8_t funcId = LCDML.FUNC_getID();
     if (funcId != _LCDML_NO_FUNC && funcId >= 3 && funcId <= 13) {
-      if (appState().playerIndex != value) {
+      // When locked, turning ENC1 must not change the player number.
+      if (!ui().isPlayerLocked() && appState().playerIndex != value) {
         appState().playerIndex = constrain(value, 0, 7);
         NervousSuperMother::getInstance()->updateEncodeursValue(0, appState().playerIndex);
         UI_menuRefreshHardwareParameter(funcId);
       }
     } else if (funcId == SAMPLE_MENU_ID || ui().activePageId() == SAMPLE_MENU_ID) {
       // Samples menu: turn to pick the player number that receives the sample
-      // (press ENC1 to select/invert it).
-      if (appState().playerIndex != value) {
+      // (press ENC1 to select/invert it). When locked, the player is fixed.
+      if (!ui().isPlayerLocked() && appState().playerIndex != value) {
         appState().playerIndex = constrain(value, 0, 7);
         NervousSuperMother::getInstance()->updateEncodeursValue(0, appState().playerIndex);
       }
@@ -280,6 +281,9 @@ void UiContext::onNavShortPress() {
   case NAV_BANK_SELECT:
     // Dead end: samples are now opened via the LCDML Samples menu.
     break;
+  case NAV_SAMPLE_SELECT:
+    // Dead end: samples are opened via the LCDML Samples menu.
+    break;
   }
 }
 
@@ -287,6 +291,11 @@ void UiContext::onNavShortPress() {
 void UiContext::onNavDoublePress() {
   clipLoadSpinnerStop();
   switch (navState_) {
+  case NAV_SAMPLE_SELECT:
+    // Double press in the sample list: back up to the bank/folder list.
+    setNavState(NAV_BANK_SELECT);
+    applyEncoderContract();
+    break;
   case NAV_BANK_SELECT:
     setNavState(NAV_PLAYER_SELECT);
     applyEncoderContract();

@@ -127,7 +127,9 @@ public:
 
   void writeChar(byte lcdRow, byte lcdCol, char c) {
     lcdRef.setCursor(lcdCol, lcdRow);
-    lcdRef.print(c);
+    // Write the raw byte: custom glyph codes (0-7) must reach the LCD data
+    // register as-is (Print::print would format them as decimal text).
+    lcdRef.write((uint8_t)c);
   }
 
   void refreshDisplay(bool force = false) {

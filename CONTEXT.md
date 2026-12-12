@@ -107,9 +107,10 @@ _Avoid_: mode (there are no modes), UI state (too generic)
   with the idle inverted player number, redefined on every idle redraw).
   All other content stays within columns 0-17: the idle player number and the
   clip-load spinner share col 17 row 1 (the spinner steals it during a load
-  and restores it after); col 17 row 0 is free. There is no parameter overlay
-  and no play indicator. These rules are code in `src/display_covenant.h` and
-  host-tested in `test/test_display_covenant`.
+  and restores it after), and when a clip load completes an OK tick flashes
+  twice in place of the player number; col 17 row 0 is free. There is no
+  parameter overlay and no play indicator. These rules are code in
+  `src/display_covenant.h` and host-tested in `test/test_display_covenant`.
 - **Lists: scrollbar on the left, selection = uppercase.** Every list (base
   screen, LCDML menus, control-map pages) draws a scrollbar at column 0
   (shared `drawLeftScrollbar()`, CGRAM slots 0-1) and shows the selected row

@@ -60,5 +60,11 @@ inline void drawPanBar(byte percent, byte barWidth = LCD_COLUMNS) {
 inline void drawIdlePlayerNumber(uint8_t player, bool locked) {
   drawIdlePlayerNumber(lcdOut(), player, locked);
 }
+inline void drawIdleOkTick() {
+  drawIdleOkTick(lcdOut());
+}
+inline void clearIdlePlayerNumber() {
+  clearIdlePlayerNumber(lcdOut());
+}
 
 #endif

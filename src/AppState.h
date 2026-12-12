@@ -3,6 +3,7 @@
 
 #include "SharedTypes.h"
 #include "custom-objects/wav_clip_loader.h"
+#include "display_covenant.h"
 
 class AppState {
 public:
@@ -38,6 +39,11 @@ public:
   float patchLoopEnd[NB_PLAYERS] = {1.0f};
   float patchLoopXFade[NB_PLAYERS] = {0.0f};
   bool patchLoopEnabled[NB_PLAYERS] = {false};
+
+  // "Sample loaded" confirmation: flashes the OK tick twice at the
+  // player-number spot (col 17 row 1). Started by the loader, ticked from
+  // loop(), read by the renderers (see display_covenant.h).
+  OkFlashState okFlash;
 };
 
 /**

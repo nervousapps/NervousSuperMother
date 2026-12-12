@@ -29,13 +29,31 @@ MIDI_CREATE_DEFAULT_INSTANCE();
 uint8_t g_leftPeak = 0;
 uint8_t g_rightPeak = 0;
 
-// Display refresh: the always-on peak meter. There is no idle screen,
-// no parameter overlay and no play indicator.
+// Display refresh: the always-on peak meter. The idle screen also always
+// shows the selected player number at col 17 row 1 (the covenant reserves
+// column 17 row 1 for the idle player number); when the player has been
+// locked by pressing ENC1 it is drawn inverted, and right after a clip load
+// the OK tick flashes in its place. Nothing is drawn here inside
+// menus: col 17 row 1 is used by menu text and by the samples menu's own
+// player-number rendering (drawSampleNumber), and the clip-load spinner owns
+// it while a sample is loading (all in-menu).
 void renderDisplayOverlay() {
   // Peak meter is ALWAYS displayed at the right end (cols 18 = L, 19 = R),
   // in idle and menus alike. It owns CGRAM slots 4-7, so menu bars
   // (slots 2,3) never clobber its glyphs.
   drawDualPeakMeter(g_leftPeak, g_rightPeak);
+
+  // Idle screen only: the selected player number at col 17 row 1, inverted
+  // when locked (ENC1 button) — replaced, right after a clip load, by the OK
+  // tick flashing twice in its place.
+  if (!ui().inMenu()) {
+    if (okFlashVisible(appState().okFlash))
+      drawIdleOkTick();
+    else if (okFlashActive(appState().okFlash))
+      clearIdlePlayerNumber(); // OFF half-cycle between the two flashes
+    else
+      drawIdlePlayerNumber(static_cast<uint8_t>(appState().playerIndex), ui().isPlayerLocked());
+  }
 }
 
 void notifyHardwareParameter(int menuFunctionId, long encoderValue, int hardwarePlayer) {
@@ -78,21 +96,22 @@ elapsedMillis volSaveTimer;
 bool volSavePending = false;
 
 void onVolChange(float value) {
-  if (value > 0) {
-    value = value + 512;
-  }
   // value = raw ADC (0-1023), normalize to 0.0-1.0
-  float volume = constrain(value / 1023.0f, 0.0f, 1.0f);
+  float normalized = constrain(value / 1023.0f, 0.0f, 1.0f);
 
   // Skip tiny changes (0.5% threshold)
-  if (previousVolume >= 0.0f && fabs(volume - previousVolume) < 0.005f) {
+  if (previousVolume >= 0.0f && fabs(normalized - previousVolume) < 0.005f) {
     return;
   }
-  previousVolume = volume;
-  settings.setMasterVolume(volume);
+  previousVolume = normalized;
 
-  // dacVolume(): 0.0 = mute, 1.0 = 0dB (max) — direct mapping.
+  // Linear taper: the +512 offset (removed above) was what made the first
+  // half of the pot do nothing. With that gone, a linear 0..1 maps evenly
+  // across the pot travel and dacVolume() gives usable levels throughout.
+  // dacVolume(): 0.0 = mute, 1.0 = 0dB (max).
   // dacVolumeRamp() (enabled in setup) makes the codec ramp these steps.
+  float volume = normalized;
+  settings.setMasterVolume(volume);
   sgtl5000_1.dacVolume(volume);
 
   // Keep output chain at unity
@@ -214,8 +233,8 @@ void setup() {
   //   - Then "SuperSampler" snakes right->left on line 2 until centered.
   {
     LcdWriter &out = lcdOut();
-    const char *rev     = "suovreN";    // reversed "Nervous", arrival order s..N
-    const char *super   = "SuperSampler"; // 12 chars -> centered at col 4
+    const char *rev = "suovreN";        // reversed "Nervous", arrival order s..N
+    const char *super = "SuperSampler"; // 12 chars -> centered at col 4
     const byte N_LEN = 7;
     const byte S_LEN = 12;
     const byte C1 = 6; // (20 - 7) / 2   -> N at col 6
@@ -228,9 +247,9 @@ void setup() {
       line2[c] = ' ';
 
     // Line-1 marchers, arrival order k=0..6 (s..N). s targets col 12, N targets col 6.
-    bool  l1Active[N_LEN] = {false};
-    int   l1Col[N_LEN];
-    int   l1Target[N_LEN];
+    bool l1Active[N_LEN] = {false};
+    int l1Col[N_LEN];
+    int l1Target[N_LEN];
     for (int k = 0; k < N_LEN; k++) {
       l1Col[k] = 0;
       l1Target[k] = C1 + (N_LEN - 1 - k);
@@ -274,16 +293,19 @@ void setup() {
         if (l1Active[k])
           out.writeChar(0, l1Col[k], rev[k]);
 
-      delay(120);
+      delay(30);
 
       // done: every letter transferred, parked at target, and line 2 drained
       bool done = (transferred == N_LEN);
       for (int k = 0; k < N_LEN && done; k++)
-        if (l1Active[k] && l1Col[k] < l1Target[k]) done = false;
+        if (l1Active[k] && l1Col[k] < l1Target[k])
+          done = false;
       bool line2empty = true;
       for (int c = 0; c < 20; c++)
-        if (line2[c] != ' ') line2empty = false;
-      if (done && line2empty) break;
+        if (line2[c] != ' ')
+          line2empty = false;
+      if (done && line2empty)
+        break;
     }
 
     // ---- Phase C: "SuperSampler" snakes right->left on line 2, stops centered ----
@@ -309,10 +331,48 @@ void setup() {
         }
       for (int c = 0; c < 20; c++)
         out.writeChar(1, c, sLine[c]);
-      delay(120);
+      delay(30);
     }
 
-    delay(1000);
+    delay(700);
+
+    // ---- End flash: "Nervous" (line 1) + "SuperSampler" (line 2) flash 3x ----
+    // OFF cells show random special chars; letter cells go blank.
+    randomSeed(micros());
+    const char *nervous = "Nervous";
+    const char *specials = "!@#$%^&*()_+-=[]{}|;:,.<>?/~`";
+    const byte SPEC_LEN = 29;
+
+    bool l1Letter[20] = {false};
+    bool l2Letter[20] = {false};
+    for (int c = 0; c < 7; c++)
+      l1Letter[C1 + c] = true;
+    for (int c = 0; c < S_LEN; c++)
+      l2Letter[C2 + c] = true;
+
+    for (int f = 0; f < 3; f++) {
+      // ON: show the text
+      for (int c = 0; c < 20; c++) {
+        out.writeChar(0, c, l1Letter[c] ? nervous[c - C1] : ' ');
+        out.writeChar(1, c, l2Letter[c] ? super[c - C2] : ' ');
+      }
+      delay(80);
+
+      // OFF: letter cells blank, everything else random special char
+      for (int c = 0; c < 20; c++) {
+        out.writeChar(0, c, l1Letter[c] ? ' ' : specials[random(SPEC_LEN)]);
+        out.writeChar(1, c, l2Letter[c] ? ' ' : specials[random(SPEC_LEN)]);
+      }
+      delay(80);
+    }
+
+    // leave it shown
+    for (int c = 0; c < 20; c++) {
+      out.writeChar(0, c, l1Letter[c] ? nervous[c - C1] : ' ');
+      out.writeChar(1, c, l2Letter[c] ? super[c - C2] : ' ');
+    }
+
+    delay(900); // hold the boot screen so the full animation runs ~4s
   }
 
   initLCDMenu();
@@ -370,5 +430,7 @@ void loop() {
   }
 
   updateLoadingAnimation();
+  // Drive the "sample loaded" OK flash (state read by the renderers)
+  okFlashTick(appState().okFlash, millis());
   clipLoadSpinnerUpdate();
 }

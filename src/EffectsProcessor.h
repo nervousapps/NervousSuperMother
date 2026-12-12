@@ -135,13 +135,14 @@ void initFxAudioObjects() {
   i2s2_fx_preamp_R.gain(settings.getFxInputGain());
 
   // Initialize master mixers via apply functions (single source of truth)
-  //   channel 0: sample player passthrough (1.0 = full level)
+  //   channel 0: sample player passthrough (boosted above unity so sample
+  //   players are loud enough in the mix; dacVolume still trims overall level)
   //   channel 1: direct i2s2 input (dry) - controlled by applyI2s2Volume
   //   channel 2: usb input (dry) - controlled by applyUsbVolume
   //   channel 3: effectMix / reverb (1.0 = full level)
-  masterMixL.gain(0, 1.0f);
+  masterMixL.gain(0, 1.5f);
   masterMixL.gain(3, 1.0f);
-  masterMixR.gain(0, 1.0f);
+  masterMixR.gain(0, 1.5f);
   masterMixR.gain(3, 1.0f);
   applyI2s2Volume(settings.getI2s2Volume());
   applyUsbVolume(settings.getUsbVolume());

@@ -6,8 +6,8 @@
 #include "UiContext.h"
 #include "clip_spinner.h"
 #include "custom-objects/play_clip.h"
-#include "display_utils.h"
 #include "custom-objects/record_clip.h"
+#include "display_utils.h"
 #include "menu/MenuInit.h"
 #include <Arduino.h>
 #include <Audio.h>
@@ -365,7 +365,16 @@ void UI_func_patch_load(uint8_t param) {
 
   if (LCDML.FUNC_loop()) {
     if (appState().enc0Val != selectedPatchSlot) {
-      selectedPatchSlot = constrain(appState().enc0Val, 0, PATCH_SLOT_COUNT - 1);
+      byte proposed = (byte)constrain(appState().enc0Val, 0, PATCH_SLOT_COUNT - 1);
+      // Turning past the last patch (or before the first) wraps the encoder
+      // around to the opposite slot. Keep the current selection instead so the
+      // ends clamp hard (PATCH 1..10) rather than jumping across.
+      if ((selectedPatchSlot == 0 && proposed == PATCH_SLOT_COUNT - 1) ||
+          (selectedPatchSlot == PATCH_SLOT_COUNT - 1 && proposed == 0)) {
+        appState().enc0Val = selectedPatchSlot; // re-pin encoder position
+      } else {
+        selectedPatchSlot = proposed;
+      }
       NervousSuperMother::getInstance()->updateEncodeursValue(0, selectedPatchSlot);
       renderPatchSlotScreen("LOAD");
     }
@@ -416,7 +425,16 @@ void UI_func_patch_save(uint8_t param) {
 
   if (LCDML.FUNC_loop()) {
     if (appState().enc0Val != selectedPatchSlot) {
-      selectedPatchSlot = constrain(appState().enc0Val, 0, PATCH_SLOT_COUNT - 1);
+      byte proposed = (byte)constrain(appState().enc0Val, 0, PATCH_SLOT_COUNT - 1);
+      // Turning past the last patch (or before the first) wraps the encoder
+      // around to the opposite slot. Keep the current selection instead so the
+      // ends clamp hard (PATCH 1..10) rather than jumping across.
+      if ((selectedPatchSlot == 0 && proposed == PATCH_SLOT_COUNT - 1) ||
+          (selectedPatchSlot == PATCH_SLOT_COUNT - 1 && proposed == 0)) {
+        appState().enc0Val = selectedPatchSlot; // re-pin encoder position
+      } else {
+        selectedPatchSlot = proposed;
+      }
       NervousSuperMother::getInstance()->updateEncodeursValue(0, selectedPatchSlot);
       renderPatchSlotScreen("SAVE");
     }
@@ -776,7 +794,8 @@ void UI_func_map_edit_control(uint8_t param) {
 //   ENC2 (encoder 1): scroll folders / samples
 //   Col 17 row 1 (just before the peak meter, cols 18-19): player number,
 //   inverted via the project's inverted_numbers glyph (slot 2) when selected;
-//   flashing "X" 3x if a sample is chosen with no player selected.
+//   flashing "X" 3x if a sample is chosen with no player selected; the OK
+//   tick flashing twice when a clip load completes (see display_covenant.h).
 // ============================================================
 
 namespace {
@@ -788,17 +807,40 @@ elapsedMillis g_sampleFlashTimer;
 
 // Col 17 row 1, just before the peak meter (cols 18-19).
 static void drawSampleNumber(bool flashingX) {
-  lcd.setCursor(17, 1);
+  // The clip-load spinner owns col 17 row 1 while a sample is loading; drawing
+  // the player number here would freeze it on one frame.
+  if (g_clipLoading)
+    return;
   if (flashingX) {
+    lcd.setCursor(17, 1);
     lcd.print(g_sampleFlashOn ? "X" : " ");
+    return;
+  }
+  // A clip load that just completed flashes the OK tick here instead of the
+  // player number (same spot, same shared glyph slot as the idle overlay).
+  if (okFlashVisible(appState().okFlash)) {
+    NervousSuperMother::getInstance()->defineCustomChar(2, OK_CHECK_GLYPH);
+    lcd.setCursor(17, 1);
+    lcd.write((char)2);
+    return;
+  }
+  if (okFlashActive(appState().okFlash)) {
+    lcd.setCursor(17, 1); // OFF half-cycle: hold the spot blank
+    lcd.print(' ');
     return;
   }
   if (ui().isPlayerLocked()) {
     // Inverted player number, same custom char as the idle overlay.
-    NervousSuperMother::getInstance()->defineCustomChar(
-        2, inverted_numbers[appState().playerIndex]);
+    // NOTE: createChar() leaves the LCD address counter in CGRAM, so the
+    // cursor MUST be re-set afterwards or write() lands in CGRAM, not on the
+    // display (this is why the DisplayDriver::writeChar path works but a raw
+    // lcd.write() does not).
+    NervousSuperMother::getInstance()->defineCustomChar(2,
+                                                        inverted_numbers[appState().playerIndex]);
+    lcd.setCursor(17, 1);
     lcd.write((char)2);
   } else {
+    lcd.setCursor(17, 1);
     lcd.print((char)('1' + appState().playerIndex));
   }
 }
@@ -807,8 +849,7 @@ static void drawSampleNumber(bool flashingX) {
 static int sampleListCount() {
   if (appState().sampleMenuLevel == 0)
     return banks().totalDirectories;
-  if (appState().numDirectory < 0 ||
-      appState().numDirectory >= banks().totalDirectories)
+  if (appState().numDirectory < 0 || appState().numDirectory >= banks().totalDirectories)
     return 0;
   return banks().directoriesList[appState().numDirectory].numberFile;
 }
@@ -818,8 +859,7 @@ static void renderSampleMenu() {
 
   const int count = sampleListCount();
   const uint8_t cursor =
-      (uint8_t)constrain(appState().sampleMenuCursor, 0,
-                         count > 0 ? count - 1 : 0);
+    (uint8_t)constrain(appState().sampleMenuCursor, 0, count > 0 ? count - 1 : 0);
   const uint8_t first = (cursor / 2) * 2;
 
   for (byte row = 0; row < 2; row++) {
@@ -829,8 +869,8 @@ static void renderSampleMenu() {
     if (idx >= (uint8_t)count)
       continue;
     String name = (appState().sampleMenuLevel == 0)
-                      ? banks().directoriesList[idx].directory
-                      : banks().directoriesList[appState().numDirectory].files[idx];
+                    ? banks().directoriesList[idx].directory
+                    : banks().directoriesList[appState().numDirectory].files[idx];
     char buf[18];
     name.toCharArray(buf, 18);
     if (idx == cursor) {
@@ -851,39 +891,29 @@ void UI_func_sample_select(uint8_t param) {
 
     // ENC1 (encoder 0): player number (0-7)
     NervousSuperMother::getInstance()->updateEncodeursMaxValue(0, 7);
-    NervousSuperMother::getInstance()->updateEncodeursValue(0,
-                                                            appState().playerIndex);
+    NervousSuperMother::getInstance()->updateEncodeursValue(0, appState().playerIndex);
     appState().enc0Val = appState().playerIndex;
 
     // ENC2 (encoder 1): folder list
     if (banks().totalDirectories > 0) {
-      NervousSuperMother::getInstance()->updateEncodeursMaxValue(
-          1, banks().totalDirectories - 1);
+      NervousSuperMother::getInstance()->updateEncodeursMaxValue(1, banks().totalDirectories - 1);
       NervousSuperMother::getInstance()->updateEncodeursValue(1, 0);
     }
 
     g_sampleFlashActive = false;
     g_sampleFlashCount = 0;
     g_sampleFlashOn = false;
+    // A flash still running from the previous load must not follow the menu
+    // in: the player number takes its spot back on entry.
+    okFlashStop(appState().okFlash);
     renderSampleMenu();
   }
 
   if (LCDML.FUNC_loop()) {
-    // Redraw when the player selection or its lock state changes.
-    static uint8_t lastPlayer = 255;
-    static bool lastLocked = false;
-    if (appState().playerIndex != lastPlayer ||
-        ui().isPlayerLocked() != lastLocked) {
-      lastPlayer = (uint8_t)appState().playerIndex;
-      lastLocked = ui().isPlayerLocked();
-      drawSampleNumber(false);
-    }
-
-    // Redraw when the list cursor or level changes.
+    // Redraw the list when the cursor or level changes.
     static uint8_t lastCursor = 255;
     static uint8_t lastLevel = 255;
-    if (appState().sampleMenuCursor != lastCursor ||
-        appState().sampleMenuLevel != lastLevel) {
+    if (appState().sampleMenuCursor != lastCursor || appState().sampleMenuLevel != lastLevel) {
       lastCursor = appState().sampleMenuCursor;
       lastLevel = appState().sampleMenuLevel;
       renderSampleMenu();
@@ -903,6 +933,13 @@ void UI_func_sample_select(uint8_t param) {
       }
     }
 
+    // Draw the player number at col 17 row 1 last, when not flashing, so it
+    // survives any menu redraw that may clobber that column. Inverted when
+    // the player is locked (ENC1 button).
+    if (!g_sampleFlashActive) {
+      drawSampleNumber(false);
+    }
+
     if (LCDML.BT_checkEnter()) {
       if (appState().sampleMenuLevel == 0) {
         // Folder list -> open the selected folder's sample list.
@@ -912,8 +949,7 @@ void UI_func_sample_select(uint8_t param) {
           appState().sampleMenuCursor = 0;
           const int count = sampleListCount();
           if (count > 0) {
-            NervousSuperMother::getInstance()->updateEncodeursMaxValue(
-                1, count - 1);
+            NervousSuperMother::getInstance()->updateEncodeursMaxValue(1, count - 1);
             NervousSuperMother::getInstance()->updateEncodeursValue(1, 0);
           }
           renderSampleMenu();
@@ -930,13 +966,13 @@ void UI_func_sample_select(uint8_t param) {
             return;
           }
           snprintf(banks().editableBank[appState().playerIndex],
-                   sizeof(banks().editableBank[appState().playerIndex]),
-                   "%s%s/%s", banks().sampleplayerBaseDir,
-                   banks().directoriesList[appState().numDirectory]
-                       .directory.c_str(),
-                   banks().directoriesList[appState().numDirectory]
-                       .files[appState().sampleMenuCursor]
-                       .c_str());
+                   sizeof(banks().editableBank[appState().playerIndex]), "%s%s/%s",
+                   banks().sampleplayerBaseDir,
+                   banks().directoriesList[appState().numDirectory].directory.c_str(),
+                   banks()
+                     .directoriesList[appState().numDirectory]
+                     .files[appState().sampleMenuCursor]
+                     .c_str());
           if (appState().playerIndex < 4)
             load_sd_sample(appState().playerIndex);
           settings.getData().player_index = appState().playerIndex;
@@ -951,8 +987,8 @@ void UI_func_sample_select(uint8_t param) {
         appState().sampleMenuLevel = 0;
         appState().sampleMenuCursor = 0;
         if (banks().totalDirectories > 0) {
-          NervousSuperMother::getInstance()->updateEncodeursMaxValue(
-              1, banks().totalDirectories - 1);
+          NervousSuperMother::getInstance()->updateEncodeursMaxValue(1,
+                                                                     banks().totalDirectories - 1);
           NervousSuperMother::getInstance()->updateEncodeursValue(1, 0);
         }
         renderSampleMenu();

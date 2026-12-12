@@ -172,6 +172,9 @@ void updateLoadingAnimation() {
   appState().sampleClipLoader.update();
   if (appState().sampleClipLoader.isFinished()) {
     if (appState().sampleClipLoader.wasSuccessful()) {
+      // Confirm the load: the OK tick flashes twice at the player-number spot
+      // (ticked from loop(), drawn in place of the player number).
+      okFlashStart(appState().okFlash, millis());
       // Set the clip on the AudioPlayClip object
       AudioPlayClip *clip = clipForPlayer(appState().loadingClipIndex);
       if (clip) {

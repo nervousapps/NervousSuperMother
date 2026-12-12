@@ -9,7 +9,8 @@
 //   slots 2-3     : value/pan bars; slot 2 is SHARED with the idle inverted
 //                   player number, which is redefined on every idle redraw
 //   column 17 row 1 : player number (idle); the clip-load spinner steals it
-//                   during a load and restores it afterwards
+//                   during a load, and the "sample loaded" OK tick flashes
+//                   there twice after a load completes
 //
 // All drawing goes through LcdWriter (the display output seam). This header is
 // pure: no Arduino/LiquidCrystal includes, so the covenant is host-testable.
@@ -207,11 +208,89 @@ inline void drawIdlePlayerNumber(LcdWriter &out, uint8_t player, bool locked) {
   if (locked) {
     // Redefine on every idle redraw: menu bars share slot 2 and may have
     // clobbered the glyph since the last idle screen (the sharing policy).
+    // Flush through an explicit batch so the custom glyph is guaranteed to
+    // reach the LCD CGRAM before it is written at column 17.
+    out.beginCharBatch();
     out.createChar(GLYPH_BAR_TRACK, inverted_numbers[player]);
+    out.endCharBatch();
     out.writeChar(1, PLAYER_NUM_COL, (char)GLYPH_BAR_TRACK);
   } else {
     out.writeChar(1, PLAYER_NUM_COL, (char)('0' + (player + 1)));
   }
+}
+
+// ---- "sample loaded" confirmation: OK tick at the player-number spot ----
+// A clip load that completes successfully flashes the tick below twice at
+// col 17 row 1, in place of the player number (the clip-load spinner owns the
+// spot during the load itself). Slot 2 is reused: it is SHARED with the idle
+// inverted player number and the menu bars, and is redefined on every draw —
+// the same sharing policy as drawIdlePlayerNumber().
+//
+// Glyph shape (5x8, bit 4 = leftmost column):
+//   ....X   ....XX   ..XX.   X.XX.   XX...   .X...
+// long arm from the top-right down to the bottom vertex, short arm to the
+// lower-left.
+static const uint8_t OK_CHECK_GLYPH[8] = {0x00, 0x01, 0x03, 0x06, 0x16, 0x1C, 0x08, 0x00};
+
+static const uint8_t OK_FLASH_COUNT = 2;      // number of flashes
+static const uint16_t OK_FLASH_HALF_MS = 150; // ms per ON/OFF half-cycle
+
+// Host-testable state machine: started by the loader on success, ticked once
+// per loop() from main.cpp, read by every renderer that draws the player
+// number (idle overlay and the samples menu).
+struct OkFlashState {
+  bool active = false;
+  bool glyphOn = false;
+  uint8_t flashesDone = 0;
+  uint32_t lastToggleMs = 0;
+};
+
+inline void okFlashStart(OkFlashState &st, uint32_t nowMs) {
+  st.active = true;
+  st.glyphOn = true;
+  st.flashesDone = 0;
+  st.lastToggleMs = nowMs;
+}
+
+inline void okFlashStop(OkFlashState &st) {
+  st.active = false;
+}
+
+// True while the flash owns the player-number spot (ON or OFF half-cycle).
+inline bool okFlashActive(const OkFlashState &st) {
+  return st.active;
+}
+
+// True on the ON half-cycles: the tick is drawn, the player number is not.
+inline bool okFlashVisible(const OkFlashState &st) {
+  return st.active && st.glyphOn;
+}
+
+// Advance one half-cycle every OK_FLASH_HALF_MS. Ends after OK_FLASH_COUNT
+// flashes with the glyph OFF, so the player number takes the spot back.
+inline void okFlashTick(OkFlashState &st, uint32_t nowMs) {
+  if (!st.active)
+    return;
+  // Unsigned subtraction: rollover of millis() is safe here.
+  if (nowMs - st.lastToggleMs < OK_FLASH_HALF_MS)
+    return;
+  st.lastToggleMs = nowMs;
+  st.glyphOn = !st.glyphOn;
+  if (!st.glyphOn && ++st.flashesDone >= OK_FLASH_COUNT)
+    st.active = false;
+}
+
+// Draw the tick at the player-number spot (col 17 row 1, slot 2 shared).
+inline void drawIdleOkTick(LcdWriter &out) {
+  out.beginCharBatch();
+  out.createChar(GLYPH_BAR_TRACK, OK_CHECK_GLYPH);
+  out.endCharBatch();
+  out.writeChar(1, PLAYER_NUM_COL, (char)GLYPH_BAR_TRACK);
+}
+
+// The OFF half-cycle: hold the spot blank between the two flashes.
+inline void clearIdlePlayerNumber(LcdWriter &out) {
+  out.writeChar(1, PLAYER_NUM_COL, ' ');
 }
 
 #endif // DISPLAY_COVENANT_H

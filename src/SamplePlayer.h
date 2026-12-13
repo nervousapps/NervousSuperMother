@@ -94,7 +94,16 @@ void loadNextPatchSample() {
 
   appState().patchSampleLoadActive = false;
   appState().loadingClipIndex = -1; // Reset so new loads can start
+  // Players 5-8 (playsdwavs) never enter the EXTMEM chain above: assigning
+  // their path is the whole load. Confirm once the chain is done so every
+  // player the patch touched gets the OK tick.
+  bool sdPlayersLoaded = false;
+  for (byte playerIndex = 4; playerIndex < NB_PLAYERS; playerIndex++)
+    if (appState().patchSamplePaths[playerIndex][0] != '\0')
+      sdPlayersLoaded = true;
   memset(appState().patchSamplePaths, 0, sizeof(appState().patchSamplePaths));
+  if (sdPlayersLoaded)
+    okFlashStart(appState().okFlash, millis());
 }
 
 // One definition, typed through the shared PatchPlayerData (SharedTypes.h).
@@ -261,8 +270,12 @@ void initSpHandlers() {
 
 // Make-up gain after the 4-channel sample mixers. With per-player gain
 // 0..1 and pan <= 0.5 per side, one player at full volume reaches ~full
-// scale; summing several loud players can still clip, so keep this modest.
-#define SP_POSTMIX_GAIN 2.0f
+// scale. The make-up is split with the masterMix player base gain (0.5, so
+// the four masterMix inputs sum to 1.0): this amp carries 7.5 of it. The
+// DEFAULT player (vol 50, center pan) stays at ~0.47 FS, full-volume
+// center-pan at 0.94 FS (just under unity); a hard-panned player at vol
+// 100 still reaches 1.875 FS and clips, as before.
+#define SP_POSTMIX_GAIN 7.5f
 
 /** Setup sample player audio objects */
 void setupSampleplayer() {
@@ -277,6 +290,11 @@ void setupSampleplayer() {
   // Explicit unity on the player bus amps (was relying on the constructor default)
   main_amplifier_L.gain(1.0f);
   main_amplifier_R.gain(1.0f);
+  // Player-bus sum: primary (ch0) and extra (ch1) mixers at unity each
+  spSumL.gain(0, 1.0f);
+  spSumL.gain(1, 1.0f);
+  spSumR.gain(0, 1.0f);
+  spSumR.gain(1, 1.0f);
   playclip1.setSpeed(settings.getSpeedMin1());
   playclip2.setSpeed(settings.getSpeedMin2());
 

@@ -15,6 +15,7 @@ MIDI_CREATE_DEFAULT_INSTANCE();
 // clang-format off
 #include "SamplePlayer.h"
 #include "Settings.h"
+#include "MasterVolume.h"
 #include "GainSmoother.h"
 #include "menu/MenuInit.h"
 #include "ControlMap.h"
@@ -69,23 +70,29 @@ void notifyHardwareParameter(int menuFunctionId, long encoderValue, int hardware
   if (menuFunctionId < 0 || paramIdForPage(pageId) != menuFunctionId) {
     return;
   }
-  // Per-player pages only sync for their own player, not for another player's
-  // control mapped to the same parameter.
+  // Parameter pages follow the ENC1-selected player (no page is bound to a
+  // fixed player), so a control mapped to the same parameter syncs the page
+  // whichever player it fires for.
   int pp = playerForPage(pageId);
   if (pp >= 0 && hardwarePlayer >= 0 && hardwarePlayer != pp) {
     return;
   }
   appState().enc0Val = encoderValue;
   // Keep the editing encoder's position in sync with the new value so the
-  // next turn does not jump back to a stale position. Only on value-editing
-  // pages (on player pages ENC2 is the player selector, not a value editor).
+  // next turn does not jump back to a stale position. ENC2 edits parameter
+  // page values (ENC1 selects the player on player pages).
   if (ui().contract().enc1 == ENC_ROLE_PAGE_VALUE) {
     NervousSuperMother::getInstance()->updateEncodeursValue(1, encoderValue);
   }
   UI_menuRefreshHardwareParameter(pageId);
 }
 
-#define MASTER_VOLUME_MAX 1.0f
+// Apply the master volume to the codec through the audio taper. Every
+// entry point (the volume pot, boot, settings restore) goes through here
+// so the pot -> dac mapping lives in exactly one place (MasterVolume.h).
+void applyMasterVolume(float potNormalized) {
+  sgtl5000_1.dacVolume(masterVolumeDacArgument(potNormalized));
+}
 
 // previousVolume stores the NORMALIZED volume (0.0-1.0), not raw ADC
 float previousVolume = -1.0f; // -1 = uninitialized
@@ -105,14 +112,12 @@ void onVolChange(float value) {
   }
   previousVolume = normalized;
 
-  // Linear taper: the +512 offset (removed above) was what made the first
-  // half of the pot do nothing. With that gone, a linear 0..1 maps evenly
-  // across the pot travel and dacVolume() gives usable levels throughout.
-  // dacVolume(): 0.0 = mute, 1.0 = 0dB (max).
-  // dacVolumeRamp() (enabled in setup) makes the codec ramp these steps.
-  float volume = normalized;
-  settings.setMasterVolume(volume);
-  sgtl5000_1.dacVolume(volume);
+  // The panel pot is linear, but dacVolume() is linear in dB (50% travel =
+  // -48 dB), so MasterVolume.h maps the pot through a 40 dB audio taper.
+  // Settings stores the RAW pot position (EEPROM semantics unchanged);
+  // dacVolumeRamp() (enabled in setup) makes the codec ramp the dB steps.
+  settings.setMasterVolume(normalized);
+  applyMasterVolume(normalized);
 
   // Keep output chain at unity
   input_amplifier_L.gain(1.0f);
@@ -152,9 +157,8 @@ void applySettingsToAudio() {
   applyUsbVolume(settings.getUsbVolume());
   applyUsbFxSend(settings.getUsbFxSend());
 
-  // Master volume - use dacVolume() for digital gain (controls both headphone & line out)
-  // dacVolume(): 0.0 = mute, 1.0 = 0dB (max)
-  sgtl5000_1.dacVolume(constrain(settings.getMasterVolume(), 0.0f, 1.0f));
+  // Master volume - audio-tapered dacVolume() (controls both headphone & line out)
+  applyMasterVolume(settings.getMasterVolume());
 
   // Keep output chain at unity; codec digital volume is the sole output control
   input_amplifier_L.gain(1.0f);
@@ -188,8 +192,9 @@ void setup() {
   AudioNoInterrupts();
 
   sgtl5000_1.enable();
-  // dacVolume(): 0.0 = mute, 1.0 = 0dB (max) — NOT inverted like headphone volume()
-  sgtl5000_1.dacVolume(constrain(settings.getMasterVolume(), 0.0f, 1.0f));
+  // Audio-tapered dacVolume(): pot 0 = mute, 1.0 = 0dB (max) — NOT inverted
+  // like headphone volume()
+  applyMasterVolume(settings.getMasterVolume());
   sgtl5000_1.muteHeadphone();
   sgtl5000_1.unmuteLineout();  // Ensure line output is enabled
   sgtl5000_1.lineOutLevel(13); // Set line out to ~1.2 Vrms (0x1D1D default is OK, but explicit)

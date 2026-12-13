@@ -26,6 +26,12 @@ void lcdml_menu_display(void) {
   if (menuUpdate)
     LCDML.DISP_clear();
 
+  // The Players parameter list reserves col 17 row 1 for the selected player
+  // number (drawn after the rows, like the Samples menu) and marks with "x"
+  // the rows whose parameter the selected player lacks, so its row text stops
+  // at col 16.
+  const bool playersList = UI_playersListDisplayed();
+
   // Reprint both rows on menu AND cursor updates: the selected row is shown
   // in uppercase, the scrollbar sits at col 0 (left), text uses cols 1-17
   // (cols 18-19 always show the peak meter).
@@ -41,12 +47,19 @@ void lcdml_menu_display(void) {
       if (tmp->checkCondition()) {
         if (tmp->checkType_menu() == true) {
           LCDML_getContent(content_text, tmp->getID());
-          content_text[_LCDML_DISP_cols - 3] = '\0';
+          content_text[playersList ? _LCDML_DISP_cols - 4 : _LCDML_DISP_cols - 3] = '\0';
+          uint8_t textCol = 1;
+          if (playersList && UI_playerLacksParam(tmp->getID())) {
+            // "xVolume": the selected player has no clip for this parameter.
+            lcd.setCursor(1, n);
+            lcd.print(n == selectedRow ? 'X' : 'x');
+            textCol = 2;
+          }
           if (n == selectedRow) {
             for (char *p = content_text; *p; p++)
               *p = (char)toupper((unsigned char)*p);
           }
-          lcd.setCursor(1, n);
+          lcd.setCursor(textCol, n);
           lcd.print(content_text);
         } else {
           if (tmp->checkType_dynParam()) {
@@ -60,6 +73,9 @@ void lcdml_menu_display(void) {
   }
 
   drawLeftScrollbar(LCDML.MENU_getCursorPosAbs(), LCDML.MENU_getChilds());
+
+  if (playersList)
+    UI_playersListDrawNumber();
 }
 
 void lcdml_menu_clear(void) {
@@ -73,6 +89,7 @@ void initLCDMenu(void) {
   NervousSuperMother *dev = NervousSuperMother::getInstance();
   dev->setHandlePress(0, uiButton0Pressed);
   dev->setHandleDoublePress(0, uiButton0DoublePressed);
+  dev->setHandleLongPress(0, uiButton0LongPressed);
   dev->setHandlePress(1, uiButton1Pressed);
   dev->setHandleDoublePress(1, uiButton1DoublePressed);
   dev->setHandleLongPress(1, uiButton1LongPressed);

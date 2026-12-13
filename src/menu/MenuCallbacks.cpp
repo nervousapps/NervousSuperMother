@@ -82,8 +82,9 @@ static void drawPageBar(const ParamDef *def, float normalized) {
     drawMenuValueBar(percent, valueLabel, true);
 }
 
-// Redraw the open page's value after a hardware-driven change (called from
-// notifyHardwareParameter and when entering a player page).
+// Redraw the open page (title + value) after a hardware-driven change (called
+// from notifyHardwareParameter), after ENC1 selected a different player, and
+// when entering a player page.
 void UI_menuRefreshHardwareParameter(uint8_t functionId) {
   const ParamId paramId = paramIdForPage(functionId);
   const ParamDef *def = paramDef(paramId);
@@ -93,9 +94,13 @@ void UI_menuRefreshHardwareParameter(uint8_t functionId) {
   uint8_t player = pp >= 0 ? (uint8_t)pp : (uint8_t)appState().playerIndex;
   if ((def->flags & PARAM_CLIP_ONLY) && player >= 4) {
     lcd.setCursor(0, 0);
-    lcd.print("N/A for SD player ");
+    lcd.print("                  ");
+    lcd.setCursor(0, 0);
+    lcd.print("N/A for SD player");
     return;
   }
+  // The title carries the player number ("Vol P3"): ENC1 changes it.
+  printPageTitle(def, player);
   drawPageBar(def, paramRead(paramId, player));
 }
 
@@ -109,8 +114,9 @@ void UI_func_parameter_page(uint8_t param) {
   }
 
   if (LCDML.FUNC_setup()) {
-    // Per-player pages are bound to their submenu's player (and make it the
-    // selected player); global pages keep the current selection.
+    // Every parameter page follows the selected player: ENC1 picks the player
+    // (the contract programs its 0-7 domain), so a page opens on the current
+    // selection. (playerForPage() is the seam for a fixed-player page.)
     int pp = playerForPage(pageId);
     if (pp >= 0)
       appState().playerIndex = pp;
@@ -127,7 +133,11 @@ void UI_func_parameter_page(uint8_t param) {
       return;
     }
     float n = paramRead(paramId, player);
-    setMenuEncoder0(def->encoderMax, paramEncoderFromNormalized(paramId, n));
+    // ENC2 owns this page's value domain (applyEncoderContract leaves
+    // ENC_ROLE_PAGE_VALUE to the page); ENC1 is the player selector.
+    NervousSuperMother::getInstance()->updateEncodeursMaxValue(1, def->encoderMax);
+    NervousSuperMother::getInstance()->updateEncodeursValue(1,
+                                                            paramEncoderFromNormalized(paramId, n));
     lcd.clear();
     printPageTitle(def, player);
     drawPageBar(def, n);
@@ -805,8 +815,9 @@ bool g_sampleFlashActive = false;
 elapsedMillis g_sampleFlashTimer;
 } // namespace
 
-// Col 17 row 1, just before the peak meter (cols 18-19).
-static void drawSampleNumber(bool flashingX) {
+// Col 17 row 1, just before the peak meter (cols 18-19). Shared by the
+// Samples menu and the Players parameter list.
+void drawMenuPlayerNumber(bool flashingX) {
   // The clip-load spinner owns col 17 row 1 while a sample is loading; drawing
   // the player number here would freeze it on one frame.
   if (g_clipLoading)
@@ -845,6 +856,96 @@ static void drawSampleNumber(bool flashingX) {
   }
 }
 
+// ============================================================
+// Players parameter list: ENC1 selects the player (as in the Samples menu),
+// the list marks with "x" the parameters that player lacks, and Enter on a
+// marked row flashes "X" 3x at the player-number spot instead of opening the
+// page. Rows render in lcdml_menu_display; this file owns col 17 row 1.
+// ============================================================
+
+// A parameter the selected player cannot use: the clip-only parameters
+// (Speed, Loop*, Sample*) exist only for the EXTMEM clip players 0-3; the SD
+// players 4-7 stream WAVs and have no clip to point them at.
+bool UI_playerLacksParam(uint8_t pageId) {
+  return isPlayerParamPage(pageId) && paramIsClipOnly(paramIdForPage(pageId)) &&
+         appState().playerIndex >= 4;
+}
+
+bool UI_playersListDisplayed() {
+  return ui().inMenu() && ui().activePageId() == 0 && LCDML.MENU_getParentID(0) == PLAYERS_MENU_ID;
+}
+
+// The highlighted row cannot be opened for the player ENC1 selected.
+bool UI_playersListRowBlocked() {
+  if (!UI_playersListDisplayed())
+    return false;
+  // The highlighted row's id (the pages are default-type elements, so
+  // FUNC_getID() would report "no function" on the list itself).
+  return UI_playerLacksParam(LCDML.MENU_getElementIDFromCursorPos());
+}
+
+namespace {
+uint8_t g_playersFlashCount = 0;
+bool g_playersFlashOn = false;
+bool g_playersFlashActive = false;
+elapsedMillis g_playersFlashTimer;
+} // namespace
+
+void UI_playersListFlashStart() {
+  g_playersFlashActive = true;
+  g_playersFlashCount = 0;
+  g_playersFlashOn = true;
+  g_playersFlashTimer = 0;
+  // Show the first "X" on this loop's display pass.
+  LCDML.DISP_menuUpdate();
+}
+
+void UI_playersListDrawNumber() {
+  if (g_playersFlashActive) {
+    lcd.setCursor(17, 1);
+    lcd.print(g_playersFlashOn ? "X" : " ");
+    return;
+  }
+  drawMenuPlayerNumber(false);
+}
+
+// Called every loop from lcdml_menu_control. The spot changes only on state
+// changes (flash half-cycle, a clip load finishing), so redraws are forced
+// exactly when needed and the rows follow on the next display pass.
+void UI_playersListTick() {
+  if (!UI_playersListDisplayed()) {
+    // Leaving the list, or opening a page, stops a running flash. No draw:
+    // both transitions force an LCDML redraw, and the screen taking over owns
+    // the spot (the page clears it in FUNC_setup; list rows cover col 17).
+    g_playersFlashActive = false;
+    return;
+  }
+
+  bool needsRedraw = false;
+
+  // Non-blocking "X" flash: 3 flashes at the player-number spot, 200 ms per
+  // half-cycle (same as the Samples menu's no-player flash).
+  if (g_playersFlashActive && g_playersFlashTimer >= 200) {
+    g_playersFlashTimer = 0;
+    g_playersFlashOn = !g_playersFlashOn;
+    needsRedraw = true;
+    if (!g_playersFlashOn && ++g_playersFlashCount >= 3)
+      g_playersFlashActive = false;
+  }
+
+  // A clip load finishing while the list is open flashes the OK tick in the
+  // same spot; redraw when its visibility flips so it animates here too.
+  static bool lastOkVisible = false;
+  bool okVisible = okFlashVisible(appState().okFlash);
+  if (okVisible != lastOkVisible) {
+    lastOkVisible = okVisible;
+    needsRedraw = true;
+  }
+
+  if (needsRedraw)
+    LCDML.DISP_menuUpdate();
+}
+
 // Number of entries in the current list level.
 static int sampleListCount() {
   if (appState().sampleMenuLevel == 0)
@@ -881,7 +982,7 @@ static void renderSampleMenu() {
     lcd.print(buf);
   }
   drawLeftScrollbar(cursor, count);
-  drawSampleNumber(false);
+  drawMenuPlayerNumber(false);
 }
 
 void UI_func_sample_select(uint8_t param) {
@@ -923,12 +1024,12 @@ void UI_func_sample_select(uint8_t param) {
     if (g_sampleFlashActive && g_sampleFlashTimer >= 200) {
       g_sampleFlashTimer = 0;
       g_sampleFlashOn = !g_sampleFlashOn;
-      drawSampleNumber(true);
+      drawMenuPlayerNumber(true);
       if (!g_sampleFlashOn) {
         g_sampleFlashCount++;
         if (g_sampleFlashCount >= 3) {
           g_sampleFlashActive = false;
-          drawSampleNumber(false);
+          drawMenuPlayerNumber(false);
         }
       }
     }
@@ -937,7 +1038,7 @@ void UI_func_sample_select(uint8_t param) {
     // survives any menu redraw that may clobber that column. Inverted when
     // the player is locked (ENC1 button).
     if (!g_sampleFlashActive) {
-      drawSampleNumber(false);
+      drawMenuPlayerNumber(false);
     }
 
     if (LCDML.BT_checkEnter()) {
@@ -962,7 +1063,7 @@ void UI_func_sample_select(uint8_t param) {
             g_sampleFlashCount = 0;
             g_sampleFlashOn = true;
             g_sampleFlashTimer = 0;
-            drawSampleNumber(true);
+            drawMenuPlayerNumber(true);
             return;
           }
           snprintf(banks().editableBank[appState().playerIndex],
@@ -973,8 +1074,14 @@ void UI_func_sample_select(uint8_t param) {
                      .directoriesList[appState().numDirectory]
                      .files[appState().sampleMenuCursor]
                      .c_str());
-          if (appState().playerIndex < 4)
+          if (appState().playerIndex < 4) {
             load_sd_sample(appState().playerIndex);
+          } else {
+            // Players 5-8 (playsdwavs) stream the WAV straight from SD: there
+            // is no EXTMEM clip to load, assigning the path IS the load.
+            // Confirm immediately so players 1-8 all get the OK tick.
+            okFlashStart(appState().okFlash, millis());
+          }
           settings.getData().player_index = appState().playerIndex;
           settings.save();
         }

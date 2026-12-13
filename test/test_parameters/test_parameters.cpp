@@ -17,7 +17,7 @@ void tearDown(void) {}
 // ---- table integrity ----
 
 static void test_table_order_matches_persisted_target_list(void) {
-  const uint8_t expected[PARAM_COUNT] = {0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11,
+  const uint8_t expected[PARAM_COUNT] = {0,  1,  2,  4,  5,  6,  7,  8,  9,  10, 11,
                                          12, 13, 16, 17, 18, 19, 20, 21, 22, 23, 24};
   for (uint8_t i = 0; i < PARAM_COUNT; i++) {
     TEST_ASSERT_EQUAL_UINT8(expected[i], kParams[i].id);
@@ -70,7 +70,8 @@ static void test_reverb_time_absolute_ms_domain(void) {
   TEST_ASSERT_FLOAT_WITHIN(1e-6f, 1.0f, paramNormalizedFromEncoder(PARAM_REVERB_TIME, 5000));
   TEST_ASSERT_FLOAT_WITHIN(1e-6f, (1.0f - 0.1f) / 4.9f,
                            paramNormalizedFromEncoder(PARAM_REVERB_TIME, 1000));
-  TEST_ASSERT_EQUAL_INT32(1000, paramEncoderFromNormalized(PARAM_REVERB_TIME, (1.0f - 0.1f) / 4.9f));
+  TEST_ASSERT_EQUAL_INT32(1000,
+                          paramEncoderFromNormalized(PARAM_REVERB_TIME, (1.0f - 0.1f) / 4.9f));
 }
 
 static void test_volume_and_speed_domains(void) {
@@ -115,24 +116,31 @@ struct OraclePage {
 };
 
 static const OraclePage ORACLE[] = {
-  // Per-player parameter pages: SLIDE1 = the page's parameter for the page's
-  // player, all other sliders disabled (the old 11 hand-written arrays are
-  // kept below for the FX pages, which still use SEQUENCE maps).
-  {65, {{4, 0}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}}},
-  {66, {{5, 0}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}}},
-  {69, {{8, 0}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}}},
-  {75, {{4, 1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}}},
-  {135, {{4, 7}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}}},
-  {144, {{13, 7}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}}},
-  {16, {{16, -1}, {17, -1}, {18, -1}, {19, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}}},
-  {17, {{16, -1}, {17, -1}, {18, -1}, {19, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}}},
-  {18, {{16, -1}, {17, -1}, {18, -1}, {19, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}}},
-  {19, {{16, -1}, {17, -1}, {18, -1}, {19, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}}},
+  // Player parameter pages (ids 4-13 == ParamIds): SLIDE1 = the page's
+  // parameter for the player selected with ENC1 (player -1), every other
+  // slider disabled (the old 11 hand-written arrays are kept below for the
+  // FX pages, which still use SEQUENCE maps).
+  {4, {{4, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}}},
+  {5, {{5, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}}},
+  {8, {{8, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}}},
+  {13, {{13, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}}},
+  {16,
+   {{16, -1}, {17, -1}, {18, -1}, {19, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}}},
+  {17,
+   {{16, -1}, {17, -1}, {18, -1}, {19, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}}},
+  {18,
+   {{16, -1}, {17, -1}, {18, -1}, {19, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}}},
+  {19,
+   {{16, -1}, {17, -1}, {18, -1}, {19, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}}},
   {20, {{20, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}}},
-  {21, {{21, -1}, {22, -1}, {20, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}}},
-  {22, {{22, -1}, {21, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}}},
-  {23, {{23, -1}, {24, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}}},
-  {24, {{24, -1}, {23, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}}},
+  {21,
+   {{21, -1}, {22, -1}, {20, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}}},
+  {22,
+   {{22, -1}, {21, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}}},
+  {23,
+   {{23, -1}, {24, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}}},
+  {24,
+   {{24, -1}, {23, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}, {0, -1}}},
 };
 
 static void test_page_maps_match_oracle(void) {
@@ -148,7 +156,9 @@ static void test_page_maps_match_oracle(void) {
 
 static void test_pages_without_map_return_false(void) {
   ParamTarget out[10];
-  const uint8_t noMapPages[] = {0, 1, 2, 3, 4, 13, 14, 15, 25, 26, 27, 28, 29, 33, 56};
+  // 4-13 are the player parameter pages (they map, see the oracle above);
+  // the rest have no page slider map.
+  const uint8_t noMapPages[] = {0, 1, 2, 3, 14, 15, 25, 26, 27, 28, 29, 33, 56};
   for (uint8_t id : noMapPages)
     TEST_ASSERT_FALSE(paramPageSliderMap(id, out));
 }
@@ -163,18 +173,22 @@ static void test_page_map_targets_exist(void) {
 }
 
 static void test_per_player_page_resolution(void) {
-  TEST_ASSERT_EQUAL(PARAM_VOLUME, paramIdForPage(65));
-  TEST_ASSERT_EQUAL_INT(0, playerForPage(65));
-  TEST_ASSERT_EQUAL(PARAM_LOOP_END, paramIdForPage(69));
-  TEST_ASSERT_EQUAL(PARAM_CV_ENABLE, paramIdForPage(144));
-  TEST_ASSERT_EQUAL_INT(7, playerForPage(144));
-  TEST_ASSERT_EQUAL_INT(3, playerForPage(95)); // 65 + 3*10 = P4 volume
+  // The player parameter pages are the ParamIds 4-13 (no P1..P8 level), and
+  // every parameter page follows the player selected with ENC1, so no page is
+  // bound to a fixed player.
+  TEST_ASSERT_EQUAL(PARAM_VOLUME, paramIdForPage(4));
+  TEST_ASSERT_EQUAL(PARAM_CV_ENABLE, paramIdForPage(13));
   TEST_ASSERT_EQUAL(PARAM_REVERB_TIME, paramIdForPage(16));
+  TEST_ASSERT_EQUAL_INT(-1, playerForPage(4));
+  TEST_ASSERT_EQUAL_INT(-1, playerForPage(13));
   TEST_ASSERT_EQUAL_INT(-1, playerForPage(16));
-  TEST_ASSERT_FALSE(isPlayerParamPage(4));
-  TEST_ASSERT_FALSE(isPlayerParamPage(64));
-  TEST_ASSERT_TRUE(isPlayerParamPage(65));
-  TEST_ASSERT_TRUE(isPlayerParamPage(144));
+  TEST_ASSERT_EQUAL_INT(-1, playerForPage(65)); // hidden legacy id, still unbound
+  TEST_ASSERT_FALSE(isPlayerParamPage(3));
+  TEST_ASSERT_TRUE(isPlayerParamPage(4));
+  TEST_ASSERT_TRUE(isPlayerParamPage(13));
+  TEST_ASSERT_FALSE(isPlayerParamPage(14));
+  TEST_ASSERT_FALSE(isPlayerParamPage(65));
+  TEST_ASSERT_FALSE(isPlayerParamPage(144));
   TEST_ASSERT_FALSE(isPlayerParamPage(145));
 }
 

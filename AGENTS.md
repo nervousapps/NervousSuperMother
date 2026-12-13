@@ -22,6 +22,7 @@ authoritative domain language and system rules.
 ├── platformio.ini              # build: env:teensy41, ArduinoJson, LCDMenuLib2, USB_MIDI_AUDIO_SERIAL
 ├── src/                        # firmware: entry, sample player, effects, audio wiring
 │   ├── main.cpp                # setup()/loop(), control-map dispatcher registration
+│   ├── MasterVolume.h          # pure: master-volume audio taper (pot position -> dacVolume)
 │   ├── ControlMap.h            # persisted control map + dispatchers (reads ui().activePageId())
 │   ├── Parameters.h            # pure parameter model: ParamId, ParamDef, page-map descriptors
 │   ├── ParametersFormat.cpp    # pure: kParams table, formatters, conversions, page-map generator
@@ -42,7 +43,7 @@ authoritative domain language and system rules.
 │   ├── EffectProcessorAudioConnections.h
 │   ├── main_utils.h            # MIDI_CHANNEL, chipSelect, DEBUG cpu monitor
 │   ├── menu/                   # LCDMenuLib2 layer
-│   │   ├── MenuDefinition.h    # LCDML tree: Players=P1-P8 submenus; page ids 65+p*10+k (4-13 hidden)
+│   │   ├── MenuDefinition.h    # LCDML tree: Players = the 10 parameter pages (ids 4-13); P1-P8 (57-64) + legacy page ids 65-144 hidden
 │   │   ├── MenuInit.h/.cpp     # LCDML object + display callbacks + handler registration
 │   │   └── MenuCallbacks.h/.cpp# shared parameter page, patch + control-map editors
 │   └── custom-objects/         # play_clip.h, record_clip.h, wav_clip_loader.h,
@@ -70,8 +71,9 @@ authoritative domain language and system rules.
 |------|----------|-------|
 | Audio object wiring | src/AudioConnections.h | sgtl5000 codec, I2S, USB audio, `masterMixL/R`, `samplemixL/R`, input amps |
 | Entry point | src/main.cpp | `setup()`, `loop()`, `applySettingsToAudio()`, `notifyHardwareParameter()` |
+| Master volume taper | src/MasterVolume.h | audio-taper pot position -> `dacVolume()`, applied via `applyMasterVolume()` (main.cpp) |
 | Hardware control routing | src/ControlMap.h | `muxDispatch`/`switchDispatch`/`triggerDispatch*`/`cvDispatch`, `applyMenuParameter` |
-| Parameter pages | src/menu/MenuCallbacks.cpp | `UI_func_*`, `UI_menuRefreshHardwareParameter`, `UI_menuSelectPlayer` |
+| Parameter pages | src/menu/MenuCallbacks.cpp | `UI_func_parameter_page`, `UI_menuRefreshHardwareParameter`, `UI_playersList*` (ENC1 player select, "x" marks) |
 | Menu tree + input wiring | src/menu/MenuDefinition.h, src/menu/MenuInit.cpp | LCDML ids double as control-map target ids |
 | Sample player / clips | src/SamplePlayer.h, src/custom-objects/ | `load_sd_sample`, `loadPlayerPatchSamples`, `WavClipLoader`, `AudioPlayClip` |
 | Effects audio | src/EffectsProcessor.h | `applyReverb*`/`applySend`/`applyI2s2*`/`applyUsb*` + init |
@@ -112,18 +114,30 @@ authoritative domain language and system rules.
 ## ANTI-PATTERNS (THIS PROJECT)
 - **Parameter pages share one callback**: `UI_func_parameter_page`
   (MenuCallbacks.cpp) resolves `paramIdForPage()`/`playerForPage()` from the
-  LCDML id (Parameters.h). Players = P1-P8 submenus, each with 10 parameter
-  pages (ids `65 + player*10 + slot`, slot table in Parameters.h). On those
-  pages SLIDE1 edits the page's parameter for that player (others disabled)
-  and ENC2 edits the value. Adding a player parameter = one table row + one
-  slot entry + one `LCDML_add` line per player. Do not add per-page
-  `UI_func_*` copies or id-range predicates.
+  LCDML id (Parameters.h). The Players submenu lists the 10 parameter pages
+  directly (page ids are the ParamIds 4-13); no page is bound to a player —
+  ENC1 selects the player (0-7, same control as the Samples menu) and every
+  page edits that selection, ENC2 editing the value. On those pages SLIDE1
+  edits the page's parameter for the selected player (others disabled).
+  Adding a player parameter = one table row + one `LCDML_add` line. Do not add
+  per-page `UI_func_*` copies or id-range predicates. LCDML display order is
+  the registration (ascending id) order, and every id 0..N must stay
+  registered — hidden `lcdmlHidden()` entries keep the numbering stable.
 - **Screen identity lives in the UI context** (`src/UiContext.h`, ADR-0002):
   `inMenu`/`activePageId`/`navState`/`baseListIndex` and the encoder contract.
   Do not reintroduce `LCDML.FUNC_getID()` polls outside `UiContext.cpp`, and
   do not program encoder ranges outside `applyEncoderContract()`.
 - **Global mutable state**: `appState()` (raw data), `controlMap()`, `banks()`,
   `settings` singletons plus the redraw caches in `display_covenant.h`.
+- **Unity-sum mixers**: every summing mixer's input gains sum to 1.0 —
+  `MASTER_MIX_PLAYER/I2S2/USB/FX_GAIN` base gains in `src/EffectsProcessor.h`
+  (bus volume params scale their base gain) and 0.25 per player on the FX-send
+  mixers (`spSendClipMix`, `spSendSdL/R`). The player bus is loudest (0.50)
+  because per-player amps are 0..1; `SP_POSTMIX_GAIN` (SamplePlayer.h) shares
+  the make-up with that base gain. Exactly ONE connection per destination
+  input — a second fails silently and that source is silent (bug history:
+  the extra player mix once fed `main_amplifier` ch1, which only has one
+  input).
 - **Display covenant** (`src/display_covenant.h`, ADR-0003): all glyph drawing
   (meter, scrollbar, bars, player number) goes through `LcdWriter` and the
   `GlyphSlot` registry — cols 18-19 and CGRAM 4-7 are the meter, col 0 and
@@ -149,7 +163,10 @@ authoritative domain language and system rules.
 - **One unified handler set**: there is no mode toggle; mux/switch/trigger/CV
   dispatchers are registered once in `setup()` and read the active control map
   at call time. A menu page with a slider map overrides SLIDE1-10 while open;
-  the open page id is stored in the UI context at menu transitions.
+  the open page id is stored in the UI context at menu transitions. ENC1 owns
+  the player number everywhere it is selectable (the Samples menu, the Players
+  pages, the Players list): turn picks, press locks/inverts. The firmware
+  boots straight into the Players menu (`openMenu(3)` in `setup()`).
 - **Type-tag dispatch**: inputs reach `NervousSuperMother::init()` as a
   `controls[]` array of tags (0=switch … 6=volume); the scanner iterates and
   dispatches by tag to the per-type readers.

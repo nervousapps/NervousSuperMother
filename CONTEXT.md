@@ -43,7 +43,12 @@ _Avoid_: folder, directory (general filesystem terms)
 **Mixer**:
 An audio routing node (AudioMixer4) that combines multiple sources into one
 output. `samplemixL/R` mixes the sample players; `masterMixL/R` mixes sample-
-player output (channel 0) with effects output (channel 1).
+player output (channel 0) with line input (1), USB input (2), and effects
+output (3). Rule: a mixer's input gains sum to 1.0 (unity-sum mixer — four
+full-scale inputs mix to full scale, not to 4.0); per-bus volume parameters
+scale their base gain, and exceeding unity is the user's choice. Exactly one
+connection per destination input: a second connection to the same channel
+fails silently and that source produces no output.
 _Avoid_: bus, channel strip
 
 **EXTMEM**:
@@ -107,16 +112,26 @@ _Avoid_: mode (there are no modes), UI state (too generic)
   with the idle inverted player number, redefined on every idle redraw).
   All other content stays within columns 0-17: the idle player number and the
   clip-load spinner share col 17 row 1 (the spinner steals it during a load
-  and restores it after), and when a clip load completes an OK tick flashes
-  twice in place of the player number; col 17 row 0 is free. There is no
+  and restores it after), and when a sample is loaded an OK tick flashes twice
+  in place of the player number — for players 1-4 on EXTMEM load completion,
+  for players 5-8 (which stream from SD) as soon as the bank path is assigned;
+  col 17 row 0 is free. There is no
   parameter overlay and no play indicator. These rules are code in
   `src/display_covenant.h` and host-tested in `test/test_display_covenant`.
 - **Lists: scrollbar on the left, selection = uppercase.** Every list (base
   screen, LCDML menus, control-map pages) draws a scrollbar at column 0
   (shared `drawLeftScrollbar()`, CGRAM slots 0-1) and shows the selected row
   in uppercase; text uses columns 1-17.
-- **Players = pick the player first, then the parameters.** The Players
-  submenu opens P1-P8; each player submenu holds the 10 parameter pages for
-  that player. On those pages SLIDE1 edits the page's parameter for that
-  player (all other sliders disabled) and ENC2 edits the same value; entering
-  a page also makes its player the selected player.
+- **Players = one parameter list, ENC1 picks the player.** The Players
+  submenu lists the 10 parameter pages directly (page ids are the ParamIds
+  4-13; there is no P1-P8 level, those submenu ids stay hidden for id
+  contiguity). ENC1 selects the player number — turn picks 0-7, press
+  locks/inverts, exactly the control used in the Samples menu — on the pages
+  and on the list itself; the list draws the selected player number at col 17
+  row 1 (inverted when locked, the spot the clip spinner and the OK flash own
+  first). ENC2 edits the open page value and navigates the list. SLIDE1 edits
+  the page's parameter for the selected player (all other sliders disabled).
+  The clip-only parameters (Speed, Loop*, Sample*) exist only for the EXTMEM
+  players 0-3: the list marks them "x" for the SD players 4-7 and Enter on a
+  marked row flashes "X" 3x at the player-number spot instead of opening the
+  page.

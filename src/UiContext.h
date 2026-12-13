@@ -46,23 +46,19 @@ struct UiContract {
 
 // The ONE derivation of "what do the encoders do on this screen" — previously
 // written out across clip_spinner.h and MenuInit.cpp.
-// `functionId` is the LCDML function id of the open menu element (0 when none
-// is active, e.g. the root menu page).
+// `activePageId` is the LCDML id of the open parameter page (0 on a list, no
+// page open); `pageHasPlayer` says it is a player parameter page, on which
+// ENC1 selects the player exactly like the Samples menu.
 inline UiContract deriveUiContract(bool inMenu, uint8_t activePageId, bool pageHasPlayer,
-                                   IdleNavState navState, uint8_t functionId = 0) {
+                                   IdleNavState navState) {
   if (inMenu) {
-    if (functionId >= 3 && functionId <= 13) {
-      // Players menu (ids 3-13): ENC1 selects/locks the player number (0-7).
-      if (pageHasPlayer)
-        // Player parameter pages: ENC2 edits the open parameter value.
-        return {ENC_ROLE_PLAYER, ENC_ROLE_PAGE_VALUE};
-      // Players base page: ENC2 has no dedicated role here.
-      return {ENC_ROLE_PLAYER, ENC_ROLE_NONE};
-    }
     if (activePageId == 0)
       return {ENC_ROLE_NONE, ENC_ROLE_MENU_NAV};
     if (pageHasPlayer)
+      // Player parameter pages: ENC1 selects the player, ENC2 edits the value.
       return {ENC_ROLE_PLAYER, ENC_ROLE_PAGE_VALUE};
+    // Global parameter pages: ENC2 edits the value (the page programs the
+    // encoder domain itself, ENC1 has no role).
     return {ENC_ROLE_NONE, ENC_ROLE_PAGE_VALUE};
   }
   switch (navState) {
@@ -130,13 +126,12 @@ public:
     playerLocked_ = !playerLocked_;
   }
   UiContract contract() const {
-    return deriveUiContract(inMenu_, activePageId_, activePageHasPlayer(), navState_,
-                            uiFunctionId());
+    return deriveUiContract(inMenu_, activePageId_, activePageHasPlayer(), navState_);
   }
 
   // ---- wiring (UiContext.cpp) ----
   void applyEncoderContract(); // program both encoders from the contract, once
-  void openMenu(uint8_t id);   // enter the menu at a submenu or function id
+  void openMenu(uint8_t id, bool keepPlayerLock = false); // enter the menu at a submenu or function id
   void exitToBase();           // leave the menu, back to the base screen
   void onBaseActivate();       // ENC1_SW on the base screen
   void onBaseEncoder(long value);
@@ -150,7 +145,7 @@ private:
   uint8_t activePageId_ = 0; // 0 = no parameter page open (base / submenu)
   IdleNavState navState_ = NAV_PLAYER_SELECT;
   uint8_t baseListIndex_ = 0;
-  bool playerLocked_ = false; // player locked in the Players menu
+  bool playerLocked_ = false; // player locked (ENC1 press) in the Players/Samples menus
 };
 
 // Forward declared so UiContext::contract() can call it; defined below the class.

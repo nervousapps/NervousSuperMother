@@ -93,15 +93,20 @@ void UiContext::applyEncoderContract() {
   }
 }
 
-// Enter the menu at a specific element (submenu or FUNC) from the base list
-void UiContext::openMenu(uint8_t id) {
+// Enter the menu at a specific element (submenu or FUNC) from the base list.
+// `keepPlayerLock` carries a locked player across the boundary — only the
+// ENC1_SW long-press entry into Samples asks for it, so a pinned player loads
+// immediately there.
+void UiContext::openMenu(uint8_t id, bool keepPlayerLock) {
   setInMenu(true);
   setActivePage(0);
   menuEncoder0Editing = false;
   menuEditorFunction = _LCDML_NO_FUNC;
   previousMenuEncoder0 = 0;
-  // Unlock the player when leaving the Players menu (ids 3-13)
-  if (id < 3 || id > 13)
+  // Every other menu entry starts unlocked: the player lock is a per-session
+  // pin (the Samples load target, the idle player number), never carried
+  // across a menu boundary.
+  if (!keepPlayerLock)
     unlockPlayer();
   applyEncoderContract();
   LCDML.OTHER_jumpToID(id);
@@ -159,16 +164,36 @@ void UiContext::onBaseActivate() {
 // and locks/unlocks it (press, handled in lcdml_menu_control).
 void UiContext::onBaseEncoder(long value) {
   if (inMenu_) {
-    // In the Players menu (ids 3-13): Enc1 selects the player number.
+    // In the Players menu and the Samples menu, Enc1 selects the player
+    // number: turn = pick 0-7 (blocked while locked), press = lock/unlock
+    // (handled in lcdml_menu_control). On an open parameter page the player
+    // also drives the page; on the Players list it drives the "x" marks and
+    // the player number.
     uint8_t funcId = LCDML.FUNC_getID();
-    if (funcId != _LCDML_NO_FUNC && funcId >= 3 && funcId <= 13) {
-      // When locked, turning ENC1 must not change the player number.
+    if (funcId != _LCDML_NO_FUNC && isPlayerParamPage(funcId) && ui().activePageId() == funcId) {
+      // Open parameter page: refresh the page for the new player (the page id
+      // is also returned while a page is merely highlighted on a list, hence
+      // the activePageId check).
       if (!ui().isPlayerLocked() && appState().playerIndex != value) {
         appState().playerIndex = constrain(value, 0, 7);
         NervousSuperMother::getInstance()->updateEncodeursValue(0, appState().playerIndex);
         UI_menuRefreshHardwareParameter(funcId);
+        // Re-pin ENC2 (the value editor) to the new player's value, like
+        // notifyHardwareParameter does for hardware-driven changes, so the
+        // next turn does not jump from the old player's position.
+        const ParamId paramId = paramIdForPage(funcId);
+        NervousSuperMother::getInstance()->updateEncodeursValue(
+          1,
+          paramEncoderFromNormalized(paramId, paramRead(paramId, (uint8_t)appState().playerIndex)));
       }
-    } else if (funcId == SAMPLE_MENU_ID || ui().activePageId() == SAMPLE_MENU_ID) {
+    } else if (UI_playersListDisplayed()) {
+      // Players list: the "x" marks and the player number follow the player.
+      if (!ui().isPlayerLocked() && appState().playerIndex != value) {
+        appState().playerIndex = constrain(value, 0, 7);
+        NervousSuperMother::getInstance()->updateEncodeursValue(0, appState().playerIndex);
+        LCDML.DISP_menuUpdate();
+      }
+    } else if (ui().activePageId() == SAMPLE_MENU_ID) {
       // Samples menu: turn to pick the player number that receives the sample
       // (press ENC1 to select/invert it). When locked, the player is fixed.
       if (!ui().isPlayerLocked() && appState().playerIndex != value) {
@@ -209,8 +234,7 @@ void UiContext::onMenuEncoder(long value) {
       }
       if (count > 0 && appState().sampleMenuCursor != value) {
         appState().sampleMenuCursor = constrain(value, 0, count - 1);
-        NervousSuperMother::getInstance()->updateEncodeursValue(1,
-                                                                appState().sampleMenuCursor);
+        NervousSuperMother::getInstance()->updateEncodeursValue(1, appState().sampleMenuCursor);
       }
       return;
     }
@@ -342,9 +366,20 @@ static void menuButton0Pressed(byte inputIndex) {
   pendingButtonPressAt[0] = millis();
 }
 
-// ENC1_SW double press: reserved — ENC1 button is player lock/unlock only.
+// ENC1_SW double press: reserved — player lock/unlock is a single press and a
+// long press (Samples shortcut) never double-fires.
 static void menuButton0DoublePressed(byte inputIndex) {
   pendingButtonPress[0] = false;
+}
+
+// ENC1_SW long press: jump straight to the Samples menu from anywhere (idle
+// base screen, the Players list, open parameter pages). The player lock is
+// preserved so a pinned player loads on the first Enter; long-pressing while
+// Samples is already open is a no-op.
+static void menuButton0LongPressed(byte inputIndex) {
+  pendingButtonPress[0] = false; // a long hold is never a short press
+  if (!ui().inMenu() || ui().activePageId() != SAMPLE_MENU_ID)
+    ui().openMenu(SAMPLE_MENU_ID, /*keepPlayerLock=*/true);
 }
 
 static void menuButton1Pressed(byte inputIndex) {
@@ -390,6 +425,10 @@ void lcdml_menu_control(void) {
     ui().applyEncoderContract();
   }
 
+  // Players list: the player number / "X" flash owns col 17 row 1 (the rows
+  // themselves are rendered by lcdml_menu_display).
+  UI_playersListTick();
+
   for (byte button = 0; button < 2; button++) {
     if (!pendingButtonPress[button] ||
         millis() - pendingButtonPressAt[button] <= IDLE_BTN_DOUBLE_MAX) {
@@ -398,14 +437,21 @@ void lcdml_menu_control(void) {
 
     pendingButtonPress[button] = false;
     if (button == 0) {
-      // ENC1_SW: player number lock/unlock only. Turning ENC1 selects the
-      // player; pressing ENC1 toggles the lock on that player. ENC1 button is
-      // never used to exit menus or activate base-list items (those are ENC2's
-      // domain).
+      // ENC1_SW short press: player number lock/unlock. Turning ENC1 selects
+      // the player; this press toggles the lock on that player. (A long press
+      // opens the Samples menu instead — see menuButton0LongPressed.)
       ui().togglePlayerLock();
+      if (UI_playersListDisplayed())
+        LCDML.DISP_menuUpdate(); // the list's player number inverts
     } else if (ui().inMenu()) {
       // ENC2_SW: enter item / confirm inside menus
-      LCDML.BT_enter();
+      if (UI_playersListRowBlocked()) {
+        // The selected player has no clip for this parameter: refuse with the
+        // 3x "X" flash at the player-number spot instead of opening the page.
+        UI_playersListFlashStart();
+      } else {
+        LCDML.BT_enter();
+      }
     } else {
       ui().onNavShortPress();
     }
@@ -418,6 +464,9 @@ void uiButton0Pressed(byte inputIndex) {
 }
 void uiButton0DoublePressed(byte inputIndex) {
   menuButton0DoublePressed(inputIndex);
+}
+void uiButton0LongPressed(byte inputIndex) {
+  menuButton0LongPressed(inputIndex);
 }
 void uiButton1Pressed(byte inputIndex) {
   menuButton1Pressed(inputIndex);

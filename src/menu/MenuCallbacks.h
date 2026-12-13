@@ -30,4 +30,25 @@ static const uint8_t SAMPLE_MENU_ID = 145;
 // sample (flashes "X" 3x at the player-number spot if none is selected).
 void UI_func_sample_select(uint8_t param);
 
+// "Players" submenu id (see MenuDefinition.h): the parameter-page list. The
+// firmware boots here; ENC1 selects the player on it, like in Samples.
+static const uint8_t PLAYERS_MENU_ID = 3;
+
+// Col 17 row 1, the shared player-number spot (see display_covenant.h): the
+// clip-load spinner and the "sample loaded" OK flash own it first, then the
+// selected player number (inverted while the player is locked). Shared by the
+// Samples menu and the Players list.
+void drawMenuPlayerNumber(bool flashingX);
+
+// Players parameter list: the selected player does not have this parameter
+// (the clip-only parameters need the EXTMEM players 0-3). Pure predicate —
+// the list shows it as an "x" mark (lcdml_menu_display) and refuses Enter on
+// it (UI_playersListRowBlocked below).
+bool UI_playerLacksParam(uint8_t pageId);
+bool UI_playersListDisplayed();  // the Players list is the displayed screen
+bool UI_playersListRowBlocked(); // cursor row unavailable for the player
+void UI_playersListDrawNumber(); // col 17 row 1: "X" while flashing, else the number
+void UI_playersListFlashStart(); // refused Enter: 3x "X" at the player-number spot
+void UI_playersListTick();       // per-loop flash timer + redraws (lcdml_menu_control)
+
 #endif

@@ -38,6 +38,14 @@ AudioMixer4 samplemixR;
 AudioMixer4 samplemixExtraL;
 AudioMixer4 samplemixExtraR;
 
+// Sum of both player mixers, pre-post-mix amp. The sum happens HERE, not at
+// masterMix ch0: AudioStream allows exactly one connection per destination
+// input, and masterMix ch0 is already fed by main_amplifier_L/R. (Wiring the
+// extra mix into main_amplifier's channel 1 used to fail silently —
+// AudioAmplifier has a single input, so those players produced NO output.)
+AudioMixer4 spSumL;
+AudioMixer4 spSumR;
+
 // ============================================================
 // SECTION 2: SAMPLE PLAYER CONNECTIONS
 // ============================================================
@@ -74,17 +82,21 @@ AudioConnection extraAmpPatchCord5(amplifiers[6], 0, samplemixExtraR, 2);
 AudioConnection extraAmpPatchCord6(amplifiers[7], 0, samplemixExtraL, 3);
 AudioConnection extraAmpPatchCord7(amplifiers[7], 0, samplemixExtraR, 3);
 
+// Both 4-channel player mixers -> spSumL/R (primary ch0, extra ch1), then
+// the shared post-mix amp -> main amplifier -> masterMix ch0, so players on
+// either mixer get identical gain staging.
+AudioConnection samplemixL_to_spSumL(samplemixL, 0, spSumL, 0);
+AudioConnection samplemixR_to_spSumR(samplemixR, 0, spSumR, 0);
+AudioConnection samplemixExtraL_to_spSumL(samplemixExtraL, 0, spSumL, 1);
+AudioConnection samplemixExtraR_to_spSumR(samplemixExtraR, 0, spSumR, 1);
+
 // Sample player mix -> post-mix amplifier -> main amplifier.
 // sp_postmix_amp carries the make-up gain (SP_POSTMIX_GAIN, set in
 // setupSampleplayer) so the per-player amps can stay at 0..1 and the
 // 4-channel mixers keep headroom.
-AudioConnection outputpatchCord0(samplemixL, 0, sp_postmix_amp_L, 0);
-AudioConnection outputpatchCord1(samplemixR, 0, sp_postmix_amp_R, 0);
+AudioConnection spSumL_to_postmix(spSumL, 0, sp_postmix_amp_L, 0);
+AudioConnection spSumR_to_postmix(spSumR, 0, sp_postmix_amp_R, 0);
 AudioConnection postmixToMainL(sp_postmix_amp_L, 0, main_amplifier_L, 0);
 AudioConnection postmixToMainR(sp_postmix_amp_R, 0, main_amplifier_R, 0);
-
-// samplemixExtraL/R -> main_amplifier_L/R (ch1)
-AudioConnection spExtraToMasterL(samplemixExtraL, 0, main_amplifier_L, 1);
-AudioConnection spExtraToMasterR(samplemixExtraR, 0, main_amplifier_R, 1);
 
 #endif

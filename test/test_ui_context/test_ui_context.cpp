@@ -33,23 +33,17 @@ static void test_menu_submenu_contract(void) {
   TEST_ASSERT_EQUAL(ENC_ROLE_MENU_NAV, c.enc1);
 }
 
-static void test_menu_players_base_contract(void) {
-  // Players base page (id 3): ENC1 selects the player, ENC2 has no role.
-  UiContract c = deriveUiContract(true, 0, false, NAV_PLAYER_SELECT, 3);
-  TEST_ASSERT_EQUAL(ENC_ROLE_PLAYER, c.enc0);
-  TEST_ASSERT_EQUAL(ENC_ROLE_NONE, c.enc1);
+static void test_menu_players_list_contract(void) {
+  // Players list (no page open): ENC2 navigates the parameter-page list.
+  // ENC1 selects the player on the pages themselves (and in the Samples
+  // menu), not on the list.
+  UiContract c = deriveUiContract(true, 0, false, NAV_PLAYER_SELECT);
+  TEST_ASSERT_EQUAL(ENC_ROLE_NONE, c.enc0);
+  TEST_ASSERT_EQUAL(ENC_ROLE_MENU_NAV, c.enc1);
 }
 
 static void test_menu_players_param_page_contract(void) {
-  // Player parameter page (id 4-13): ENC1 selects the player, ENC2 edits.
-  UiContract c = deriveUiContract(true, 4, true, NAV_PLAYER_SELECT, 5);
-  TEST_ASSERT_EQUAL(ENC_ROLE_PLAYER, c.enc0);
-  TEST_ASSERT_EQUAL(ENC_ROLE_PAGE_VALUE, c.enc1);
-}
-
-static void test_menu_player_page_contract(void) {
-  // functionId defaults to 0 (root page), so activePageId=4 takes the
-  // pageHasPlayer branch: ENC1=PLAYER, ENC2=PAGE_VALUE.
+  // Player parameter page (ids 4-13): ENC1 selects the player, ENC2 edits.
   UiContract c = deriveUiContract(true, 4, true, NAV_PLAYER_SELECT);
   TEST_ASSERT_EQUAL(ENC_ROLE_PLAYER, c.enc0);
   TEST_ASSERT_EQUAL(ENC_ROLE_PAGE_VALUE, c.enc1);
@@ -96,9 +90,8 @@ int main(int argc, char **argv) {
   RUN_TEST(test_base_screen_contract);
   RUN_TEST(test_bank_and_sample_nav_contract);
   RUN_TEST(test_menu_submenu_contract);
-  RUN_TEST(test_menu_players_base_contract);
+  RUN_TEST(test_menu_players_list_contract);
   RUN_TEST(test_menu_players_param_page_contract);
-  RUN_TEST(test_menu_player_page_contract);
   RUN_TEST(test_menu_value_page_contract);
   RUN_TEST(test_identity_is_owned_by_the_context);
   return UNITY_END();

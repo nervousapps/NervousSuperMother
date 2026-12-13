@@ -66,8 +66,8 @@ struct ParamDef {
   int encoderMin;
   int encoderMax;
   uint8_t flags;
-  float (*read)(uint8_t player);                    // normalized 0..1
-  void (*write)(uint8_t player, float normalized);  // audio + settings
+  float (*read)(uint8_t player);                   // normalized 0..1
+  void (*write)(uint8_t player, float normalized); // audio + settings
   void (*format)(float normalized, char *buf, uint8_t size);
 };
 
@@ -103,33 +103,28 @@ class AudioPlayClip;
 AudioPlayClip *clipForPlayer(uint8_t player);
 
 // ---- per-player parameter pages ----
-// Menu structure: Players -> P1..P8 (submenu ids 57-64) -> 10 parameter pages
-// per player. LCDML id layout: 65 + player*10 + paramSlot (0..9), contiguous.
-static const uint8_t PLAYER_PAGE_BASE = 65;
-static const uint8_t PLAYER_PAGE_STRIDE = 10;
-static const uint8_t PLAYER_PAGE_END = PLAYER_PAGE_BASE + 8 * PLAYER_PAGE_STRIDE; // 145
-
+// Menu structure: Players -> the 10 parameter pages directly (one level, no
+// P1..P8 submenus). The player parameter page ids are the ParamIds
+// 4-13 (PARAM_VOLUME..PARAM_CV_ENABLE); the effects/inputs pages keep their
+// classic ids 16-24. P1..P8 and the old per-player page ids (65-144) stay
+// registered but hidden in MenuDefinition.h (ids frozen by the persisted
+// control map).
 inline bool isPlayerParamPage(uint8_t pageId) {
-  return pageId >= PLAYER_PAGE_BASE && pageId < PLAYER_PAGE_END;
+  return pageId >= PARAM_VOLUME && pageId <= PARAM_CV_ENABLE;
 }
 
-// The parameter a page displays. Classic ids (16-24 effects, 1/2 patch, ...)
-// map to themselves; per-player pages resolve through the slot table.
+// The parameter a page displays: page ids ARE ParamIds by design (the
+// persisted control map and the menu tree share the numbering).
 inline ParamId paramIdForPage(uint8_t pageId) {
-  if (isPlayerParamPage(pageId)) {
-    static const ParamId slots[PLAYER_PAGE_STRIDE] = {
-      PARAM_VOLUME, PARAM_PAN, PARAM_SPEED, PARAM_LOOP_START, PARAM_LOOP_END,
-      PARAM_LOOP_XFADE, PARAM_LOOP_ENABLE, PARAM_SAMPLE_START, PARAM_SAMPLE_END,
-      PARAM_CV_ENABLE};
-    return slots[(pageId - PLAYER_PAGE_BASE) % PLAYER_PAGE_STRIDE];
-  }
   return (ParamId)pageId;
 }
 
 // The player a page is bound to, or -1 when the page follows the selected
-// player (global pages, or anything outside the per-player submenus).
+// player. No page is bound to a fixed player anymore: ENC1 selects the player
+// (UiContext, same control as the Samples menu) and every page edits it.
 inline int playerForPage(uint8_t pageId) {
-  return isPlayerParamPage(pageId) ? (pageId - PLAYER_PAGE_BASE) / PLAYER_PAGE_STRIDE : -1;
+  (void)pageId;
+  return -1;
 }
 
 // A (target, player) assignment — same field layout as ControlMapEntry.
@@ -141,11 +136,11 @@ struct ParamTarget {
 // Page slider maps: the 10 sliders while a mapping page is open.
 enum PageMapKind : uint8_t {
   PAGE_MAP_NONE = 0,
-  PAGE_MAP_PER_PLAYER, // S1-8 = param for P1-P8, S9-10 none
-  PAGE_MAP_PAIRS,      // S1-2 = a/b for P1, S3-4 = a/b for P2, ... (4 players)
-  PAGE_MAP_SEQUENCE,   // S1 = a, S2 = b, S3 = c, S4 = d (globals)
-  PAGE_MAP_BOOL_SPREAD,// S1-8 = boolean param for P1-P8
-  PAGE_MAP_SINGLE,     // S1 = param, rest none
+  PAGE_MAP_PER_PLAYER,  // S1-8 = param for P1-P8, S9-10 none
+  PAGE_MAP_PAIRS,       // S1-2 = a/b for P1, S3-4 = a/b for P2, ... (4 players)
+  PAGE_MAP_SEQUENCE,    // S1 = a, S2 = b, S3 = c, S4 = d (globals)
+  PAGE_MAP_BOOL_SPREAD, // S1-8 = boolean param for P1-P8
+  PAGE_MAP_SINGLE,      // S1 = param, rest none
 };
 
 struct PageMapDef {

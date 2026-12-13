@@ -155,8 +155,9 @@ const PageMapDef kPageMaps[] = {
 const uint8_t kPageMapCount = sizeof(kPageMaps) / sizeof(kPageMaps[0]);
 
 bool paramPageSliderMap(uint8_t pageId, ParamTarget out[10]) {
-  // Per-player parameter pages: SLIDE1 edits the page's parameter for the
-  // page's player; every other slider is disabled while the page is open.
+  // Player parameter pages: SLIDE1 edits the page's parameter for the player
+  // selected with ENC1 (player -1); every other slider is disabled while the
+  // page is open.
   if (isPlayerParamPage(pageId)) {
     for (uint8_t i = 0; i < 10; i++)
       out[i] = {PARAM_NONE, -1};

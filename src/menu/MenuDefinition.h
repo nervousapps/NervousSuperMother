@@ -17,9 +17,17 @@ LCDML_add(3, LCDML_0, 2, "Players", NULL);
 // (0-7), ENC2 scrolls the list. Loads the chosen sample into the locked
 // player; flashes "X" 3x if no player is selected.
 LCDML_add(145, LCDML_0, 8, "Samples", UI_func_sample_select);
-// Players -> P1..P8 (one level to pick the player) -> the 10 parameter
-// pages for that player. ids: 57+i player submenus, 65+p*10+k pages.
-LCDML_add(57, LCDML_0_2, 1, "P1", NULL);
+// Players -> the 10 parameter pages directly (one level, no P1..P8): the
+// page ids ARE the ParamIds (4-13 = PARAM_VOLUME..PARAM_CV_ENABLE), so every
+// page follows the player selected with ENC1 (turn = pick 0-7, press =
+// lock/invert — the same control as the Samples menu) while ENC2 edits the
+// value. P1..P8 (57-64) and the old per-player page ids (65-144) below stay
+// registered but hidden: ids must stay contiguous and the persisted control
+// map froze the numbering.
+static bool lcdmlHidden() {
+  return false;
+}
+LCDML_addAdvanced(57, LCDML_0_2, 1, lcdmlHidden, "-", NULL, 0, _LCDML_TYPE_default);
 LCDML_add(65, LCDML_0_2_1, 1, "Volume", UI_func_parameter_page);
 LCDML_add(66, LCDML_0_2_1, 2, "Pan", UI_func_parameter_page);
 LCDML_add(67, LCDML_0_2_1, 3, "Speed", UI_func_parameter_page);
@@ -30,7 +38,7 @@ LCDML_add(71, LCDML_0_2_1, 7, "Loop Enabled", UI_func_parameter_page);
 LCDML_add(72, LCDML_0_2_1, 8, "Sample Start", UI_func_parameter_page);
 LCDML_add(73, LCDML_0_2_1, 9, "Sample End", UI_func_parameter_page);
 LCDML_add(74, LCDML_0_2_1, 10, "CV Enabled", UI_func_parameter_page);
-LCDML_add(58, LCDML_0_2, 2, "P2", NULL);
+LCDML_addAdvanced(58, LCDML_0_2, 2, lcdmlHidden, "-", NULL, 0, _LCDML_TYPE_default);
 LCDML_add(75, LCDML_0_2_2, 1, "Volume", UI_func_parameter_page);
 LCDML_add(76, LCDML_0_2_2, 2, "Pan", UI_func_parameter_page);
 LCDML_add(77, LCDML_0_2_2, 3, "Speed", UI_func_parameter_page);
@@ -41,7 +49,7 @@ LCDML_add(81, LCDML_0_2_2, 7, "Loop Enabled", UI_func_parameter_page);
 LCDML_add(82, LCDML_0_2_2, 8, "Sample Start", UI_func_parameter_page);
 LCDML_add(83, LCDML_0_2_2, 9, "Sample End", UI_func_parameter_page);
 LCDML_add(84, LCDML_0_2_2, 10, "CV Enabled", UI_func_parameter_page);
-LCDML_add(59, LCDML_0_2, 3, "P3", NULL);
+LCDML_addAdvanced(59, LCDML_0_2, 3, lcdmlHidden, "-", NULL, 0, _LCDML_TYPE_default);
 LCDML_add(85, LCDML_0_2_3, 1, "Volume", UI_func_parameter_page);
 LCDML_add(86, LCDML_0_2_3, 2, "Pan", UI_func_parameter_page);
 LCDML_add(87, LCDML_0_2_3, 3, "Speed", UI_func_parameter_page);
@@ -52,7 +60,7 @@ LCDML_add(91, LCDML_0_2_3, 7, "Loop Enabled", UI_func_parameter_page);
 LCDML_add(92, LCDML_0_2_3, 8, "Sample Start", UI_func_parameter_page);
 LCDML_add(93, LCDML_0_2_3, 9, "Sample End", UI_func_parameter_page);
 LCDML_add(94, LCDML_0_2_3, 10, "CV Enabled", UI_func_parameter_page);
-LCDML_add(60, LCDML_0_2, 4, "P4", NULL);
+LCDML_addAdvanced(60, LCDML_0_2, 4, lcdmlHidden, "-", NULL, 0, _LCDML_TYPE_default);
 LCDML_add(95, LCDML_0_2_4, 1, "Volume", UI_func_parameter_page);
 LCDML_add(96, LCDML_0_2_4, 2, "Pan", UI_func_parameter_page);
 LCDML_add(97, LCDML_0_2_4, 3, "Speed", UI_func_parameter_page);
@@ -63,7 +71,7 @@ LCDML_add(101, LCDML_0_2_4, 7, "Loop Enabled", UI_func_parameter_page);
 LCDML_add(102, LCDML_0_2_4, 8, "Sample Start", UI_func_parameter_page);
 LCDML_add(103, LCDML_0_2_4, 9, "Sample End", UI_func_parameter_page);
 LCDML_add(104, LCDML_0_2_4, 10, "CV Enabled", UI_func_parameter_page);
-LCDML_add(61, LCDML_0_2, 5, "P5", NULL);
+LCDML_addAdvanced(61, LCDML_0_2, 5, lcdmlHidden, "-", NULL, 0, _LCDML_TYPE_default);
 LCDML_add(105, LCDML_0_2_5, 1, "Volume", UI_func_parameter_page);
 LCDML_add(106, LCDML_0_2_5, 2, "Pan", UI_func_parameter_page);
 LCDML_add(107, LCDML_0_2_5, 3, "Speed", UI_func_parameter_page);
@@ -74,7 +82,7 @@ LCDML_add(111, LCDML_0_2_5, 7, "Loop Enabled", UI_func_parameter_page);
 LCDML_add(112, LCDML_0_2_5, 8, "Sample Start", UI_func_parameter_page);
 LCDML_add(113, LCDML_0_2_5, 9, "Sample End", UI_func_parameter_page);
 LCDML_add(114, LCDML_0_2_5, 10, "CV Enabled", UI_func_parameter_page);
-LCDML_add(62, LCDML_0_2, 6, "P6", NULL);
+LCDML_addAdvanced(62, LCDML_0_2, 6, lcdmlHidden, "-", NULL, 0, _LCDML_TYPE_default);
 LCDML_add(115, LCDML_0_2_6, 1, "Volume", UI_func_parameter_page);
 LCDML_add(116, LCDML_0_2_6, 2, "Pan", UI_func_parameter_page);
 LCDML_add(117, LCDML_0_2_6, 3, "Speed", UI_func_parameter_page);
@@ -85,7 +93,7 @@ LCDML_add(121, LCDML_0_2_6, 7, "Loop Enabled", UI_func_parameter_page);
 LCDML_add(122, LCDML_0_2_6, 8, "Sample Start", UI_func_parameter_page);
 LCDML_add(123, LCDML_0_2_6, 9, "Sample End", UI_func_parameter_page);
 LCDML_add(124, LCDML_0_2_6, 10, "CV Enabled", UI_func_parameter_page);
-LCDML_add(63, LCDML_0_2, 7, "P7", NULL);
+LCDML_addAdvanced(63, LCDML_0_2, 7, lcdmlHidden, "-", NULL, 0, _LCDML_TYPE_default);
 LCDML_add(125, LCDML_0_2_7, 1, "Volume", UI_func_parameter_page);
 LCDML_add(126, LCDML_0_2_7, 2, "Pan", UI_func_parameter_page);
 LCDML_add(127, LCDML_0_2_7, 3, "Speed", UI_func_parameter_page);
@@ -96,7 +104,7 @@ LCDML_add(131, LCDML_0_2_7, 7, "Loop Enabled", UI_func_parameter_page);
 LCDML_add(132, LCDML_0_2_7, 8, "Sample Start", UI_func_parameter_page);
 LCDML_add(133, LCDML_0_2_7, 9, "Sample End", UI_func_parameter_page);
 LCDML_add(134, LCDML_0_2_7, 10, "CV Enabled", UI_func_parameter_page);
-LCDML_add(64, LCDML_0_2, 8, "P8", NULL);
+LCDML_addAdvanced(64, LCDML_0_2, 8, lcdmlHidden, "-", NULL, 0, _LCDML_TYPE_default);
 LCDML_add(135, LCDML_0_2_8, 1, "Volume", UI_func_parameter_page);
 LCDML_add(136, LCDML_0_2_8, 2, "Pan", UI_func_parameter_page);
 LCDML_add(137, LCDML_0_2_8, 3, "Speed", UI_func_parameter_page);
@@ -107,23 +115,22 @@ LCDML_add(141, LCDML_0_2_8, 7, "Loop Enabled", UI_func_parameter_page);
 LCDML_add(142, LCDML_0_2_8, 8, "Sample Start", UI_func_parameter_page);
 LCDML_add(143, LCDML_0_2_8, 9, "Sample End", UI_func_parameter_page);
 LCDML_add(144, LCDML_0_2_8, 10, "CV Enabled", UI_func_parameter_page);
+// The 10 player parameter pages: ids 4-13 are the ParamIds
+// PARAM_VOLUME..PARAM_CV_ENABLE (the persisted numbering). The list marks
+// with "x" the rows the ENC1-selected player lacks (clip-only parameters
+// need the EXTMEM players 0-3); Enter on a marked row flashes "X" 3x at the
+// player-number spot instead of opening the page.
+LCDML_add(4, LCDML_0_2, 10, "Volume", UI_func_parameter_page);
+LCDML_add(5, LCDML_0_2, 11, "Pan", UI_func_parameter_page);
+LCDML_add(6, LCDML_0_2, 12, "Speed", UI_func_parameter_page);
+LCDML_add(7, LCDML_0_2, 13, "Loop Start", UI_func_parameter_page);
+LCDML_add(8, LCDML_0_2, 14, "Loop End", UI_func_parameter_page);
+LCDML_add(9, LCDML_0_2, 15, "Loop Crossfade", UI_func_parameter_page);
+LCDML_add(10, LCDML_0_2, 16, "Loop Enabled", UI_func_parameter_page);
+LCDML_add(11, LCDML_0_2, 17, "Sample Start", UI_func_parameter_page);
+LCDML_add(12, LCDML_0_2, 18, "Sample End", UI_func_parameter_page);
+LCDML_add(13, LCDML_0_2, 19, "CV Enabled", UI_func_parameter_page);
 LCDML_add(30, LCDML_0_2, 9, "Overview", UI_func_slides_view);
-// Ids 4-13 stay registered for id contiguity but are hidden: the per-player
-// submenus above replace the old flat Players parameter list.
-static bool lcdmlHidden() {
-  return false;
-}
-LCDML_addAdvanced(4, LCDML_0_2, 10, lcdmlHidden, "-", NULL, 0, _LCDML_TYPE_default);
-LCDML_addAdvanced(5, LCDML_0_2, 11, lcdmlHidden, "-", NULL, 0, _LCDML_TYPE_default);
-LCDML_addAdvanced(6, LCDML_0_2, 12, lcdmlHidden, "-", NULL, 0, _LCDML_TYPE_default);
-LCDML_addAdvanced(7, LCDML_0_2, 13, lcdmlHidden, "-", NULL, 0, _LCDML_TYPE_default);
-LCDML_addAdvanced(8, LCDML_0_2, 14, lcdmlHidden, "-", NULL, 0, _LCDML_TYPE_default);
-LCDML_addAdvanced(9, LCDML_0_2, 15, lcdmlHidden, "-", NULL, 0, _LCDML_TYPE_default);
-LCDML_addAdvanced(10, LCDML_0_2, 16, lcdmlHidden, "-", NULL, 0, _LCDML_TYPE_default);
-LCDML_addAdvanced(11, LCDML_0_2, 17, lcdmlHidden, "-", NULL, 0, _LCDML_TYPE_default);
-LCDML_addAdvanced(12, LCDML_0_2, 18, lcdmlHidden, "-", NULL, 0, _LCDML_TYPE_default);
-LCDML_addAdvanced(13, LCDML_0_2, 19, lcdmlHidden, "-", NULL, 0, _LCDML_TYPE_default);
-
 
 LCDML_add(14, LCDML_0, 3, "Effects", NULL);
 LCDML_add(15, LCDML_0_3, 1, "Reverb", NULL);

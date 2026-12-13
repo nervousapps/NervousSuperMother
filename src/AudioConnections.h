@@ -68,9 +68,9 @@ AudioConnection spToMasterR(main_amplifier_R, 0, masterMixR, 0);
 
 // --- USB input: usbIn -> masterMix (channel 2) ---
 // Channel 2 is used instead of channel 1 to avoid summing USB
-// with the effects bus on the same mixer channel. USB gain must
-// be set explicitly (e.g. masterMixL.gain(2, 1.0f)) since
-// AudioMixer4 defaults all channels to 0.
+// with the effects bus on the same mixer channel. USB gain is set
+// explicitly via applyUsbVolume(); note the AudioMixer4 constructor
+// defaults every channel to UNITY (not zero).
 AudioConnection usb_to_masterMix_L(usbIn, 0, masterMixL, 2);
 AudioConnection usb_to_masterMix_R(usbIn, 1, masterMixR, 2);
 

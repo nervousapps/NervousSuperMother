@@ -35,6 +35,17 @@ NervousSuperMother *const fxDevice = NervousSuperMother::getInstance();
 
 #define INPUT_GAIN_MAX 5.0f
 
+// masterMix base gains — the FOUR INPUT GAINS SUM TO 1.0 (unity-sum mixer:
+// four full-scale buses mix to full scale instead of clipping). Each bus
+// volume parameter (i2s2/usb/fx level, 0..1) scales its base gain, so a
+// bus turned above its default can still exceed unity — that is the user's
+// choice, and the peak meters show it. The player bus carries the biggest
+// share because the per-player amps are 0..1.
+#define MASTER_MIX_PLAYER_GAIN 0.50f
+#define MASTER_MIX_I2S2_GAIN 0.20f
+#define MASTER_MIX_USB_GAIN 0.15f
+#define MASTER_MIX_FX_GAIN 0.15f
+
 // ============================================================
 // REVERB PARAMETERS (loaded from Settings)
 // ============================================================
@@ -79,8 +90,8 @@ void applyInputGain(float value) {
 
 void applyI2s2Volume(float value) {
   settings.setI2s2Volume(constrain(value, 0.0f, LEVEL_MAX));
-  GainSmoother::setMix(masterMixL, 1, settings.getI2s2Volume());
-  GainSmoother::setMix(masterMixR, 1, settings.getI2s2Volume());
+  GainSmoother::setMix(masterMixL, 1, MASTER_MIX_I2S2_GAIN * settings.getI2s2Volume());
+  GainSmoother::setMix(masterMixR, 1, MASTER_MIX_I2S2_GAIN * settings.getI2s2Volume());
 }
 
 void applyI2s2FxSend(float value) {
@@ -91,8 +102,8 @@ void applyI2s2FxSend(float value) {
 
 void applyUsbVolume(float value) {
   settings.setUsbVolume(constrain(value, 0.0f, LEVEL_MAX));
-  GainSmoother::setMix(masterMixL, 2, settings.getUsbVolume());
-  GainSmoother::setMix(masterMixR, 2, settings.getUsbVolume());
+  GainSmoother::setMix(masterMixL, 2, MASTER_MIX_USB_GAIN * settings.getUsbVolume());
+  GainSmoother::setMix(masterMixR, 2, MASTER_MIX_USB_GAIN * settings.getUsbVolume());
 }
 
 void applyUsbFxSend(float value) {
@@ -134,16 +145,26 @@ void initFxAudioObjects() {
   i2s2_fx_preamp_L.gain(settings.getFxInputGain());
   i2s2_fx_preamp_R.gain(settings.getFxInputGain());
 
-  // Initialize master mixers via apply functions (single source of truth)
-  //   channel 0: sample player passthrough (boosted above unity so sample
-  //   players are loud enough in the mix; dacVolume still trims overall level)
-  //   channel 1: direct i2s2 input (dry) - controlled by applyI2s2Volume
-  //   channel 2: usb input (dry) - controlled by applyUsbVolume
-  //   channel 3: effectMix / reverb (1.0 = full level)
-  masterMixL.gain(0, 1.5f);
-  masterMixL.gain(3, 1.0f);
-  masterMixR.gain(0, 1.5f);
-  masterMixR.gain(3, 1.0f);
+  // FX-send player mixers: four players per mixer, each at 0.25 so the four
+  // input gains sum to 1.0 (unity-sum mixer — four simultaneous full-scale
+  // players send 1.0 into the reverb, not 4.0). The per-player send level
+  // still comes from effectInputMix ch1/ch3 (playerToFxSend).
+  for (uint8_t ch = 0; ch < 4; ch++) {
+    spSendClipMix.gain(ch, 0.25f);
+    spSendSdL.gain(ch, 0.25f);
+    spSendSdR.gain(ch, 0.25f);
+  }
+
+  // Initialize master mixers via apply functions (single source of truth).
+  // Base gains sum to 1.0 across the four inputs (unity-sum mixer):
+  //   channel 0: sample player bus (0.50) — PLAYER_GAIN
+  //   channel 1: direct i2s2 input (0.20 x level) - applyI2s2Volume
+  //   channel 2: usb input (0.15 x level) - applyUsbVolume
+  //   channel 3: effectMix / reverb (0.15) - FX_GAIN
+  masterMixL.gain(0, MASTER_MIX_PLAYER_GAIN);
+  masterMixL.gain(3, MASTER_MIX_FX_GAIN);
+  masterMixR.gain(0, MASTER_MIX_PLAYER_GAIN);
+  masterMixR.gain(3, MASTER_MIX_FX_GAIN);
   applyI2s2Volume(settings.getI2s2Volume());
   applyUsbVolume(settings.getUsbVolume());
 

@@ -31,6 +31,10 @@ extern void applyI2s2FxSend(float);
 extern void applyUsbVolume(float);
 extern void applyUsbFxSend(float);
 
+// Debounced settings.save() driver (main.cpp): the pan-speed pot writes
+// continuously, so its EEPROM save is debounced like master volume.
+extern void requestSettingsSave();
+
 // THE player -> clip resolver. Players 4-7 stream from SD and have no clip
 // parameters; there is deliberately no fallback to another player's clip.
 AudioPlayClip *clipForPlayer(uint8_t player) {
@@ -246,6 +250,28 @@ void writeUsbFxSend(uint8_t player, float normalized) {
   applyUsbFxSend(normalized);
 }
 
+// ---- auto-pan (global: one animation over all players) ----
+
+float readPanSpeed(uint8_t player) {
+  (void)player;
+  return settings.getPanSpeed();
+}
+void writePanSpeed(uint8_t player, float normalized) {
+  (void)player;
+  settings.setPanSpeed(normalized);
+  // The pot moves continuously: persist through the debounced save (same
+  // reasoning as master volume) instead of an EEPROM write per tick.
+  requestSettingsSave();
+}
+float readPanMode(uint8_t player) {
+  (void)player;
+  return settings.getPanMode() ? 1.0f : 0.0f;
+}
+void writePanMode(uint8_t player, float normalized) {
+  (void)player;
+  settings.setPanMode(normalized >= 0.5f);
+}
+
 // ---- shared entry points ----
 
 float paramRead(ParamId id, uint8_t player) {
@@ -274,8 +300,7 @@ void paramApply(ParamId id, uint8_t player, float normalized) {
   // One notify per value change: the open page redraws through the table, and
   // on the home screen the move shows as the 3-char label + value overlay
   // (display_covenant.h).
-  notifyHardwareParameter(id, def->label3, displayValue,
-                          paramEncoderFromNormalized(id, normalized),
+  notifyHardwareParameter(id, def->label3, displayValue, paramEncoderFromNormalized(id, normalized),
                           (def->flags & PARAM_PLAYER_PAGE) ? (int)player : -1);
 
   // Persistence moments are unchanged: only the parameters that saved

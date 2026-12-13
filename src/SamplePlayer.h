@@ -24,11 +24,13 @@ inline NervousSuperMother *device = NervousSuperMother::getInstance();
 // i2s2 input gain (0-100), default 5; persists across volume mode entries
 // (i2s2VolumeValue removed - use settings.getFxInputGain() for FX input gain)
 
-void applyPan(byte playerIndex, float pan) {
+// Write a player's pan position to the summing mixers ONLY (no settings
+// side effect). applyPan owns the stored pan; the auto-pan animation
+// (PanAnimator.h) drives the same gains around the stored value.
+void setPlayerPanGains(byte playerIndex, float pan) {
   if (playerIndex >= NB_PLAYERS)
     return;
 
-  settings.setPlayerPan(playerIndex, constrain(pan, 0.0f, 1.0f));
   byte mixerChannel = playerIndex;
   if (playerIndex == 3) {
     mixerChannel = 0;
@@ -40,9 +42,17 @@ void applyPan(byte playerIndex, float pan) {
   bool usesExtraMix = playerIndex == 3 || playerIndex >= 5;
   AudioMixer4 &leftMixer = usesExtraMix ? samplemixExtraL : samplemixL;
   AudioMixer4 &rightMixer = usesExtraMix ? samplemixExtraR : samplemixR;
-  float panValue = settings.getPlayerPan(playerIndex);
+  float panValue = constrain(pan, 0.0f, 1.0f);
   GainSmoother::setMix(leftMixer, mixerChannel, 0.5f * (1.0f - panValue));
   GainSmoother::setMix(rightMixer, mixerChannel, 0.5f * panValue);
+}
+
+void applyPan(byte playerIndex, float pan) {
+  if (playerIndex >= NB_PLAYERS)
+    return;
+
+  settings.setPlayerPan(playerIndex, constrain(pan, 0.0f, 1.0f));
+  setPlayerPanGains(playerIndex, settings.getPlayerPan(playerIndex));
 }
 
 // Per-player amplifier gain is 0..1 (playerVolume 0-100 / 100); the mix

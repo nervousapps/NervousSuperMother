@@ -46,17 +46,17 @@ struct AppSettings {
   int8_t player_index; // Default: 0
 
   // Effects reverb parameters
-  uint16_t fxReverbTime;   // 0-5000 mapped to 0.1-5.0 seconds, default: 2500 (2.5f)
-  uint8_t fxReverbLevel;   // 0-255 mapped to 0.0-1.0, default: 127 (0.5f)
-  uint8_t fxReverbDamping; // 0-255 mapped to 0.0-1.0, default: 127 (0.5f)
-  uint8_t playerToFxSend;  // 0-255 mapped to 0.0-1.0, default: 0 (0.0f)
+  uint16_t fxReverbTime;    // 0-5000 mapped to 0.1-5.0 seconds, default: 2500 (2.5f)
+  uint8_t fxReverbLevel;    // 0-255 mapped to 0.0-1.0, default: 127 (0.5f)
+  uint8_t fxReverbDamping;  // 0-255 mapped to 0.0-1.0, default: 127 (0.5f)
+  uint8_t playerToFxSend;   // 0-255 mapped to 0.0-1.0, default: 0 (0.0f)
   uint8_t fxInputGain;      // 0-255 mapped to 0.0-5.0, default: 51 (1.0f)
-  uint8_t i2s2Volume;         // 0-255 mapped to 0.0-1.0, default: 127 (0.5f)
-  uint8_t i2s2FxSend;         // 0-255 mapped to 0.0-1.0, default: 0 (0.0f)
-  uint8_t usbVolume;          // 0-255 mapped to 0.0-1.0, default: 127 (0.5f)
-  uint8_t usbFxSend;          // 0-255 mapped to 0.0-1.0, default: 0 (0.0f)
-  uint16_t nmmMasterVolume;   // 0-1023 mapped to 0.0-1.0, default: 819 (0.8f)
-  uint8_t midiChannel;        // 1-16 MIDI channel, default: 16
+  uint8_t i2s2Volume;       // 0-255 mapped to 0.0-1.0, default: 127 (0.5f)
+  uint8_t i2s2FxSend;       // 0-255 mapped to 0.0-1.0, default: 0 (0.0f)
+  uint8_t usbVolume;        // 0-255 mapped to 0.0-1.0, default: 127 (0.5f)
+  uint8_t usbFxSend;        // 0-255 mapped to 0.0-1.0, default: 0 (0.0f)
+  uint16_t nmmMasterVolume; // 0-1023 mapped to 0.0-1.0, default: 819 (0.8f)
+  uint8_t midiChannel;      // 1-16 MIDI channel, default: 16
 
   // Per-player pan (0.0-1.0 mapped to 0-1023)
   uint16_t playerPan[8];
@@ -64,10 +64,18 @@ struct AppSettings {
   // Per-player CV enabled (default true)
   bool playerCvEnabled[8];
 
+  // Auto-pan animation (PanAnimator.h), one global effect over all players:
+  // sweep rate 0..255 -> 0.05..2.0 Hz (0 = off, pans stay at the stored
+  // values) and the mode (false = spatial phase-offset sweep, true = random
+  // re-picks). Appended so the persisted layout (EEPROM addr 0) does not
+  // shift; v5 blobs get these defaults in load()'s migration.
+  uint8_t panSpeed; // Default: 0 (animation off until the pot moves)
+  bool panMode;     // Default: false (spatial)
+
   // Constructor to initialize defaults
   AppSettings() {
     magic = SETTINGS_MAGIC;
-    version = 5;
+    version = 6;
 
     // Player volumes default to 50%
     for (int i = 0; i < 8; i++) {
@@ -85,6 +93,10 @@ struct AppSettings {
       playerCvEnabled[i] = true;
     }
 
+    // Auto-pan off by default: the effect engages when POT1 moves
+    panSpeed = 0;
+    panMode = false;
+
     // Speed defaults to 1.0f (13107/65535 * 5.0 = 1.0)
     speedMin1 = 13107;
     speedMin2 = 13107;
@@ -97,17 +109,17 @@ struct AppSettings {
     player_index = 0;
 
     // Reverb defaults
-    fxReverbTime = 2500;     // 2.5f seconds
-    fxReverbLevel = 127;     // 0.5f
-    fxReverbDamping = 127;   // 0.5f
-    playerToFxSend = 0;      // 0.0f
-    fxInputGain = 51;        // 1.0f (51/255 * 5.0 = 1.0)
-    i2s2Volume = 64;         // 0.5f (64/127.5 = 0.5)
-    i2s2FxSend = 0;          // 0.0f
-    usbVolume = 64;          // 0.5f (64/127.5 = 0.5)
-    usbFxSend = 0;           // 0.0f
-    nmmMasterVolume = 409;   // 0.8f (409/511.5 = 0.8)
-    midiChannel = 16;        // Default MIDI channel 16
+    fxReverbTime = 2500;   // 2.5f seconds
+    fxReverbLevel = 127;   // 0.5f
+    fxReverbDamping = 127; // 0.5f
+    playerToFxSend = 0;    // 0.0f
+    fxInputGain = 51;      // 1.0f (51/255 * 5.0 = 1.0)
+    i2s2Volume = 64;       // 0.5f (64/127.5 = 0.5)
+    i2s2FxSend = 0;        // 0.0f
+    usbVolume = 64;        // 0.5f (64/127.5 = 0.5)
+    usbFxSend = 0;         // 0.0f
+    nmmMasterVolume = 409; // 0.8f (409/511.5 = 0.8)
+    midiChannel = 16;      // Default MIDI channel 16
   }
 };
 
@@ -141,17 +153,30 @@ public:
       for (int i = 0; i < 8; i++) {
         data.playerVolume[i] = constrain(data.playerVolume[i], 0, 10) * 10;
       }
-      // Migrate directly to v5 with nmmMasterVolume initialized
+      // Migrate directly to v6 with nmmMasterVolume initialized and the
+      // auto-pan fields defaulted (added in v6)
       data.nmmMasterVolume = 409;
-      data.version = 5;
+      data.panSpeed = 0;
+      data.panMode = false;
+      data.version = 6;
       EEPROM.put(EEPROM_SETTINGS_ADDR, data);
     } else if (data.version == 4) {
-      // Migration from v4 to v5: add nmmMasterVolume
+      // Migration from v4 to v6: add nmmMasterVolume and the auto-pan fields
       data.nmmMasterVolume = 409;
       data.midiChannel = 16;
-      data.version = 5;
+      data.panSpeed = 0;
+      data.panMode = false;
+      data.version = 6;
       EEPROM.put(EEPROM_SETTINGS_ADDR, data);
-    } else if (data.version != 5) {
+    } else if (data.version == 5) {
+      // Migration from v5 to v6: the auto-pan animation fields (appended, so
+      // every earlier offset is unchanged). A v5 blob has no bytes for them,
+      // so default the animation off and re-persist.
+      data.panSpeed = 0;
+      data.panMode = false;
+      data.version = 6;
+      EEPROM.put(EEPROM_SETTINGS_ADDR, data);
+    } else if (data.version != 6) {
       data = AppSettings();
     }
 
@@ -321,6 +346,23 @@ public:
   }
   void setMasterVolume(float value) {
     data.nmmMasterVolume = (uint16_t)constrain(value * 511.5f, 0.0f, 1023.0f);
+  }
+
+  // Auto-pan speed: 0.0-1.0 <-> uint8_t 0-255 (0 = animation off; the pan
+  // speed parameter's physical range is getPanSpeed() * PARAM_PAN_SPEED_MAX Hz)
+  float getPanSpeed() const {
+    return data.panSpeed / 255.0f;
+  }
+  void setPanSpeed(float value) {
+    data.panSpeed = (uint8_t)constrain(value * 255.0f, 0.0f, 255.0f);
+  }
+
+  // Auto-pan mode: false = spatial (phase-offset sweep), true = random
+  bool getPanMode() const {
+    return data.panMode;
+  }
+  void setPanMode(bool value) {
+    data.panMode = value;
   }
 
   // MIDI channel: 1-16 (uint8_t) <-> float (no scaling)

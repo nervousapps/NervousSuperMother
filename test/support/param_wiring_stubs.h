@@ -30,6 +30,8 @@ READ_STUB(readI2s2Volume)
 READ_STUB(readI2s2FxSend)
 READ_STUB(readUsbVolume)
 READ_STUB(readUsbFxSend)
+READ_STUB(readPanSpeed)
+READ_STUB(readPanMode)
 
 WRITE_STUB(writeVolume)
 WRITE_STUB(writePan)
@@ -50,6 +52,8 @@ WRITE_STUB(writeI2s2Volume)
 WRITE_STUB(writeI2s2FxSend)
 WRITE_STUB(writeUsbVolume)
 WRITE_STUB(writeUsbFxSend)
+WRITE_STUB(writePanSpeed)
+WRITE_STUB(writePanMode)
 
 // Host-test stub for uiFunctionId() (defined in target-only UiContext.cpp).
 // Returns 0 = no LCDML function active (root menu page).

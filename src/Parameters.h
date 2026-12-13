@@ -47,6 +47,11 @@ enum ParamId : uint8_t {
   PARAM_I2S2_FX_SEND = 22,
   PARAM_USB_VOLUME = 23,
   PARAM_USB_FX_SEND = 24,
+  // Auto-pan (ids 146-148; the submenu 146 + its two pages live in
+  // MenuDefinition.h). Fresh ids: the frozen numbering ends at 144 and the
+  // classic globals at 24, so the animation parameters start past 145.
+  PARAM_PAN_SPEED = 147,
+  PARAM_PAN_MODE = 148,
 };
 
 enum ParamFlags : uint8_t {
@@ -71,7 +76,7 @@ struct ParamDef {
   void (*format)(float normalized, char *buf, uint8_t size);
 };
 
-static const uint8_t PARAM_COUNT = 22;
+static const uint8_t PARAM_COUNT = 24;
 extern const ParamDef kParams[PARAM_COUNT];
 
 // Lookup (nullptr for ids with no row)
@@ -199,6 +204,10 @@ float readUsbVolume(uint8_t player);
 void writeUsbVolume(uint8_t player, float normalized);
 float readUsbFxSend(uint8_t player);
 void writeUsbFxSend(uint8_t player, float normalized);
+float readPanSpeed(uint8_t player);
+void writePanSpeed(uint8_t player, float normalized);
+float readPanMode(uint8_t player);
+void writePanMode(uint8_t player, float normalized);
 
 // ---- shared pure formatters (defined in ParametersFormat.cpp) ----
 void formatPercent(float normalized, char *buf, uint8_t size);
@@ -207,6 +216,8 @@ void formatSpeed(float normalized, char *buf, uint8_t size);
 void formatSeconds(float normalized, char *buf, uint8_t size);
 void formatGain(float normalized, char *buf, uint8_t size);
 void formatLevel2(float normalized, char *buf, uint8_t size);
+void formatPanSpeed(float normalized, char *buf, uint8_t size);
+void formatPanMode(float normalized, char *buf, uint8_t size);
 
 // Effect ranges (single definition for the whole firmware)
 #define PARAM_REVERB_TIME_MIN 0.1f
@@ -214,5 +225,7 @@ void formatLevel2(float normalized, char *buf, uint8_t size);
 #define PARAM_LEVEL_MAX 2.0f
 #define PARAM_INPUT_GAIN_MAX 5.0f
 #define PARAM_SPEED_MAX 5.0f
+// Auto-pan rate: full left-right sweep cycles per second (PanAnimator.h)
+#define PARAM_PAN_SPEED_MAX 10.0f
 
 #endif // PARAMETERS_H

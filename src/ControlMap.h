@@ -31,7 +31,9 @@
 
 #define EEPROM_CONTROL_MAP_ADDR 512
 #define CONTROL_MAP_MAGIC 0x4E4D // "NM"
-#define CONTROL_MAP_VERSION 2
+// v3: POT1 -> auto-pan speed and SW1 -> auto-pan mode (v2 had POT1 and all
+// switches unmapped)
+#define CONTROL_MAP_VERSION 3
 
 // AppSettings must not grow into the control map block
 static_assert(sizeof(AppSettings) <= EEPROM_CONTROL_MAP_ADDR,
@@ -198,9 +200,9 @@ inline void defaultsControlMap(ControlMap &m) {
   // SLIDE9 (ch 4) = reverb damping, SLIDE10 (ch 5) = reverb time
   m.controls[4] = {18, -1};
   m.controls[5] = {16, -1};
-  // POT1 = none, POT2 = USB FX send, POT3 = I2S2 FX send,
+  // POT1 = auto-pan speed, POT2 = USB FX send, POT3 = I2S2 FX send,
   // POT4 = player->FX send, POT5 = reverb level
-  m.controls[6] = {TARGET_NONE, -1};
+  m.controls[6] = {PARAM_PAN_SPEED, -1};
   m.controls[7] = {24, -1};
   m.controls[12] = {22, -1};
   m.controls[13] = {19, -1};
@@ -208,6 +210,8 @@ inline void defaultsControlMap(ControlMap &m) {
   // TRIG1 -> play P1 (rising edge = stop), TRIG2 -> play P5
   m.controls[18] = {TARGET_PLAY, 0};
   m.controls[19] = {TARGET_PLAY, 4};
+  // SW1 -> auto-pan mode (off = spatial phase sweep, on = random re-picks)
+  m.controls[15] = {PARAM_PAN_MODE, -1};
   // CV1-4 -> speed P1-P4
   m.controls[20] = {6, 0};
   m.controls[21] = {6, 1};

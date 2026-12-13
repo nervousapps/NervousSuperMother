@@ -19,6 +19,7 @@ MIDI_CREATE_DEFAULT_INSTANCE();
 #include "GainSmoother.h"
 #include "menu/MenuInit.h"
 #include "ControlMap.h"
+#include "PanAnimator.h"
 #include "EffectsProcessor.h"
 #include "display_utils.h"
 #include "UiContext.h"
@@ -115,10 +116,18 @@ void applyMasterVolume(float potNormalized) {
 // previousVolume stores the NORMALIZED volume (0.0-1.0), not raw ADC
 float previousVolume = -1.0f; // -1 = uninitialized
 
-// Master-volume EEPROM save is debounced: the pot moves continuously and
-// settings.save() on every tick wears the EEPROM (100k erase cycles).
-elapsedMillis volSaveTimer;
-bool volSavePending = false;
+// Settings EEPROM save is debounced: parameters whose control moves
+// continuously (the master-volume pot, the auto-pan speed pot) arm this, and
+// loop() writes once the run of changes settles. settings.save() on every
+// tick wears the EEPROM (100k erase cycles).
+elapsedMillis settingsSaveTimer;
+bool settingsSavePending = false;
+
+// Arm the debounced settings.save() (Parameters.cpp wiring calls this).
+void requestSettingsSave() {
+  settingsSavePending = true;
+  settingsSaveTimer = 0;
+}
 
 void onVolChange(float value) {
   // Restore the original volume hack: crossing raw 0 jumps ~0.0 -> ~0.50,
@@ -145,8 +154,8 @@ void onVolChange(float value) {
   // Keep output chain at unity
   input_amplifier_L.gain(1.0f);
   input_amplifier_R.gain(1.0f);
-  volSavePending = true; // persisted from loop() once the pot settles
-  volSaveTimer = 0;
+  // Debounced save: the same path the auto-pan speed pot uses
+  requestSettingsSave();
 }
 
 /**
@@ -448,13 +457,16 @@ void loop() {
     fps = 0;
   }
 
+  // Drive the auto-pan animation (no-op while the speed parameter is 0)
+  updatePanAnimation();
+
   // Ramp all smoothed gains toward their targets (anti-zipper)
   GainSmoother::tick();
 
-  // Debounced master-volume EEPROM save
-  if (volSavePending && volSaveTimer > 800) {
+  // Debounced settings EEPROM save (master volume, auto-pan speed)
+  if (settingsSavePending && settingsSaveTimer > 800) {
     settings.save();
-    volSavePending = false;
+    settingsSavePending = false;
   }
 
   updateLoadingAnimation();

@@ -36,10 +36,28 @@ void formatLevel2(float normalized, char *buf, uint8_t size) {
   snprintf(buf, size, "%u%%", (unsigned)(normalized * PARAM_LEVEL_MAX * 100.0f));
 }
 
+// Auto-pan: sweep rate in Hz (0.05..10.0 cycles/s) and the two modes. The
+// formatters double as the home-screen overlay text, which keeps only the
+// first 3 chars (display_covenant.h), so both stay short.
+void formatPanSpeed(float normalized, char *buf, uint8_t size) {
+  float hz = normalized * PARAM_PAN_SPEED_MAX;
+  // 5 chars max: the page value label is a 6-byte buffer at cols 14-17 and
+  // the peak meter owns cols 18-19, so drop the decimal at the top of travel.
+  if (hz >= 9.95f) {
+    snprintf(buf, size, "%.0fHz", hz); // "10Hz"
+    return;
+  }
+  snprintf(buf, size, "%.1fHz", hz); // "0.1Hz".."9.9Hz"
+}
+
+void formatPanMode(float normalized, char *buf, uint8_t size) {
+  snprintf(buf, size, "%s", normalized >= 0.5f ? "RND" : "SPA");
+}
+
 // ---- the table ----
 
-#define ROW(id, label, name, title, encMin, encMax, flags, read, write, format)                   \
-  { id, label, name, title, encMin, encMax, flags, read, write, format }
+#define ROW(id, label, name, title, encMin, encMax, flags, read, write, format) \
+  {id, label, name, title, encMin, encMax, flags, read, write, format}
 
 const ParamDef kParams[PARAM_COUNT] = {
   ROW(PARAM_NONE, "---", "none", "", 0, 0, 0, nullptr, nullptr, nullptr),
@@ -84,14 +102,22 @@ const ParamDef kParams[PARAM_COUNT] = {
       formatPercent),
   ROW(PARAM_INPUT_GAIN, "ING", "input gain", "Input Gain", 0, 500, PARAM_PERSIST, readInputGain,
       writeInputGain, formatGain),
-  ROW(PARAM_I2S2_VOLUME, "I2S", "i2s2 volume", "I2S2 Volume", 0, 510, PARAM_PERSIST,
-      readI2s2Volume, writeI2s2Volume, formatLevel2),
+  ROW(PARAM_I2S2_VOLUME, "I2S", "i2s2 volume", "I2S2 Volume", 0, 510, PARAM_PERSIST, readI2s2Volume,
+      writeI2s2Volume, formatLevel2),
   ROW(PARAM_I2S2_FX_SEND, "I2S", "i2s2 fx send", "I2S2 FX Send", 0, 255, PARAM_PERSIST,
       readI2s2FxSend, writeI2s2FxSend, formatPercent),
   ROW(PARAM_USB_VOLUME, "USB", "usb volume", "USB Volume", 0, 510, PARAM_PERSIST, readUsbVolume,
       writeUsbVolume, formatLevel2),
   ROW(PARAM_USB_FX_SEND, "USB", "usb fx send", "USB FX Send", 0, 255, PARAM_PERSIST, readUsbFxSend,
       writeUsbFxSend, formatPercent),
+  // Auto-pan (PanAnimator.h): one global animation over all players. No
+  // PARAM_PERSIST on the speed — the pot moves continuously and the save is
+  // debounced (requestSettingsSave) like master volume; the mode persists
+  // immediately because a switch fires once per toggle.
+  ROW(PARAM_PAN_SPEED, "PSP", "pan speed", "Pan Speed", 0, 200, 0, readPanSpeed, writePanSpeed,
+      formatPanSpeed),
+  ROW(PARAM_PAN_MODE, "PMD", "pan mode", "Pan Mode", 0, 1, PARAM_BOOLEAN | PARAM_PERSIST,
+      readPanMode, writePanMode, formatPanMode),
 };
 
 const ParamDef *paramDef(ParamId id) {
@@ -122,8 +148,7 @@ long paramEncoderFromNormalized(ParamId id, float normalized) {
     return 0;
   // Round (not truncate): truncation loses a step on round-trips, e.g. 1.0 s
   // -> 0.18367 -> 999 ms instead of 1000 ms (caught by the host tests).
-  return def->encoderMin +
-         (long)(clamp01(normalized) * (def->encoderMax - def->encoderMin) + 0.5f);
+  return def->encoderMin + (long)(clamp01(normalized) * (def->encoderMax - def->encoderMin) + 0.5f);
 }
 
 void paramFormat(ParamId id, float normalized, char *buf, uint8_t size) {
@@ -152,6 +177,9 @@ const PageMapDef kPageMaps[] = {
   {22, PAGE_MAP_SEQUENCE, PARAM_I2S2_FX_SEND, PARAM_I2S2_VOLUME, PARAM_NONE, PARAM_NONE, 0},
   {23, PAGE_MAP_SEQUENCE, PARAM_USB_VOLUME, PARAM_USB_FX_SEND, PARAM_NONE, PARAM_NONE, 0},
   {24, PAGE_MAP_SEQUENCE, PARAM_USB_FX_SEND, PARAM_USB_VOLUME, PARAM_NONE, PARAM_NONE, 0},
+  // Auto-pan pages: each carries the other one on the next slider
+  {147, PAGE_MAP_SEQUENCE, PARAM_PAN_SPEED, PARAM_PAN_MODE, PARAM_NONE, PARAM_NONE, 0},
+  {148, PAGE_MAP_SEQUENCE, PARAM_PAN_MODE, PARAM_PAN_SPEED, PARAM_NONE, PARAM_NONE, 0},
 };
 
 const uint8_t kPageMapCount = sizeof(kPageMaps) / sizeof(kPageMaps[0]);

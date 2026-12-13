@@ -6,7 +6,7 @@
 
 // LCDML_setup(N) uses N as last_element_id: ids must be contiguous 0..N,
 // each with an LCDML_add (the func/lang tables are generated per id 0..N)
-#define _LCDML_DISP_cnt 145
+#define _LCDML_DISP_cnt 148
 
 // ROOT
 LCDML_add(0, LCDML_0, 1, "Patch", NULL);
@@ -141,6 +141,13 @@ LCDML_add(19, LCDML_0_3, 2, "Send", UI_func_parameter_page);
 LCDML_add(22, LCDML_0_3, 3, "I2S2 FX Send", UI_func_parameter_page);
 LCDML_add(24, LCDML_0_3, 4, "USB FX Send", UI_func_parameter_page);
 LCDML_add(31, LCDML_0_3, 5, "Overview", UI_func_slides_view);
+// Auto-pan: one global animation over all players (PanAnimator.h). Ids
+// 146-148 are fresh (the frozen numbering ends at 144); the two page ids ARE
+// the ParamIds PARAM_PAN_SPEED/PARAM_PAN_MODE, so POT1/SW1 keep mapping them
+// even while the pages are open (the page slider maps also carry them).
+LCDML_add(146, LCDML_0_3, 6, "Auto Pan", NULL);
+LCDML_add(147, LCDML_0_3_6, 1, "Speed", UI_func_parameter_page);
+LCDML_add(148, LCDML_0_3_6, 2, "Mode", UI_func_parameter_page);
 
 LCDML_add(25, LCDML_0, 4, "Inputs", NULL);
 LCDML_add(20, LCDML_0_4, 1, "Input Gain", UI_func_parameter_page);

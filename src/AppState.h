@@ -8,7 +8,7 @@
 class AppState {
 public:
   // Current page editing value (encoder position model). Screen identity
-  // (menu / active page / nav state / base list index) lives in UiContext.h.
+  // (menu / active page) lives in UiContext.h.
   long enc0Val = 0;
 
   // Player selection state

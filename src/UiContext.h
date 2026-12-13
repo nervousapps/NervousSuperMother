@@ -5,10 +5,16 @@
 // UI CONTEXT — the Screen the device is currently showing, and the control
 // contract that goes with it.
 //
-// A Screen is the base screen (list, or the bank/sample navigation) or a menu
-// page. Each screen has ONE control contract: what each encoder does, and
-// which slider map applies. The context owns the screen identity and derives
-// the contract; transitions apply it exactly once (applyEncoderContract).
+// A Screen is a menu page (submenu, list or open parameter page); the main
+// menu list IS the home screen (there is no separate no-menu screen). Each
+// screen has ONE control contract: what each encoder does, and which slider
+// map applies. The context owns the screen identity and derives the contract;
+// transitions apply it exactly once (applyEncoderContract).
+//
+// There is no base-screen list: the LCDMenuLib2 tree is the UI (the firmware
+// boots into the Players list), and the home screen carries no navigable
+// content beyond the list itself — just the peak meter, the player number and
+// the hardware-parameter overlay.
 //
 // This header is PURE (identity + contract derivation): no Arduino/LCDML/SD
 // includes. The wiring (LCDML callbacks, encoder programming, nav machine)
@@ -19,23 +25,11 @@
 
 #include "Parameters.h"
 
-/** Idle screen navigation state machine (3 states). */
-enum IdleNavState : uint8_t { NAV_PLAYER_SELECT = 0, NAV_BANK_SELECT = 1, NAV_SAMPLE_SELECT = 2 };
-
-// Base-screen list (idle, no menu open): ENC1 navigates, ENC1_SW enters.
-#define BASE_LIST_COUNT 9
-#define BASE_LIST_MAX (BASE_LIST_COUNT - 1)
-static const char *const BASE_LIST_ITEMS[BASE_LIST_COUNT] = {
-  "Players", "Samples", "I2S in", "USB in", "Reverb", "Control Map", "Patch", "MIDI ch", "Save"};
-
 // What one encoder does on the current screen.
 enum EncoderRole : uint8_t {
   ENC_ROLE_NONE = 0,   // not programmed by the context
-  ENC_ROLE_BASE_LIST,  // navigates the base-screen list
   ENC_ROLE_PLAYER,     // selects the player (0-7)
   ENC_ROLE_MENU_NAV,   // navigates inside the LCDML menu
-  ENC_ROLE_BANK,       // selects a bank
-  ENC_ROLE_SAMPLE,     // selects a sample inside a bank
   ENC_ROLE_PAGE_VALUE, // edits the open page's value (the page programs it)
 };
 
@@ -49,8 +43,8 @@ struct UiContract {
 // `activePageId` is the LCDML id of the open parameter page (0 on a list, no
 // page open); `pageHasPlayer` says it is a player parameter page, on which
 // ENC1 selects the player exactly like the Samples menu.
-inline UiContract deriveUiContract(bool inMenu, uint8_t activePageId, bool pageHasPlayer,
-                                   IdleNavState navState) {
+// The home screen (no menu open) navigates nothing: it has no list.
+inline UiContract deriveUiContract(bool inMenu, uint8_t activePageId, bool pageHasPlayer) {
   if (inMenu) {
     if (activePageId == 0)
       return {ENC_ROLE_NONE, ENC_ROLE_MENU_NAV};
@@ -61,19 +55,7 @@ inline UiContract deriveUiContract(bool inMenu, uint8_t activePageId, bool pageH
     // encoder domain itself, ENC1 has no role).
     return {ENC_ROLE_NONE, ENC_ROLE_PAGE_VALUE};
   }
-  switch (navState) {
-  case NAV_BANK_SELECT:
-    // ENC1 selects the player number, ENC2 selects the bank (folder)
-    return {ENC_ROLE_PLAYER, ENC_ROLE_BANK};
-  case NAV_SAMPLE_SELECT:
-    // ENC1 selects the player number, ENC2 selects the sample
-    return {ENC_ROLE_PLAYER, ENC_ROLE_SAMPLE};
-  case NAV_PLAYER_SELECT:
-  default:
-    // ENC1 navigates the base list; ENC2 is unused here (player selection
-    // happens in the bank/sample states via ENC1)
-    return {ENC_ROLE_BASE_LIST, ENC_ROLE_NONE};
-  }
+  return {ENC_ROLE_NONE, ENC_ROLE_NONE};
 }
 
 // Forward declared here so the inline UiContext::contract() can call it;
@@ -89,24 +71,12 @@ public:
   uint8_t activePageId() const {
     return activePageId_;
   }
-  IdleNavState navState() const {
-    return navState_;
-  }
-  uint8_t baseListIndex() const {
-    return baseListIndex_;
-  }
 
   void setInMenu(bool active) {
     inMenu_ = active;
   }
   void setActivePage(uint8_t pageId) {
     activePageId_ = pageId;
-  }
-  void setNavState(IdleNavState state) {
-    navState_ = state;
-  }
-  void setBaseListIndex(uint8_t index) {
-    baseListIndex_ = index;
   }
 
   // ---- derived contract ----
@@ -126,25 +96,19 @@ public:
     playerLocked_ = !playerLocked_;
   }
   UiContract contract() const {
-    return deriveUiContract(inMenu_, activePageId_, activePageHasPlayer(), navState_);
+    return deriveUiContract(inMenu_, activePageId_, activePageHasPlayer());
   }
 
   // ---- wiring (UiContext.cpp) ----
   void applyEncoderContract(); // program both encoders from the contract, once
-  void openMenu(uint8_t id, bool keepPlayerLock = false); // enter the menu at a submenu or function id
-  void exitToBase();           // leave the menu, back to the base screen
-  void onBaseActivate();       // ENC1_SW on the base screen
+  void openMenu(uint8_t id,
+                bool keepPlayerLock = false); // enter the menu at a submenu or function id
   void onBaseEncoder(long value);
   void onMenuEncoder(long value);
-  void onNavShortPress();
-  void onNavDoublePress();
-  void onNavLongPress();
 
 private:
   bool inMenu_ = false;
-  uint8_t activePageId_ = 0; // 0 = no parameter page open (base / submenu)
-  IdleNavState navState_ = NAV_PLAYER_SELECT;
-  uint8_t baseListIndex_ = 0;
+  uint8_t activePageId_ = 0;  // 0 = no parameter page open (home / submenu)
   bool playerLocked_ = false; // player locked (ENC1 press) in the Players/Samples menus
 };
 

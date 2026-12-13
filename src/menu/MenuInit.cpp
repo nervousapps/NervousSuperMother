@@ -32,6 +32,9 @@ void lcdml_menu_display(void) {
   // at col 16.
   const bool playersList = UI_playersListDisplayed();
 
+  // `selectedRow` is also what the scrollbar brackets: the row whose line is
+  // actually selected (see drawLeftScrollbar).
+
   // Reprint both rows on menu AND cursor updates: the selected row is shown
   // in uppercase, the scrollbar sits at col 0 (left), text uses cols 1-17
   // (cols 18-19 always show the peak meter).
@@ -72,7 +75,9 @@ void lcdml_menu_display(void) {
     } while (((tmp = tmp->getSibling(1)) != NULL) && (i < maxi));
   }
 
-  drawLeftScrollbar(LCDML.MENU_getCursorPosAbs(), LCDML.MENU_getChilds());
+  // The scrollbar brackets `selectedRow` so the selected line is readable at a
+  // glance; the thumb keeps marking the proportional position.
+  drawLeftScrollbar(LCDML.MENU_getCursorPosAbs(), LCDML.MENU_getChilds(), selectedRow);
 
   if (playersList)
     UI_playersListDrawNumber();
@@ -97,10 +102,10 @@ void initLCDMenu(void) {
   dev->setHandleEncoderChange(0, [](byte inputIndex, long value) { ui().onBaseEncoder(value); });
   dev->setHandleEncoderChange(1, [](byte inputIndex, long value) { ui().onMenuEncoder(value); });
 
-  // Program the base-screen contract at boot. This must not rely on
+  // Program the menu contract at boot. This must not rely on
   // OTHER_jumpToFunc(UI_func_main_screen): that function is not a registered
   // menu element, so the jump is a no-op and ENC1 kept its default range of 0
   // (dead until the first menu round-trip).
   ui().applyEncoderContract();
-  setPreviousMenuEncoder0(ui().baseListIndex());
+  setPreviousMenuEncoder0(0);
 }

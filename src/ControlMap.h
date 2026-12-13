@@ -31,7 +31,7 @@
 
 #define EEPROM_CONTROL_MAP_ADDR 512
 #define CONTROL_MAP_MAGIC 0x4E4D // "NM"
-#define CONTROL_MAP_VERSION 1
+#define CONTROL_MAP_VERSION 2
 
 // AppSettings must not grow into the control map block
 static_assert(sizeof(AppSettings) <= EEPROM_CONTROL_MAP_ADDR,
@@ -127,9 +127,7 @@ inline void controlLabel(uint8_t controlIndex, char *buf) {
   if (controlIndex < NB_MUX_CHANNELS) {
     int s = sliderIndexForChannel(controlIndex);
     if (s >= 0) {
-      buf[0] = 'S';
-      buf[1] = (char)('1' + s);
-      buf[2] = '\0';
+      snprintf(buf, 4, "S%u", (unsigned)(s + 1));
       return;
     }
     int p = potIndexForChannel(controlIndex);
@@ -188,15 +186,15 @@ inline void defaultsControlMap(ControlMap &m) {
   for (int i = 0; i < NB_CONTROLS; i++)
     m.controls[i] = {TARGET_NONE, -1};
 
-  // SLIDE1-4 -> P1: STA, END, SPD, LST ; SLIDE5-8 -> P2 (mux ch 8-11)
+  // SLIDE1-4 -> P1: STA, END, SPD, VOL ; SLIDE5-8 -> P2 (mux ch 8-11)
   m.controls[0] = {11, 0};
   m.controls[1] = {12, 0};
   m.controls[2] = {6, 0};
-  m.controls[3] = {7, 0};
+  m.controls[3] = {4, 0};
   m.controls[8] = {11, 1};
   m.controls[9] = {12, 1};
   m.controls[10] = {6, 1};
-  m.controls[11] = {7, 1};
+  m.controls[11] = {4, 1};
   // SLIDE9 (ch 4) = reverb damping, SLIDE10 (ch 5) = reverb time
   m.controls[4] = {18, -1};
   m.controls[5] = {16, -1};

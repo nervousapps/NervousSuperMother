@@ -78,7 +78,9 @@ const ParamDef kParams[PARAM_COUNT] = {
       readReverbLevel, writeReverbLevel, formatLevel2),
   ROW(PARAM_REVERB_DAMPING, "DMP", "reverb damping", "Reverb Damp", 0, 255, PARAM_PERSIST,
       readReverbDamping, writeReverbDamping, formatPercent),
-  ROW(PARAM_FX_SEND, "SND", "fx send", "FX Send", 0, 255, 0, readFxSend, writeFxSend,
+  // FX Send persists immediately like its I2S2/USB siblings: a slider or knob
+  // move must survive a power cycle, not only a page exit.
+  ROW(PARAM_FX_SEND, "SND", "fx send", "FX Send", 0, 255, PARAM_PERSIST, readFxSend, writeFxSend,
       formatPercent),
   ROW(PARAM_INPUT_GAIN, "ING", "input gain", "Input Gain", 0, 500, PARAM_PERSIST, readInputGain,
       writeInputGain, formatGain),

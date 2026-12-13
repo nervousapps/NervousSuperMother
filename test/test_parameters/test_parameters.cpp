@@ -37,7 +37,7 @@ static void test_flag_assignments(void) {
     bool playerPage = (id >= 4 && id <= 13);
     bool boolean = (id == 10 || id == 13);
     bool clipOnly = (id == 6 || (id >= 7 && id <= 12));
-    bool persist = (id >= 16 && id <= 24 && id != 19);
+    bool persist = (id >= 16 && id <= 24); // all effects/input params persist on write
     TEST_ASSERT_EQUAL_MESSAGE(mapPlayer, flagsAre((ParamId)id, PARAM_MAP_PLAYER), "MAP_PLAYER");
     TEST_ASSERT_EQUAL_MESSAGE(playerPage, flagsAre((ParamId)id, PARAM_PLAYER_PAGE), "PLAYER_PAGE");
     TEST_ASSERT_EQUAL_MESSAGE(boolean, flagsAre((ParamId)id, PARAM_BOOLEAN), "BOOLEAN");

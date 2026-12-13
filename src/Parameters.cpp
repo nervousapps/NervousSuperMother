@@ -269,8 +269,13 @@ void paramApply(ParamId id, uint8_t player, float normalized) {
 
   def->write(player, normalized);
 
-  // One notify per value change; the open page redraws through the table.
-  notifyHardwareParameter(id, paramEncoderFromNormalized(id, normalized),
+  char displayValue[6];
+  def->format(normalized, displayValue, sizeof(displayValue));
+  // One notify per value change: the open page redraws through the table, and
+  // on the home screen the move shows as the 3-char label + value overlay
+  // (display_covenant.h).
+  notifyHardwareParameter(id, def->label3, displayValue,
+                          paramEncoderFromNormalized(id, normalized),
                           (def->flags & PARAM_PLAYER_PAGE) ? (int)player : -1);
 
   // Persistence moments are unchanged: only the parameters that saved

@@ -45,8 +45,8 @@ inline LcdWriter &lcdOut() {
 }
 
 // No-arg convenience wrappers (existing call sites stay unchanged).
-inline void drawLeftScrollbar(int index, int count) {
-  drawLeftScrollbar(lcdOut(), index, count);
+inline void drawLeftScrollbar(int index, int count, int cursorRow = -1) {
+  drawLeftScrollbar(lcdOut(), index, count, cursorRow);
 }
 inline void drawDualPeakMeter(byte leftPercent, byte rightPercent) {
   drawDualPeakMeter(lcdOut(), leftPercent, rightPercent);
@@ -57,14 +57,11 @@ inline void drawValueBar(byte percent, byte barWidth = LCD_COLUMNS) {
 inline void drawPanBar(byte percent, byte barWidth = LCD_COLUMNS) {
   drawPanBar(lcdOut(), percent, barWidth);
 }
-inline void drawIdlePlayerNumber(uint8_t player, bool locked) {
-  drawIdlePlayerNumber(lcdOut(), player, locked);
+inline void drawHardwareParamOverlay(const char *label, const char *value) {
+  drawHardwareParamOverlay(lcdOut(), label, value);
 }
-inline void drawIdleOkTick() {
-  drawIdleOkTick(lcdOut());
-}
-inline void clearIdlePlayerNumber() {
-  clearIdlePlayerNumber(lcdOut());
+inline void clearHardwareParamOverlay() {
+  clearHardwareParamOverlay(lcdOut());
 }
 
 #endif

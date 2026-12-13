@@ -11,24 +11,15 @@
 void setUp(void) {}
 void tearDown(void) {}
 
-static void test_base_screen_contract(void) {
-  UiContract c = deriveUiContract(false, 0, false, NAV_PLAYER_SELECT);
-  TEST_ASSERT_EQUAL(ENC_ROLE_BASE_LIST, c.enc0);
+// The home screen (no menu open) navigates nothing: it has no list.
+static void test_home_screen_contract(void) {
+  UiContract c = deriveUiContract(false, 0, false);
+  TEST_ASSERT_EQUAL(ENC_ROLE_NONE, c.enc0);
   TEST_ASSERT_EQUAL(ENC_ROLE_NONE, c.enc1);
 }
 
-static void test_bank_and_sample_nav_contract(void) {
-  UiContract bank = deriveUiContract(false, 0, false, NAV_BANK_SELECT);
-  TEST_ASSERT_EQUAL(ENC_ROLE_PLAYER, bank.enc0);
-  TEST_ASSERT_EQUAL(ENC_ROLE_BANK, bank.enc1);
-
-  UiContract sample = deriveUiContract(false, 0, false, NAV_SAMPLE_SELECT);
-  TEST_ASSERT_EQUAL(ENC_ROLE_PLAYER, sample.enc0);
-  TEST_ASSERT_EQUAL(ENC_ROLE_SAMPLE, sample.enc1);
-}
-
 static void test_menu_submenu_contract(void) {
-  UiContract c = deriveUiContract(true, 0, false, NAV_PLAYER_SELECT);
+  UiContract c = deriveUiContract(true, 0, false);
   TEST_ASSERT_EQUAL(ENC_ROLE_NONE, c.enc0);
   TEST_ASSERT_EQUAL(ENC_ROLE_MENU_NAV, c.enc1);
 }
@@ -37,20 +28,20 @@ static void test_menu_players_list_contract(void) {
   // Players list (no page open): ENC2 navigates the parameter-page list.
   // ENC1 selects the player on the pages themselves (and in the Samples
   // menu), not on the list.
-  UiContract c = deriveUiContract(true, 0, false, NAV_PLAYER_SELECT);
+  UiContract c = deriveUiContract(true, 0, false);
   TEST_ASSERT_EQUAL(ENC_ROLE_NONE, c.enc0);
   TEST_ASSERT_EQUAL(ENC_ROLE_MENU_NAV, c.enc1);
 }
 
 static void test_menu_players_param_page_contract(void) {
   // Player parameter page (ids 4-13): ENC1 selects the player, ENC2 edits.
-  UiContract c = deriveUiContract(true, 4, true, NAV_PLAYER_SELECT);
+  UiContract c = deriveUiContract(true, 4, true);
   TEST_ASSERT_EQUAL(ENC_ROLE_PLAYER, c.enc0);
   TEST_ASSERT_EQUAL(ENC_ROLE_PAGE_VALUE, c.enc1);
 }
 
 static void test_menu_value_page_contract(void) {
-  UiContract c = deriveUiContract(true, 16, false, NAV_PLAYER_SELECT);
+  UiContract c = deriveUiContract(true, 16, false);
   TEST_ASSERT_EQUAL(ENC_ROLE_NONE, c.enc0);
   TEST_ASSERT_EQUAL(ENC_ROLE_PAGE_VALUE, c.enc1);
 }
@@ -58,10 +49,8 @@ static void test_menu_value_page_contract(void) {
 static void test_identity_is_owned_by_the_context(void) {
   ui().setInMenu(true);
   ui().setActivePage(4);
-  ui().setBaseListIndex(3);
   TEST_ASSERT_TRUE(ui().inMenu());
   TEST_ASSERT_EQUAL_UINT8(4, ui().activePageId());
-  TEST_ASSERT_EQUAL_UINT8(3, ui().baseListIndex());
 
   // A player-scoped page (Volume) gives ENC1=player-select + ENC2=page-value
   TEST_ASSERT_EQUAL(ENC_ROLE_PAGE_VALUE, ui().contract().enc1);
@@ -74,12 +63,9 @@ static void test_identity_is_owned_by_the_context(void) {
   ui().setActivePage(0);
   TEST_ASSERT_EQUAL(ENC_ROLE_MENU_NAV, ui().contract().enc1);
 
-  // Back to the base screen
+  // Back to the home screen: nothing to navigate
   ui().setInMenu(false);
-  ui().setNavState(NAV_BANK_SELECT);
-  TEST_ASSERT_EQUAL(ENC_ROLE_BANK, ui().contract().enc1);
-  ui().setNavState(NAV_PLAYER_SELECT);
-  TEST_ASSERT_EQUAL(ENC_ROLE_BASE_LIST, ui().contract().enc0);
+  TEST_ASSERT_EQUAL(ENC_ROLE_NONE, ui().contract().enc0);
   TEST_ASSERT_EQUAL(ENC_ROLE_NONE, ui().contract().enc1);
 }
 
@@ -87,8 +73,7 @@ int main(int argc, char **argv) {
   (void)argc;
   (void)argv;
   UNITY_BEGIN();
-  RUN_TEST(test_base_screen_contract);
-  RUN_TEST(test_bank_and_sample_nav_contract);
+  RUN_TEST(test_home_screen_contract);
   RUN_TEST(test_menu_submenu_contract);
   RUN_TEST(test_menu_players_list_contract);
   RUN_TEST(test_menu_players_param_page_contract);

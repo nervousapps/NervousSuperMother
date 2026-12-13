@@ -17,7 +17,17 @@
 
 class GainSmoother {
 public:
-  static const uint8_t MAX_ENTRIES = 32;
+  // One entry per (object, channel) ever smoothed. The firmware needs 40:
+  //   samplemixL/R pan gains (8 players x L/R)   16
+  //   per-player volume amps                     8
+  //   fxReverb_amplifier L/R                     2
+  //   effectInputMix L/R ch0-3 (the FX sends)    8
+  //   masterMix L/R ch1-ch2 (i2s2/usb levels)    4
+  //   i2s2_fx_preamp L/R (input gain)            2
+  // 64 leaves headroom; an overflow is reported instead of dropped silently
+  // (the old 32-entry cap discarded the i2s2/USB FX-send gains outright,
+  // which made those parameters dead knobs).
+  static const uint8_t MAX_ENTRIES = 64;
 
   struct Entry {
     AudioAmplifier *amp; // set when smoothing an amplifier
@@ -75,6 +85,9 @@ private:
         return;
       }
     }
+    // Full: never drop silently. A dropped write is indistinguishable from a
+    // dead parameter (that is exactly how the i2s2/USB FX sends broke once).
+    Serial.println("GainSmoother: entry table full, gain NOT applied");
   }
 
   static void apply(const Entry &e) {

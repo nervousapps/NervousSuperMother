@@ -5,10 +5,13 @@ optional SuperDaddyBoard addon. Provides analog switches, muxed sliders/pots,
 digital push-buttons, rotary encoders, trigger/gate inputs, CV inputs, a master
 volume pot, an SGTL5000 codec, a PT8211 stereo DAC, and a 20x2 character LCD.
 
-The firmware drives one unified UI: an LCDMenuLib2 menu over a base screen and
-parameter pages, with every hardware control routed through the persisted
-control map. Sample-player audio and the effects chain are both always active —
-there is no mode toggle.
+The firmware drives one unified UI: an LCDMenuLib2 menu with parameter pages,
+with every hardware control routed through the persisted control map.
+Sample-player audio and the effects chain are both always active — there is no
+mode toggle. The firmware boots straight into the Players list, which IS the
+home screen: it carries no navigable content beyond the list itself — only the
+peak meter, the player number, and the hardware-parameter overlay. ENC2_SW
+long press returns to it from anywhere.
 
 ## Language
 
@@ -70,11 +73,18 @@ ids are frozen because the control map persists them in EEPROM.
 _Avoid_: menu function id (implementation detail), target (control-map storage)
 
 **Screen**:
-The current display surface: the base screen (list, or bank/sample
-navigation) or a menu page. Each Screen has one control contract — what each
+The current display surface: a menu page (submenu, list or open parameter
+page) or the home screen. Each Screen has one control contract — what each
 encoder does and which slider map applies — owned and applied by the UI
 context (`src/UiContext.h`).
 _Avoid_: mode (there are no modes), UI state (too generic)
+
+**Home screen**:
+The screen shown with no menu open (reached by the ENC2_SW long press). It
+carries no navigable content: just the always-on peak meter and the selected
+player number at col 17 row 1. ENC1_SW still locks/unlocks the player.
+_Avoid_: idle screen, base screen (both described a list that no longer
+exists)
 
 ## Rules
 
@@ -95,33 +105,46 @@ _Avoid_: mode (there are no modes), UI state (too generic)
   is open, SLIDE1-10 follow the page map, everything else follows the user map.
   Per-player parameter pages are the exception: only SLIDE1 is overridden (the
   page's parameter for that player) and all other sliders are disabled.
-  The base screen is a list (ENC1 navigates, ENC1_SW enters); inside menus ENC2
-  navigates/edits and ENC1_SW goes back to base. The base "Control Map" entry
-  holds an Overview (scrollable list of all 24 controls -> assigned parameter)
-  and the hardware-select items (S1-S10, P1-P5, SW1-3, T1-2, CV1-4): selecting
-  a control opens a list of the parameters valid for it, Enter selects the
+  There is no base-screen list: the LCDMenuLib2 tree is the UI (the firmware
+  boots into the Players list, which is the home screen), inside menus ENC2
+  navigates/edits and ENC1_SW goes back one level, and the ENC2_SW long press
+  returns to the main menu list (the home screen) from anywhere. The "Control Map" entry holds an Overview (scrollable list of all 24
+  controls -> assigned parameter) and the hardware-select items (S1-S10, P1-P5,
+  SW1-3, T1-2, CV1-4): selecting a control opens a list of the parameters valid
+  for it, Enter selects the
   parameter (then a player list for player-scoped targets) and commits to
   EEPROM + live apply; Quit goes back one step without saving. Sliders/pots
   take continuous/boolean params, switches/triggers none/play/stop/booleans,
   CVs everything. The Overview entries inside Players/Effects/Inputs submenus
   only view the effective map (page map for sliders while a page is open).
 - **Peak meter is always at the right end.** Columns 18 (L) and 19 (R) of the
-  20x2 LCD always show the dual peak meter, in idle and menus, drawn every
-  display refresh from `renderDisplayOverlay()`. It owns CGRAM slots 4-7;
-  scrollbars use slots 0-1, value/pan bars use slots 2-3 (slot 2 is shared
-  with the idle inverted player number, redefined on every idle redraw).
-  All other content stays within columns 0-17: the idle player number and the
-  clip-load spinner share col 17 row 1 (the spinner steals it during a load
-  and restores it after), and when a sample is loaded an OK tick flashes twice
-  in place of the player number — for players 1-4 on EXTMEM load completion,
-  for players 5-8 (which stream from SD) as soon as the bank path is assigned;
-  col 17 row 0 is free. There is no
-  parameter overlay and no play indicator. These rules are code in
+  20x2 LCD always show the dual peak meter, on every screen, drawn every display
+  refresh from `renderDisplayOverlay()`. It owns CGRAM slots 4-7; scrollbars use
+  slots 0-1, value/pan bars use slots 2-3 (slot 2 is shared with the inverted
+  player number, redefined on every redraw). All other content stays within
+  columns 0-17: the player number and the clip-load spinner share col 17 row 1
+  (the spinner steals it during a load and restores it after), and when a sample
+  is loaded an OK tick flashes twice in place of the player number — for players
+  1-4 on EXTMEM load completion, for players 5-8 (which stream from SD) as soon
+  as the bank path is assigned. Cols 14-16 belong to the hardware-parameter
+  overlay: when a hardware control moves a parameter, every screen echoes the
+  change with the parameter's 3-letter label on row 0 and its formatted value on
+  row 1 — the same columns on both lines, so they read as one aligned block, and
+  the last ones still free (the player number keeps col 17 row 1, the meter cols
+  18-19). The overlay is transient: every hardware move re-arms a 2-second window
+  (`HW_PARAM_OVERLAY_MS`), and once it lapses without a move the cells blank
+  out and an open parameter page redraws its own value label (lists re-render
+  on the next cursor move). There is no play indicator. These rules are code in
   `src/display_covenant.h` and host-tested in `test/test_display_covenant`.
-- **Lists: scrollbar on the left, selection = uppercase.** Every list (base
-  screen, LCDML menus, control-map pages) draws a scrollbar at column 0
-  (shared `drawLeftScrollbar()`, CGRAM slots 0-1) and shows the selected row
-  in uppercase; text uses columns 1-17.
+- **Lists: scrollbar on the left, selection = uppercase.** Every list (LCDML
+  menus, control-map pages) draws a scrollbar at column 0 (shared
+  `drawLeftScrollbar()`, CGRAM slots 0-1) and shows the selected row in
+  uppercase; text uses columns 1-17. The scrollbar's tube carries a proportional
+  thumb, and the cell beside the selected line is **bracketed** (caps at the top
+  and bottom of its 5x8 glyph, with the thumb bar showing through when the
+  thumb shares that cell), because the thumb alone lands on the wrong row for
+  odd counts. Callers pass the selected line's display row (`cursorRow`: 0/1,
+  -1 for no bracket).
 - **Players = one parameter list, ENC1 picks the player.** The Players
   submenu lists the 10 parameter pages directly (page ids are the ParamIds
   4-13; there is no P1-P8 level, those submenu ids stay hidden for id

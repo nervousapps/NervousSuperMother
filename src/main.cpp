@@ -30,38 +30,56 @@ MIDI_CREATE_DEFAULT_INSTANCE();
 uint8_t g_leftPeak = 0;
 uint8_t g_rightPeak = 0;
 
-// Display refresh: the always-on peak meter. The idle screen also always
-// shows the selected player number at col 17 row 1 (the covenant reserves
-// column 17 row 1 for the idle player number); when the player has been
-// locked by pressing ENC1 it is drawn inverted, and right after a clip load
-// the OK tick flashes in its place. Nothing is drawn here inside
-// menus: col 17 row 1 is used by menu text and by the samples menu's own
-// player-number rendering (drawSampleNumber), and the clip-load spinner owns
-// it while a sample is loading (all in-menu).
+// Hardware-parameter overlay state (the layout is in display_covenant.h): a
+// hardware control moving a parameter latches its 3-char label and value here,
+// and the overlay is drawn until HW_PARAM_OVERLAY_MS passes without another
+// hardware move, then the cells blank out.
+bool hardwareParameterActive = false;
+char hardwareParameterLabel[4] = {};
+char hardwareParameterValue[4] = {};
+unsigned long hardwareParameterChangedAt = 0;
+
+// Display refresh: the always-on peak meter and the hardware-parameter
+// overlay. The main menu list IS the home screen (there is no separate
+// no-menu screen), so both are drawn on every screen; the menus own the rest
+// of the display, including the player number at col 17 row 1.
 void renderDisplayOverlay() {
   // Peak meter is ALWAYS displayed at the right end (cols 18 = L, 19 = R),
-  // in idle and menus alike. It owns CGRAM slots 4-7, so menu bars
+  // in the home screen and menus alike. It owns CGRAM slots 4-7, so menu bars
   // (slots 2,3) never clobber its glyphs.
   drawDualPeakMeter(g_leftPeak, g_rightPeak);
 
-  // Idle screen only: the selected player number at col 17 row 1, inverted
-  // when locked (ENC1 button) — replaced, right after a clip load, by the OK
-  // tick flashing twice in its place.
-  if (!ui().inMenu()) {
-    if (okFlashVisible(appState().okFlash))
-      drawIdleOkTick();
-    else if (okFlashActive(appState().okFlash))
-      clearIdlePlayerNumber(); // OFF half-cycle between the two flashes
-    else
-      drawIdlePlayerNumber(static_cast<uint8_t>(appState().playerIndex), ui().isPlayerLocked());
+  // The hardware-parameter overlay — label and value, aligned at cols 14-16
+  // (row 0 / row 1), right next to the player number and the meter. Every
+  // hardware move re-arms the 2s window; without one the cells blank out and
+  // whatever the current screen owns there is redrawn.
+  if (hardwareParameterActive) {
+    if (millis() - hardwareParameterChangedAt >= HW_PARAM_OVERLAY_MS) {
+      hardwareParameterActive = false;
+      clearHardwareParamOverlay();
+      // An open parameter page owns cols 14-17 row 1 (its value label), so it
+      // must redraw itself or its label would keep a hole. Lists re-render on
+      // the next cursor move (their row text only reaches cols 14-16 at the
+      // tail), and other FUNC screens redraw on interaction.
+      uint8_t pageId = ui().activePageId();
+      if (pageId != 0)
+        UI_menuRefreshHardwareParameter(pageId);
+    } else {
+      drawHardwareParamOverlay(hardwareParameterLabel, hardwareParameterValue);
+    }
   }
 }
 
-void notifyHardwareParameter(int menuFunctionId, long encoderValue, int hardwarePlayer) {
-  if (!ui().inMenu()) {
-    // Idle screen: no parameter overlay (the page owns parameter display).
-    return;
-  }
+void notifyHardwareParameter(int menuFunctionId, const char *label, const char *value,
+                             long encoderValue, int hardwarePlayer) {
+  // Latch the overlay on EVERY screen: the main menu list is the home screen,
+  // and lists/pages show the feedback too (the page that displays this very
+  // parameter keeps its own bar + value label). Each move re-arms the 2s
+  // window, so a run of moves keeps the overlay up.
+  hwParamOverlayText(hardwareParameterLabel, label);
+  hwParamOverlayText(hardwareParameterValue, value);
+  hardwareParameterActive = true;
+  hardwareParameterChangedAt = millis();
 
   // Sync only when the hardware event targets the parameter the open page
   // displays (page id -> ParamId via the table; a control mapped to the same
@@ -303,7 +321,7 @@ void setup() {
         if (l1Active[k])
           out.writeChar(0, l1Col[k], rev[k]);
 
-      delay(30);
+      delay(120);
 
       // done: every letter transferred, parked at target, and line 2 drained
       bool done = (transferred == N_LEN);
@@ -341,7 +359,7 @@ void setup() {
         }
       for (int c = 0; c < 20; c++)
         out.writeChar(1, c, sLine[c]);
-      delay(30);
+      delay(120);
     }
 
     delay(700);
@@ -390,9 +408,9 @@ void setup() {
 
   // Show the menu directly after the boot animation: no button press is
   // required to bring it up. Menu id 3 ("Players") is the canonical first
-  // screen — it is the same target entered by pressing ENC1_SW on the "Players"
-  // base item (UiContext::onBaseActivate).
-  ui().openMenu(3);
+  // screen — the home screen — and it is also where the ENC2_SW long press
+  // returns from anywhere, so there is a single, obvious entry point.
+  ui().openMenu(PLAYERS_MENU_ID);
 
   // Control map dispatchers: every mux channel, switch, trigger and CV is
   // routed through the persisted map (see ControlMap.h). Dispatchers read
@@ -419,7 +437,7 @@ void loop() {
   NervousSuperMother::getInstance()->update();
   LCDML.loop();
 
-  // Peak meter is always live (idle and menus)
+  // Peak meter is always live (home screen and menus)
   if (fps > 24) {
     if (peak_L.available()) {
       g_leftPeak = peak_L.read() * 100.0;

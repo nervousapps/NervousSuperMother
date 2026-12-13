@@ -123,27 +123,26 @@ void initFxAudioObjects() {
   fxReverb.roomsize(settings.getFxReverbTime() / REVERB_TIME_MAX);
   fxReverb.damping(settings.getFxReverbDamping());
 
-  // Initialize effect mix (receives reverb output on channel 0)
+  // Initialize effect mix (receives reverb output on channel 0) — constant, so
+  // a direct write (nothing else ever moves it).
   effectMixL.gain(0, 1.0f);
   effectMixR.gain(0, 1.0f);
 
-  // Initialize effect input mixer (sums i2s2 + sample player + usb)
+  // Initialize the effect input mixer (sums i2s2 + sample player + usb):
   //   channel 0: i2s2 line input via preamp (FX send)
   //   channel 1: EXTMEM clip send (pre-volume tap)
   //   channel 2: usb input (FX send)
   //   channel 3: SD player send (pre-volume tap)
-  effectInputMixL.gain(0, settings.getI2s2FxSend());     // i2s2 FX send
-  effectInputMixL.gain(1, settings.getPlayerToFxSend()); // EXTMEM clip send
-  effectInputMixL.gain(2, settings.getUsbFxSend());      // usb FX send
-  effectInputMixL.gain(3, settings.getPlayerToFxSend()); // SD player send
-  effectInputMixR.gain(0, settings.getI2s2FxSend());
-  effectInputMixR.gain(1, settings.getPlayerToFxSend());
-  effectInputMixR.gain(2, settings.getUsbFxSend());
-  effectInputMixR.gain(3, settings.getPlayerToFxSend());
-
-  // i2s2 FX preamp (fxInputGain 0..5) — separate from the dry path
-  i2s2_fx_preamp_L.gain(settings.getFxInputGain());
-  i2s2_fx_preamp_R.gain(settings.getFxInputGain());
+  // Every one of those gains goes through its apply function (the single
+  // owner of the parameter): the raw .gain() writes that used to live here
+  // bypassed GainSmoother, so a dropped smoother write left the audio stuck
+  // at the boot value while the page still showed the new one. The apply
+  // functions snap on first set, so this restores settings under
+  // AudioNoInterrupts() and stays in sync with runtime writes.
+  applySend(settings.getPlayerToFxSend());        // player send (ch1 + ch3)
+  applyI2s2FxSend(settings.getI2s2FxSend());      // ch0
+  applyUsbFxSend(settings.getUsbFxSend());        // ch2
+  applyInputGain(settings.getFxInputGain());      // i2s2 FX preamp (0..5)
 
   // FX-send player mixers: four players per mixer, each at 0.25 so the four
   // input gains sum to 1.0 (unity-sum mixer — four simultaneous full-scale

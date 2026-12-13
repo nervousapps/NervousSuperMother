@@ -14,8 +14,6 @@ struct Directories {
   int numberFile;
 };
 
-// IdleNavState moved to UiContext.h (the UI context owns the nav machine).
-
 /** Non-blocking loading animation state */
 struct LoadingAnimation {
   elapsedMillis lastUpdate;
@@ -41,7 +39,8 @@ struct PatchPlayerData {
   int sampleEnd = 100;      // 0-100 (%)
 };
 
-void notifyHardwareParameter(int menuFunctionId, long encoderValue, int hardwarePlayer = -1);
+void notifyHardwareParameter(int menuFunctionId, const char *label, const char *value,
+                             long encoderValue, int hardwarePlayer = -1);
 void loadPlayerPatchSamples(const char *const samplePaths[8],
                             const PatchPlayerData *playerData = nullptr);
 

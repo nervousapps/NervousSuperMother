@@ -10,10 +10,13 @@
 NervousSuperMother is Teensy 4.1 Eurorack firmware built with Arduino and
 PlatformIO, with an optional SuperDaddyBoard add-on. The `NervousSuperMother`
 singleton owns hardware I/O scheduling (mux scan, per-type input readers) and
-the LCD driver. The UI is one unified LCDMenuLib2 menu over a base screen and
-parameter pages; there is no mode toggle. Every hardware control is routed
-through the persisted control map (`src/ControlMap.h`), and sample-player audio
-and the effects chain are both always active. Read `CONTEXT.md` first for
+the LCD driver. The UI is one unified LCDMenuLib2 menu with parameter pages;
+there is no mode toggle. It boots straight into the Players list, which IS the
+home screen (peak meter, player number, hardware-parameter overlay; no
+navigable content beyond the list) — the ENC2_SW long press returns to it from
+anywhere. Every hardware control is routed through
+the persisted control map (`src/ControlMap.h`), and sample-player audio and
+the effects chain are both always active. Read `CONTEXT.md` first for
 authoritative domain language and system rules.
 
 ## STRUCTURE
@@ -28,7 +31,7 @@ authoritative domain language and system rules.
 │   ├── ParametersFormat.cpp    # pure: kParams table, formatters, conversions, page-map generator
 │   ├── Parameters.cpp          # target wiring: per-param read/write, paramApply, clipForPlayer
 │   ├── UiContext.h             # pure: Screen identity + control-contract derivation (ui())
-│   ├── UiContext.cpp           # wiring: LCDML callbacks, encoder contract, nav machine
+│   ├── UiContext.cpp           # wiring: LCDML callbacks, encoder contract, button wiring
 │   ├── AppState.h              # appState() singleton (raw data: playerIndex, enc0Val, patch loading)
 │   ├── SharedTypes.h           # Directories, LoadingAnimation, PatchPlayerData, shared fn decls
 │   ├── Settings.h/.cpp         # AppSettings EEPROM block (addr 0) + typed accessors
@@ -93,7 +96,7 @@ authoritative domain language and system rules.
 | updateLoadingAnimation | fn | src/SamplePlayer.h | drives the loader, applies patch params on completion |
 | initLCDMenu / lcdml_menu_control | fn | src/menu/MenuInit.cpp | LCDML setup + encoder/button callbacks |
 | UI_func_* | fn | src/menu/MenuCallbacks.cpp | per-page FUNC_setup/loop/close callbacks |
-| idle_render / renderIdleOverlay | fn | src/idle_render.h | base-screen text + overlay (scrollbar, player number) |
+| renderDisplayOverlay | fn | src/main.cpp | display refresh callback: peak meter + hardware-parameter overlay (every screen) |
 | update / readCurrentInput | fn | lib/NervousSuperMother/NervousSuperMother.h | input-clock scanner + per-type dispatch |
 
 ## CONVENTIONS
@@ -124,9 +127,11 @@ authoritative domain language and system rules.
   the registration (ascending id) order, and every id 0..N must stay
   registered — hidden `lcdmlHidden()` entries keep the numbering stable.
 - **Screen identity lives in the UI context** (`src/UiContext.h`, ADR-0002):
-  `inMenu`/`activePageId`/`navState`/`baseListIndex` and the encoder contract.
-  Do not reintroduce `LCDML.FUNC_getID()` polls outside `UiContext.cpp`, and
-  do not program encoder ranges outside `applyEncoderContract()`.
+  `inMenu`/`activePageId` and the encoder contract. There is no base-screen
+  list: the LCDML tree is the UI, and the home screen is the main menu list
+  (there is no separate no-menu screen). Do not reintroduce
+  `LCDML.FUNC_getID()` polls outside `UiContext.cpp`, and do not program
+  encoder ranges outside `applyEncoderContract()`.
 - **Global mutable state**: `appState()` (raw data), `controlMap()`, `banks()`,
   `settings` singletons plus the redraw caches in `display_covenant.h`.
 - **Unity-sum mixers**: every summing mixer's input gains sum to 1.0 —
@@ -141,15 +146,21 @@ authoritative domain language and system rules.
 - **Display covenant** (`src/display_covenant.h`, ADR-0003): all glyph drawing
   (meter, scrollbar, bars, player number) goes through `LcdWriter` and the
   `GlyphSlot` registry — cols 18-19 and CGRAM 4-7 are the meter, col 0 and
-  slots 0-1 the scrollbar, slots 2-3 the bars (slot 2 shared with the idle
+  slots 0-1 the scrollbar (its selected-line cell is bracketed, see
+  `drawLeftScrollbar`), slots 2-3 the bars (slot 2 shared with the inverted
   player number). Host-tested in `test/test_display_covenant`. Menus still
-  write text directly to `lcd`; `DisplayDriver`'s buffered path serves the
-  idle screen.
+  write text directly to `lcd`; `DisplayDriver`'s buffered path is unused
+  today (no separate home screen).
 - **No bounds checks**: handlers trust `inputIndex`; out-of-range prints a
   Serial warning only.
-- **No parameter overlay, no play indicator**: the idle screen does not echo
-  hardware parameter changes and does not mark playing clips (user decision).
-  Parameter display lives on the parameter pages.
+- **No play indicator**: the home screen does not mark playing clips (user
+  decision). Hardware parameter moves ARE echoed on every screen — 3-char
+  label and value sharing cols 14-16 (row 0 / row 1, aligned;
+  `renderDisplayOverlay` + `display_covenant.h`, padding/trimming to 3 chars),
+  leaving the player number (col 17 row 1) and peak meter (cols 18-19)
+  untouched. The overlay blanks out 2s after the last hardware move
+  (`HW_PARAM_OVERLAY_MS`); on a parameter page the page then redraws its own
+  bar + value label.
 - **Host tests exist for the pure modules**: `pio test -e native` runs Unity
   tests for the parameter table, formatters, conversions and page maps
   (`test/test_parameters/`). Target-only wiring (audio/settings/LCD) is not
@@ -192,7 +203,7 @@ clang-format -i src/ lib/  # format
   ranges must respect this encoding.
 - `display/Display.h` only declares the global `LiquidCrystal lcd`.
   `DisplayDriver.h` is the real driver (batching, scrolling, line diffing);
-  only the idle screen uses its buffered path today. `display/LcdWriter.h` is
+  its buffered path is unused today. `display/LcdWriter.h` is
   the output seam used by the covenant helpers and their host tests.
 - The custom freeverb implementation contains TODOs for moving a data table to
   a separate file and scaling room-size/damping parameter ranges.

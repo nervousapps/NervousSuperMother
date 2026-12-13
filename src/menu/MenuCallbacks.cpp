@@ -8,6 +8,7 @@
 #include "custom-objects/play_clip.h"
 #include "custom-objects/record_clip.h"
 #include "display_utils.h"
+#include "menu/MenuEditorEncoder.h"
 #include "menu/MenuInit.h"
 #include <Arduino.h>
 #include <Audio.h>
@@ -25,12 +26,8 @@ extern midi::MidiInterface<midi::SerialMIDI<HardwareSerial>> MIDI;
 // Sample player loader (defined in src/SamplePlayer.h).
 void load_sd_sample(long clipIndex);
 
-static void setMenuEncoder0(long maxValue, long value) {
-  // Program encoder 0 (ENC1) only. ENC2 (encoder 1) is dedicated to menu
-  // navigation and parameter value editing; it is never slaved to ENC1's
-  // list-cursor domain.
-  NervousSuperMother::getInstance()->updateEncodeursMaxValue(0, maxValue);
-  NervousSuperMother::getInstance()->updateEncodeursValue(0, value);
+static void setMenuEditorValue(long maxValue, long value) {
+  setMenuEditorEncoder(*NervousSuperMother::getInstance(), maxValue, value);
   appState().enc0Val = value;
 }
 
@@ -367,9 +364,7 @@ static bool readPatchPlayerData(const char *patchPath, PatchPlayerData playerDat
 void UI_func_patch_load(uint8_t param) {
   if (LCDML.FUNC_setup()) {
     selectedPatchSlot = 0;
-    NervousSuperMother::getInstance()->updateEncodeursMaxValue(0, PATCH_SLOT_COUNT - 1);
-    NervousSuperMother::getInstance()->updateEncodeursValue(0, selectedPatchSlot);
-    appState().enc0Val = selectedPatchSlot;
+    setMenuEditorValue(PATCH_SLOT_COUNT - 1, selectedPatchSlot);
     renderPatchSlotScreen("LOAD");
   }
 
@@ -385,7 +380,7 @@ void UI_func_patch_load(uint8_t param) {
       } else {
         selectedPatchSlot = proposed;
       }
-      NervousSuperMother::getInstance()->updateEncodeursValue(0, selectedPatchSlot);
+      setMenuEditorEncoderValue(*NervousSuperMother::getInstance(), selectedPatchSlot);
       renderPatchSlotScreen("LOAD");
     }
 
@@ -427,9 +422,7 @@ void UI_func_patch_load(uint8_t param) {
 void UI_func_patch_save(uint8_t param) {
   if (LCDML.FUNC_setup()) {
     selectedPatchSlot = 0;
-    NervousSuperMother::getInstance()->updateEncodeursMaxValue(0, PATCH_SLOT_COUNT - 1);
-    NervousSuperMother::getInstance()->updateEncodeursValue(0, selectedPatchSlot);
-    appState().enc0Val = selectedPatchSlot;
+    setMenuEditorValue(PATCH_SLOT_COUNT - 1, selectedPatchSlot);
     renderPatchSlotScreen("SAVE");
   }
 
@@ -445,7 +438,7 @@ void UI_func_patch_save(uint8_t param) {
       } else {
         selectedPatchSlot = proposed;
       }
-      NervousSuperMother::getInstance()->updateEncodeursValue(0, selectedPatchSlot);
+      setMenuEditorEncoderValue(*NervousSuperMother::getInstance(), selectedPatchSlot);
       renderPatchSlotScreen("SAVE");
     }
 
@@ -574,9 +567,7 @@ void UI_func_midi_channel(uint8_t param) {
   static long lastEncVal = -1;
 
   if (LCDML.FUNC_setup()) {
-    NervousSuperMother::getInstance()->updateEncodeursMaxValue(0, 16);
-    NervousSuperMother::getInstance()->updateEncodeursValue(0, settings.getMidiChannel());
-    appState().enc0Val = settings.getMidiChannel();
+    setMenuEditorValue(16, settings.getMidiChannel());
     lcd.clear();
     lcd.setCursor(0, 0);
     lcd.print("MIDI Channel");
@@ -647,7 +638,9 @@ static void renderListRows(uint8_t cursor, uint8_t count, ListLabelFn getLabel) 
     lcd.setCursor(1, row);
     lcd.print(buf);
   }
-  drawLeftScrollbar(cursor, count);
+  // The selected line's screen row (first = (cursor / 2) * 2) is what the
+  // scrollbar brackets, beside the uppercase row text.
+  drawLeftScrollbar(cursor, count, cursor % 2);
 }
 
 // ============================================================
@@ -678,7 +671,7 @@ void UI_func_slides_view(uint8_t param) {
 
   if (LCDML.FUNC_setup()) {
     cursor = 0;
-    setMenuEncoder0(NB_CONTROLS - 1, 0);
+    setMenuEditorValue(NB_CONTROLS - 1, 0);
     lcd.clear();
     renderListRows(0, NB_CONTROLS, overviewLabel);
   }
@@ -748,7 +741,7 @@ void UI_func_map_edit_control(uint8_t param) {
       }
     }
     selPlayer = (e.player >= 0) ? (uint8_t)e.player : (uint8_t)appState().playerIndex;
-    setMenuEncoder0(validTargetCount - 1, cursor);
+    setMenuEditorValue(validTargetCount - 1, cursor);
     lcd.clear();
     renderListRows(cursor, validTargetCount, paramListLabel);
   }
@@ -764,7 +757,7 @@ void UI_func_map_edit_control(uint8_t param) {
         uint8_t target = validTargets[cursor];
         if (targetIsPlayerScoped(target)) {
           editStep = 1;
-          setMenuEncoder0(7, selPlayer);
+          setMenuEditorValue(7, selPlayer);
           renderListRows(selPlayer, 8, playerListLabel);
         } else {
           commitControlMapEntry(controlIndex, target, -1);
@@ -785,7 +778,7 @@ void UI_func_map_edit_control(uint8_t param) {
       } else if (LCDML.BT_checkQuit()) {
         // Back to the parameter list without saving
         editStep = 0;
-        setMenuEncoder0(validTargetCount - 1, cursor);
+        setMenuEditorValue(validTargetCount - 1, cursor);
         renderListRows(cursor, validTargetCount, paramListLabel);
       }
     }
@@ -823,35 +816,35 @@ void drawMenuPlayerNumber(bool flashingX) {
   if (g_clipLoading)
     return;
   if (flashingX) {
-    lcd.setCursor(17, 1);
+    lcd.setCursor(PLAYER_NUM_COL, 1);
     lcd.print(g_sampleFlashOn ? "X" : " ");
     return;
   }
   // A clip load that just completed flashes the OK tick here instead of the
-  // player number (same spot, same shared glyph slot as the idle overlay).
+  // player number (same spot, same shared glyph slot as the inverted number).
   if (okFlashVisible(appState().okFlash)) {
     NervousSuperMother::getInstance()->defineCustomChar(2, OK_CHECK_GLYPH);
-    lcd.setCursor(17, 1);
+    lcd.setCursor(PLAYER_NUM_COL, 1);
     lcd.write((char)2);
     return;
   }
   if (okFlashActive(appState().okFlash)) {
-    lcd.setCursor(17, 1); // OFF half-cycle: hold the spot blank
+    lcd.setCursor(PLAYER_NUM_COL, 1); // OFF half-cycle: hold the spot blank
     lcd.print(' ');
     return;
   }
   if (ui().isPlayerLocked()) {
-    // Inverted player number, same custom char as the idle overlay.
+    // Inverted player number, slot 2 (shared with the menu bars).
     // NOTE: createChar() leaves the LCD address counter in CGRAM, so the
     // cursor MUST be re-set afterwards or write() lands in CGRAM, not on the
     // display (this is why the DisplayDriver::writeChar path works but a raw
     // lcd.write() does not).
     NervousSuperMother::getInstance()->defineCustomChar(2,
                                                         inverted_numbers[appState().playerIndex]);
-    lcd.setCursor(17, 1);
+    lcd.setCursor(PLAYER_NUM_COL, 1);
     lcd.write((char)2);
   } else {
-    lcd.setCursor(17, 1);
+    lcd.setCursor(PLAYER_NUM_COL, 1);
     lcd.print((char)('1' + appState().playerIndex));
   }
 }
@@ -981,7 +974,8 @@ static void renderSampleMenu() {
     lcd.setCursor(1, row);
     lcd.print(buf);
   }
-  drawLeftScrollbar(cursor, count);
+  // The scrollbar brackets the selected line's row (first = (cursor / 2) * 2).
+  drawLeftScrollbar(cursor, count, cursor % 2);
   drawMenuPlayerNumber(false);
 }
 

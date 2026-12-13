@@ -4,13 +4,16 @@
 // ============================================================
 // DISPLAY COVENANT — the CONTEXT.md layout rules, in code.
 //
-//   columns 18-19 : the dual peak meter, always (idle and menus), CGRAM 4-7
+//   columns 18-19 : the dual peak meter, always (every screen), CGRAM 4-7
 //   column 0      : the left scrollbar (lists), CGRAM 0-1
-//   slots 2-3     : value/pan bars; slot 2 is SHARED with the idle inverted
-//                   player number, which is redefined on every idle redraw
-//   column 17 row 1 : player number (idle); the clip-load spinner steals it
-//                   during a load, and the "sample loaded" OK tick flashes
-//                   there twice after a load completes
+//   slots 2-3     : value/pan bars; slot 2 is SHARED with the inverted player
+//                   number, which is redefined on every redraw
+//   column 17 row 1 : player number (Players list / Samples menu); the
+//                   clip-load spinner steals it during a load, and the
+//                   "sample loaded" OK tick flashes there twice after a load
+//   cols 14-16    : the hardware-parameter overlay — label on row 0, value on
+//                   row 1, aligned — drawn on every screen (the main menu
+//                   list is the home screen); the last columns still free
 //
 // All drawing goes through LcdWriter (the display output seam). This header is
 // pure: no Arduino/LiquidCrystal includes, so the covenant is host-testable.
@@ -25,16 +28,21 @@ static const uint8_t LCD_COLUMNS = 20;
 static const uint8_t TEXT_MAX_COL = 17;   // cols 0-17 are text/widgets
 static const uint8_t METER_COL_L = 18;    // meter: left channel, rows 0/1
 static const uint8_t METER_COL_R = 19;    // meter: right channel, rows 0/1
-static const uint8_t PLAYER_NUM_COL = 17; // row 1 (idle); spinner steals it
+static const uint8_t PLAYER_NUM_COL = 17; // row 1 (Players list / Samples menu); spinner steals it
 static const uint8_t SCROLLBAR_COL = 0;
+// Hardware-parameter overlay: the last columns still free after the meter
+// (cols 18-19, both rows) and the player number (col 17 row 1). Label and
+// value share the SAME columns, so they read as one aligned block.
+static const uint8_t HW_PARAM_LABEL_COL = 14; // row 0: label, cols 14-16
+static const uint8_t HW_PARAM_VALUE_COL = 14; // row 1: value, cols 14-16
 
 // CGRAM slot ownership (HD44780: 8 slots)
 enum GlyphSlot : uint8_t {
   GLYPH_SCROLL_TRACK = 0,
   GLYPH_SCROLL_THUMB = 1,
-  // Shared: menu value/pan bars AND the idle inverted player number. The
-  // player number is redefined on every idle redraw, the bars redefine the
-  // track on every draw — that regeneration is the sharing policy.
+  // Shared: menu value/pan bars AND the inverted player number (drawn by the
+  // menus). Both are redefined on every draw — that regeneration is the
+  // sharing policy.
   GLYPH_BAR_TRACK = 2,
   GLYPH_BAR_THUMB = 3,
   GLYPH_METER_L_TOP = 4,
@@ -66,55 +74,91 @@ inline void displayCovenantResetCaches() {
 }
 
 // ---- left scrollbar: col 0, slots 0-1 ----
-// count <= 0 only resets the thumb cache (no LCD writes) for non-list modes.
-inline void drawLeftScrollbar(LcdWriter &out, int index, int count) {
+// The tube is 16 pixels tall (2 rows x 8). The thumb marks the proportional
+// position; `cursorRow` (0/1) is the display row that currently holds the
+// selected list line, and that cell of the tube is BRACKETED, so the selected
+// line is readable at a glance — the thumb alone lands on the wrong row for
+// odd counts (a 9-item list, cursor 3: the thumb sits in row 0 while the
+// selected line is on row 1).
+//
+// The bracketed cell and the thumb cell need different glyphs, but only two
+// CGRAM slots exist, so the slots are shared per frame:
+//   thumb NOT in the bracketed cell: slot 0 = thumb, slot 1 = bracket
+//   thumb in the bracketed cell    : slot 0 = tube,  slot 1 = bracket + thumb
+// A slot is redefined only when its 8 bytes change (a createChar costs
+// ~300us), which is what keeps the LCD free of CGRAM flicker.
+//
+// count <= 0 only resets the caches (no LCD writes) for non-list modes.
+inline void drawLeftScrollbar(LcdWriter &out, int index, int count, int cursorRow = -1) {
   static const uint8_t track[8] = {0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11};
-  static bool trackLoaded = false;
-  static int8_t lastThumbPixel = -1;
-  static bool lastLargeList = false;
+  static uint8_t lastGlyph[2][8];
+  static bool glyphValid[2] = {false, false};
 
   if (count <= 0) {
-    lastThumbPixel = -1;
-    lastLargeList = false;
+    glyphValid[0] = glyphValid[1] = false;
     return;
   }
 
   if (displayCovenantResetFlag()) {
-    trackLoaded = false;
-    lastThumbPixel = -1;
+    glyphValid[0] = glyphValid[1] = false;
     displayCovenantResetFlag() = false;
   }
 
-  if (!trackLoaded) {
-    out.createChar(GLYPH_SCROLL_TRACK, track);
-    trackLoaded = true;
-  }
+  auto defineSlot = [&out](uint8_t slot, const uint8_t bitmap[8]) {
+    if (glyphValid[slot] && memcmp(lastGlyph[slot], bitmap, 8) == 0)
+      return;
+    memcpy(lastGlyph[slot], bitmap, 8);
+    glyphValid[slot] = true;
+    out.createChar(slot, bitmap);
+  };
 
   // Thumb position in pixels: 0-15 across 2 rows x 8 pixels
   uint8_t thumbPixel = (count <= 1) ? 0 : (uint8_t)((15 * index) / (count - 1));
   bool largeList = count > 20;
+  uint8_t thumbRow = thumbPixel / 8;
+  uint8_t barRow = thumbPixel % 8;
+  if (!largeList && barRow > 6)
+    barRow = 6; // a 2-row bar stays inside the cell
 
-  // Rebuild the thumb glyph only when position or style changed (CGRAM flicker)
-  if (thumbPixel != (uint8_t)lastThumbPixel || largeList != lastLargeList) {
-    lastThumbPixel = (int8_t)thumbPixel;
-    lastLargeList = largeList;
+  auto isBarRow = [&](uint8_t row) { return row == barRow || (!largeList && row == barRow + 1); };
+
+  if (cursorRow < 0 || cursorRow > 1) {
+    // No bracketed row: the plain tube plus the thumb (slot 0 tracks both rows).
     uint8_t thumbChar[8];
-    uint8_t barRow = thumbPixel % 8;
-    if (largeList) {
-      for (uint8_t row = 0; row < 8; row++)
-        thumbChar[row] = (row == barRow) ? 0x1F : 0x11;
-    } else {
-      if (barRow > 6)
-        barRow = 6;
-      for (uint8_t row = 0; row < 8; row++)
-        thumbChar[row] = (row == barRow || row == barRow + 1) ? 0x1F : 0x11;
-    }
-    out.createChar(GLYPH_SCROLL_THUMB, thumbChar);
+    for (uint8_t row = 0; row < 8; row++)
+      thumbChar[row] = isBarRow(row) ? 0x1F : track[row];
+    defineSlot(GLYPH_SCROLL_TRACK, track);
+    defineSlot(GLYPH_SCROLL_THUMB, thumbChar);
+    out.writeChar(0, SCROLLBAR_COL, (char)GLYPH_SCROLL_TRACK);
+    out.writeChar(1, SCROLLBAR_COL, (char)GLYPH_SCROLL_TRACK);
+    out.writeChar(thumbRow, SCROLLBAR_COL, (char)GLYPH_SCROLL_THUMB);
+    return;
   }
 
-  out.writeChar(0, SCROLLBAR_COL, (char)GLYPH_SCROLL_TRACK);
-  out.writeChar(1, SCROLLBAR_COL, (char)GLYPH_SCROLL_TRACK);
-  out.writeChar(thumbPixel / 8, SCROLLBAR_COL, (char)GLYPH_SCROLL_THUMB);
+  bool thumbed = (thumbRow == (uint8_t)cursorRow);
+
+  // The bracketed cell: the tube with caps, and the thumb bar showing through
+  // when the thumb sits inside it.
+  uint8_t bracketChar[8];
+  for (uint8_t row = 0; row < 8; row++) {
+    uint8_t bits = track[row];
+    if (row == 0 || row == 7)
+      bits = 0x1F; // the caps
+    if (thumbed && isBarRow(row))
+      bits = 0x1F; // the bar shows through the bracket
+    bracketChar[row] = bits;
+  }
+
+  uint8_t otherChar[8];
+  for (uint8_t row = 0; row < 8; row++)
+    otherChar[row] = isBarRow(row) ? 0x1F : track[row];
+
+  uint8_t otherRow = thumbed ? (uint8_t)(1 - cursorRow) : thumbRow;
+
+  defineSlot(GLYPH_SCROLL_THUMB, bracketChar);
+  defineSlot(GLYPH_SCROLL_TRACK, thumbed ? track : otherChar);
+  out.writeChar((uint8_t)cursorRow, SCROLLBAR_COL, (char)GLYPH_SCROLL_THUMB);
+  out.writeChar(otherRow, SCROLLBAR_COL, (char)GLYPH_SCROLL_TRACK);
 }
 
 // ---- dual peak meter: cols 18-19 only, slots 4-7 only ----
@@ -203,28 +247,17 @@ inline void drawPanBar(LcdWriter &out, uint8_t percent, uint8_t barWidth = LCD_C
   drawValueBar(out, percent, barWidth);
 }
 
-// ---- idle player number: col 17 row 1, slot 2 (shared, see GlyphSlot) ----
-inline void drawIdlePlayerNumber(LcdWriter &out, uint8_t player, bool locked) {
-  if (locked) {
-    // Redefine on every idle redraw: menu bars share slot 2 and may have
-    // clobbered the glyph since the last idle screen (the sharing policy).
-    // Flush through an explicit batch so the custom glyph is guaranteed to
-    // reach the LCD CGRAM before it is written at column 17.
-    out.beginCharBatch();
-    out.createChar(GLYPH_BAR_TRACK, inverted_numbers[player]);
-    out.endCharBatch();
-    out.writeChar(1, PLAYER_NUM_COL, (char)GLYPH_BAR_TRACK);
-  } else {
-    out.writeChar(1, PLAYER_NUM_COL, (char)('0' + (player + 1)));
-  }
-}
+// ---- player number at col 17 row 1, slot 2 (shared, see GlyphSlot) ----
+// Drawn by the menus (Players list / Samples menu, see drawMenuPlayerNumber):
+// the main menu list IS the home screen, so there is no separate home-screen
+// renderer for it. Slot 2 is SHARED with the menu bars and is redefined on
+// every draw — that regeneration is the sharing policy.
 
 // ---- "sample loaded" confirmation: OK tick at the player-number spot ----
 // A clip load that completes successfully flashes the tick below twice at
 // col 17 row 1, in place of the player number (the clip-load spinner owns the
-// spot during the load itself). Slot 2 is reused: it is SHARED with the idle
-// inverted player number and the menu bars, and is redefined on every draw —
-// the same sharing policy as drawIdlePlayerNumber().
+// spot during the load itself). Slot 2 is reused: it is SHARED with the
+// inverted player number and the menu bars, and is redefined on every draw.
 //
 // Glyph shape (5x8, bit 4 = leftmost column):
 //   ....X   ....XX   ..XX.   X.XX.   XX...   .X...
@@ -237,7 +270,7 @@ static const uint16_t OK_FLASH_HALF_MS = 150; // ms per ON/OFF half-cycle
 
 // Host-testable state machine: started by the loader on success, ticked once
 // per loop() from main.cpp, read by every renderer that draws the player
-// number (idle overlay and the samples menu).
+// number (the Players list and the Samples menu).
 struct OkFlashState {
   bool active = false;
   bool glyphOn = false;
@@ -280,17 +313,41 @@ inline void okFlashTick(OkFlashState &st, uint32_t nowMs) {
     st.active = false;
 }
 
-// Draw the tick at the player-number spot (col 17 row 1, slot 2 shared).
-inline void drawIdleOkTick(LcdWriter &out) {
-  out.beginCharBatch();
-  out.createChar(GLYPH_BAR_TRACK, OK_CHECK_GLYPH);
-  out.endCharBatch();
-  out.writeChar(1, PLAYER_NUM_COL, (char)GLYPH_BAR_TRACK);
+// ---- hardware parameter overlay: the last free columns, every screen ----
+// When a hardware control (slider, pot, switch, trigger, CV) moves a
+// parameter, the change is echoed by the parameter's 3-letter label on row 0
+// and its formatted value on row 1, both at cols 14-16 (aligned). The main
+// menu list is the home screen, so the overlay is drawn on every screen; the
+// player number keeps col 17 row 1 and the meter owns cols 18-19 on both rows.
+// The overlay is transient: every hardware move re-arms it, and once
+// HW_PARAM_OVERLAY_MS passes without a move it blanks out again.
+static const uint8_t HW_PARAM_OVERLAY_WIDTH = 3;
+static const unsigned long HW_PARAM_OVERLAY_MS = 2000; // 2s without a hardware move
+
+// Copy at most 3 characters, space-padded: a shorter label/value leaves no
+// stale glyph behind on the next draw.
+inline void hwParamOverlayText(char (&dst)[4], const char *src) {
+  memset(dst, ' ', HW_PARAM_OVERLAY_WIDTH);
+  dst[HW_PARAM_OVERLAY_WIDTH] = '\0';
+  if (!src)
+    return;
+  size_t n = 0;
+  while (n < HW_PARAM_OVERLAY_WIDTH && src[n] != '\0')
+    n++;
+  memcpy(dst, src, n);
 }
 
-// The OFF half-cycle: hold the spot blank between the two flashes.
-inline void clearIdlePlayerNumber(LcdWriter &out) {
-  out.writeChar(1, PLAYER_NUM_COL, ' ');
+inline void drawHardwareParamOverlay(LcdWriter &out, const char *label, const char *value) {
+  out.printAt(0, HW_PARAM_LABEL_COL, label);
+  out.printAt(1, HW_PARAM_VALUE_COL, value);
+}
+
+// Blank both cells when the timeout expires. A screen that owns those columns
+// (an open parameter page's value label) redraws them right after — see
+// renderDisplayOverlay in main.cpp.
+inline void clearHardwareParamOverlay(LcdWriter &out) {
+  out.printAt(0, HW_PARAM_LABEL_COL, "   ");
+  out.printAt(1, HW_PARAM_VALUE_COL, "   ");
 }
 
 #endif // DISPLAY_COVENANT_H

@@ -1,5 +1,5 @@
 // ============================================================
-// UI CONTEXT — wiring: LCDML callbacks, encoder programming, nav machine.
+// UI CONTEXT — wiring: LCDML callbacks, encoder programming, button wiring.
 // Screen identity and the pure contract derivation live in UiContext.h.
 //
 // The active page id is stored here at menu transitions (lcdml_menu_control
@@ -14,7 +14,6 @@
 #include "BankManager.h"
 #include "Settings.h"
 #include "UiContext.h"
-#include "clip_spinner.h"
 #include "menu/MenuCallbacks.h"
 #include "menu/MenuInit.h"
 
@@ -55,10 +54,7 @@ void UiContext::applyEncoderContract() {
   UiContract c = contract();
   NervousSuperMother *dev = NervousSuperMother::getInstance();
 
-  if (c.enc0 == ENC_ROLE_BASE_LIST) {
-    dev->updateEncodeursMaxValue(0, BASE_LIST_MAX);
-    dev->updateEncodeursValue(0, baseListIndex_);
-  } else if (c.enc0 == ENC_ROLE_PLAYER) {
+  if (c.enc0 == ENC_ROLE_PLAYER) {
     dev->updateEncodeursMaxValue(0, 7);
     dev->updateEncodeursValue(0, appState().playerIndex);
   }
@@ -72,19 +68,6 @@ void UiContext::applyEncoderContract() {
     dev->updateEncodeursMaxValue(1, MENU_ENCODER_MAX);
     dev->updateEncodeursValue(1, 0);
     break;
-  case ENC_ROLE_BANK:
-    if (banks().totalDirectories > 0) {
-      dev->updateEncodeursMaxValue(1, banks().totalDirectories - 1);
-      dev->updateEncodeursValue(1, appState().numDirectory);
-    }
-    break;
-  case ENC_ROLE_SAMPLE:
-    if (banks().directoriesList[appState().numDirectory].numberFile > 0) {
-      dev->updateEncodeursMaxValue(1,
-                                   banks().directoriesList[appState().numDirectory].numberFile - 1);
-      dev->updateEncodeursValue(1, appState().numFile);
-    }
-    break;
   case ENC_ROLE_PAGE_VALUE:
   case ENC_ROLE_NONE:
   default:
@@ -93,7 +76,7 @@ void UiContext::applyEncoderContract() {
   }
 }
 
-// Enter the menu at a specific element (submenu or FUNC) from the base list.
+// Enter the menu at a specific element (submenu or FUNC).
 // `keepPlayerLock` carries a locked player across the boundary — only the
 // ENC1_SW long-press entry into Samples asks for it, so a pinned player loads
 // immediately there.
@@ -104,64 +87,17 @@ void UiContext::openMenu(uint8_t id, bool keepPlayerLock) {
   menuEditorFunction = _LCDML_NO_FUNC;
   previousMenuEncoder0 = 0;
   // Every other menu entry starts unlocked: the player lock is a per-session
-  // pin (the Samples load target, the idle player number), never carried
-  // across a menu boundary.
+  // pin (the Samples load target, the home-screen player number), never
+  // carried across a menu boundary.
   if (!keepPlayerLock)
     unlockPlayer();
   applyEncoderContract();
   LCDML.OTHER_jumpToID(id);
 }
 
-// Exit the menu entirely: back to the base list (idle screen)
-void UiContext::exitToBase() {
-  setInMenu(false);
-  setActivePage(0);
-  menuEncoder0Editing = false;
-  menuEditorFunction = _LCDML_NO_FUNC;
-  applyEncoderContract();
-  previousMenuEncoder0 = baseListIndex_;
-  unlockPlayer(); // leaving any menu unlocks the player
-}
-
-// Base list item activation (ENC1_SW on the idle screen)
-void UiContext::onBaseActivate() {
-  switch (baseListIndex_) {
-  case 0:
-    openMenu(3); // Players
-    break;
-  case 1: // Samples -> open the LCDML Samples menu (id 145), like all other menu entries
-    openMenu(SAMPLE_MENU_ID);
-    break;
-  case 2:
-    openMenu(21); // I2S input -> I2S2 volume page
-    break;
-  case 3:
-    openMenu(23); // USB input -> USB volume page
-    break;
-  case 4:
-    openMenu(15); // Reverb submenu
-    break;
-  case 5:
-    openMenu(28); // Slides -> control map customization
-    break;
-  case 6:
-    openMenu(0); // Patch
-    break;
-  case 7:
-    openMenu(26); // MIDI channel
-    break;
-  case 8:
-    openMenu(27); // Save settings
-    break;
-  default:
-    break;
-  }
-}
-
-// ENC1 (encoder 0): base-screen list navigation when in PLAYER_SELECT, or
-// player number selection during bank/sample navigation (BANK_SELECT /
-// SAMPLE_SELECT). In the Players menu, Enc1 selects the player number (turn)
-// and locks/unlocks it (press, handled in lcdml_menu_control).
+// ENC1 (encoder 0): player number selection inside the menus. In the Players
+// menu and the Samples menu, Enc1 selects the player number (turn) and
+// locks/unlocks it (press, handled in lcdml_menu_control).
 void UiContext::onBaseEncoder(long value) {
   if (inMenu_) {
     // In the Players menu and the Samples menu, Enc1 selects the player
@@ -201,25 +137,11 @@ void UiContext::onBaseEncoder(long value) {
         NervousSuperMother::getInstance()->updateEncodeursValue(0, appState().playerIndex);
       }
     }
-    return;
-  }
-
-  if (navState_ == NAV_PLAYER_SELECT) {
-    long diff = wrapDiff(value, previousMenuEncoder0, BASE_LIST_MAX);
-    if (diff != 0) {
-      setBaseListIndex(constrain(baseListIndex_ + (diff > 0 ? 1 : -1), 0, BASE_LIST_MAX));
-      previousMenuEncoder0 = value;
-    }
-  } else if (navState_ == NAV_BANK_SELECT || navState_ == NAV_SAMPLE_SELECT) {
-    // Select the player number that will receive the loaded sample.
-    if (appState().playerIndex != value) {
-      appState().playerIndex = constrain(value, 0, 7);
-    }
   }
 }
 
-// ENC2 (encoder 1): navigation/editing inside menus; idle nav state machine
-// (player select / bank select / sample select) on the base screen
+// ENC2 (encoder 1): navigation/editing inside menus. It has no role on the
+// home screen (that screen navigates nothing — see deriveUiContract).
 void UiContext::onMenuEncoder(long value) {
   if (inMenu_) {
     uint8_t functionId = LCDML.FUNC_getID();
@@ -271,74 +193,6 @@ void UiContext::onMenuEncoder(long value) {
     previousMenuEncoder0 = value;
     return;
   }
-
-  switch (navState_) {
-  case NAV_PLAYER_SELECT:
-    // ENC2 no longer selects the player here — ENC1 handles player selection
-    // in onBaseEncoder() during bank/sample navigation.
-    break;
-  case NAV_BANK_SELECT:
-    if (banks().totalDirectories > 0 && appState().numDirectory != value) {
-      appState().numDirectory = constrain(value, 0, banks().totalDirectories - 1);
-      appState().numFile = 0;
-    }
-    break;
-  case NAV_SAMPLE_SELECT:
-    if (banks().directoriesList[appState().numDirectory].numberFile > 0 &&
-        appState().numFile != value) {
-      appState().numFile =
-        constrain(value, 0, banks().directoriesList[appState().numDirectory].numberFile - 1);
-    }
-    break;
-  }
-}
-
-// Short press (click) on ENC2_SW on the base screen:
-// PLAYER_SELECT: lock player -> BANK_SELECT; BANK_SELECT: (dead end, samples
-// are now opened via the LCDML Samples menu).
-void UiContext::onNavShortPress() {
-  switch (navState_) {
-  case NAV_PLAYER_SELECT:
-    setNavState(NAV_BANK_SELECT);
-    applyEncoderContract();
-    break;
-  case NAV_BANK_SELECT:
-    // Dead end: samples are now opened via the LCDML Samples menu.
-    break;
-  case NAV_SAMPLE_SELECT:
-    // Dead end: samples are opened via the LCDML Samples menu.
-    break;
-  }
-}
-
-// Double press: back one nav level (SAMPLE -> BANK -> PLAYER)
-void UiContext::onNavDoublePress() {
-  clipLoadSpinnerStop();
-  switch (navState_) {
-  case NAV_SAMPLE_SELECT:
-    // Double press in the sample list: back up to the bank/folder list.
-    setNavState(NAV_BANK_SELECT);
-    applyEncoderContract();
-    break;
-  case NAV_BANK_SELECT:
-    setNavState(NAV_PLAYER_SELECT);
-    applyEncoderContract();
-    previousMenuEncoder0 = baseListIndex_;
-    break;
-  case NAV_PLAYER_SELECT:
-  default:
-    break;
-  }
-}
-
-// Long press: unlock the player and return to PLAYER_SELECT from any state
-void UiContext::onNavLongPress() {
-  if (navState_ == NAV_BANK_SELECT) {
-    clipLoadSpinnerStop();
-    setNavState(NAV_PLAYER_SELECT);
-    applyEncoderContract();
-    previousMenuEncoder0 = baseListIndex_;
-  }
 }
 
 uint8_t uiFunctionId() {
@@ -372,8 +226,8 @@ static void menuButton0DoublePressed(byte inputIndex) {
   pendingButtonPress[0] = false;
 }
 
-// ENC1_SW long press: jump straight to the Samples menu from anywhere (idle
-// base screen, the Players list, open parameter pages). The player lock is
+// ENC1_SW long press: jump straight to the Samples menu from anywhere (the
+// home screen, the Players list, open parameter pages). The player lock is
 // preserved so a pinned player loads on the first Enter; long-pressing while
 // Samples is already open is a no-op.
 static void menuButton0LongPressed(byte inputIndex) {
@@ -387,7 +241,7 @@ static void menuButton1Pressed(byte inputIndex) {
   pendingButtonPressAt[1] = millis();
 }
 
-// ENC2_SW double press: up one menu level (in menu) / back one nav level (idle)
+// ENC2_SW double press: up one menu level
 static void menuButton1DoublePressed(byte inputIndex) {
   pendingButtonPress[1] = false;
   if (ui().inMenu()) {
@@ -397,19 +251,15 @@ static void menuButton1DoublePressed(byte inputIndex) {
     ui().setActivePage(0);
     previousMenuEncoder0 = 0;
     ui().applyEncoderContract();
-  } else {
-    ui().onNavDoublePress();
   }
 }
 
-// ENC2_SW long press: exit to the base screen
+// ENC2_SW long press: back to the main menu list (the home screen), from
+// anywhere — open parameter pages included.
 static void menuButton1LongPressed(byte inputIndex) {
   pendingButtonPress[1] = false;
   pendingButtonPress[0] = false;
-  if (!ui().inMenu()) {
-    ui().onNavLongPress();
-  }
-  ui().exitToBase();
+  ui().openMenu(PLAYERS_MENU_ID);
 }
 
 void lcdml_menu_control(void) {
@@ -452,8 +302,6 @@ void lcdml_menu_control(void) {
       } else {
         LCDML.BT_enter();
       }
-    } else {
-      ui().onNavShortPress();
     }
   }
 }

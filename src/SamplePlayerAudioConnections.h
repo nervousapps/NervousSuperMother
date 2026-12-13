@@ -25,8 +25,8 @@ AudioAmplifier *amplifiers = new AudioAmplifier[NB_PLAYERS];
 AudioAmplifier main_amplifier_L;
 AudioAmplifier main_amplifier_R;
 
-// Post-mix sample amplifier. Runs at unity gain (there is no initSpAudioObjects);
-// sample level is set per-player via amplifiers[] and the codec/master volume.
+// Post-mix sample amplifier. Carries the make-up gain SP_POSTMIX_GAIN (set in
+// setupSampleplayer, SamplePlayer.h); per-player level is set via amplifiers[].
 AudioAmplifier sp_postmix_amp_L;
 AudioAmplifier sp_postmix_amp_R;
 

@@ -32,13 +32,16 @@ AudioControlSGTL5000 sgtl5000_1;
 AudioOutputI2S i2s1; // Main stereo output (I2S1 / codec)
 AudioInputI2S i2s2;  // Line input (I2S2)
 
-// Master mixers — combine four buses:
-//   channel 0: sample player (main_amplifier_L/R)
-//   channel 1: direct line input (input_amplifier_L/R, from i2s2)
-//   channel 2: USB input (usbIn)
+// Master mixers — combine four buses (unity-sum: base gains in
+// EffectsProcessor.h sum to 1.0):
+//   channel 0: sample player bus (main_amplifier_L/R)
+//   channel 1: direct line input (i2s2, dry)
+//   channel 2: USB input (usbIn, dry)
 //   channel 3: effects processor (effectMixL/R)
 AudioMixer4 masterMixL;
 AudioMixer4 masterMixR;
+// Post-master output amps (unity) feeding the codec + peak meters — NOT on the
+// input side, despite the historical cord names below.
 AudioAmplifier input_amplifier_L;
 AudioAmplifier input_amplifier_R;
 

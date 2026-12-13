@@ -103,6 +103,11 @@ elapsedMillis volSaveTimer;
 bool volSavePending = false;
 
 void onVolChange(float value) {
+  // Restore the original volume hack: crossing raw 0 jumps ~0.0 -> ~0.50,
+  // leaving the bottom of the pot dead and producing a click at the seam.
+  if (value > 0) {
+    value = value + 512;
+  }
   // value = raw ADC (0-1023), normalize to 0.0-1.0
   float normalized = constrain(value / 1023.0f, 0.0f, 1.0f);
 

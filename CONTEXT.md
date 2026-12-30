@@ -69,7 +69,9 @@ _Avoid_: input, control (too generic)
 A user-controllable value with exactly one owner, one range and one
 formatting, reachable from menu pages, hardware controls via the control map,
 and patches. Defined as one row of the parameter table (`src/Parameters.h`);
-ids are frozen because the control map persists them in EEPROM.
+ids are frozen because the control map persists them in EEPROM (the frozen
+block 0-144 is never renumbered; new parameters take fresh ids past 145 —
+the auto-pan pair is 146-148).
 _Avoid_: menu function id (implementation detail), target (control-map storage)
 
 **Screen**:
@@ -85,6 +87,17 @@ carries no navigable content: just the always-on peak meter and the selected
 player number at col 17 row 1. ENC1_SW still locks/unlocks the player.
 _Avoid_: idle screen, base screen (both described a list that no longer
 exists)
+
+**Auto-pan**:
+The one global pan animation (`src/PanAnimator.h`): a Speed page (sweep
+rate in Hz, 0 = off) and a Mode page (SPA spatial / RND random) under the
+Effects menu, applied across all 8 players at once — not a per-player
+parameter. Spatial sweeps a shared sine with a per-player phase offset;
+random re-picks each player on an interval mapped from the speed. It writes
+the pan mixer gains only: each player's stored Pan stays the animation's
+center and is restored when the animation stops. POT1 and SW1 are
+factory-mapped to Speed and Mode (control map v3).
+_Avoid_: LFO (there is no user-facing LFO control), auto-panner
 
 ## Rules
 
@@ -158,3 +171,11 @@ exists)
   players 0-3: the list marks them "x" for the SD players 4-7 and Enter on a
   marked row flashes "X" 3x at the player-number spot instead of opening the
   page.
+- **Auto-pan is global, not per-player.** The Auto Pan pages (Effects menu,
+  page ids 147 Speed / 148 Mode — global params, so ENC1 has no player to
+  pick there) drive `PanAnimator.h`, which runs once per `loop()` and writes
+  the pan mixer gains through `setPlayerPanGains()` for all 8 players at
+  once; the per-player Pan page (id 5) edits the stored pan, which is the
+  animation's center and is restored when Speed returns to 0 (off). The pot
+  moves continuously, so the speed save is debounced like master volume
+  (`requestSettingsSave` in main.cpp) instead of an EEPROM write per tick.

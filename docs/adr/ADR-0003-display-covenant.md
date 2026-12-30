@@ -63,3 +63,9 @@ covenant, instead of two (driver + menu helper).
   replace the adapter.
 - The parameter overlay and the "!" indicator are deleted separately (the
   user decision that made col 17 row 0 free), not relocated.
+  (2026-12-13 update: the hardware-parameter overlay was later reintroduced
+  *inside* the covenant — 3-char label on row 0 and 3-char value on row 1,
+  both at cols 14-16, drawn through `LcdWriter`, re-armed by every hardware
+  move for 2 s (`HW_PARAM_OVERLAY_MS`) and blanked after — while the "!"
+  indicator stays deleted. The current column/CGRAM rules live in
+  CONTEXT.md and `src/display_covenant.h`.)

@@ -9,8 +9,9 @@
    Reverb Time, Reverb Level, Reverb Damping, FX Send.
 2. **In a parameter screen, the LAST slider (SLIDE10) is wired to the
    displayed parameter — for ALL parameter screens.**
-   Player pages (4-13), the FX pages (16-19) and the Inputs pages (20-24)
-   alike: whatever the page displays is what SLIDE10 edits.
+   Player pages (4-13), the FX pages (16-19), the Inputs pages (20-24) and
+   the auto-pan pages (147 Speed / 148 Mode) alike: whatever the page
+   displays is what SLIDE10 edits.
 
 Both rules are user requirements; neither is implemented yet.
 
@@ -22,11 +23,11 @@ Both rules are user requirements; neither is implemented yet.
   SLIDE1-4 -> P1 params, SLIDE5-8 -> P2 params, SLIDE9 -> reverb damping,
   SLIDE10 -> reverb time. The reverb parameters are not reachable from the
   list as a set.
-- The four FX pages (16, 17, 18, 19) share one identical
-  `PAGE_MAP_SEQUENCE` row `{16, 17, 18, 19}`: on every one of them SLIDE1-4
-  are Time / Level / Damping / Send. So on the **Send** page, SLIDE1-3 edit
-  *other* parameters and only SLIDE4 edits the send — moving SLIDE1 there
-  looks like "the send does nothing".
+- The four FX pages (16, 17, 18, 19) each have their own identical
+  `PAGE_MAP_SEQUENCE` row in `kPageMaps` (Time / Level / Damping / Send):
+  on every one of them SLIDE1-4 are Time / Level / Damping / Send. So on
+  the **Send** page, SLIDE1-3 edit *other* parameters and only SLIDE4
+  edits the send — moving SLIDE1 there looks like "the send does nothing".
 - The parameter pages otherwise only ever fill the FIRST slider
   (`isPlayerParamPage()` early-return fills `out[0]`; `PAGE_MAP_SEQUENCE`
   fills `out[0..3]`). SLIDE10 is unused on every page.
@@ -48,8 +49,9 @@ Both rules are user requirements; neither is implemented yet.
   the generated map and should need no change.
 - `test/test_parameters/test_parameters.cpp`: regenerate the `ORACLE`
   page-map arrays (they are transcribed verbatim from the old hand-written
-  arrays) and the `noMapPages` list — page 0 gains a map, and the per-page
-  rows change.
+  arrays) and the `noMapPages` list — page 0 gains a map, the per-page rows
+  change, and the auto-pan pages (147/148) get new rows (146 stays in the
+  list: it is the Auto Pan submenu, not a parameter page).
 - Menu display: the Overview labels read the same map
   (`overviewLabel` -> `activeSliderEntry`), so they follow automatically.
 - Docs: update the AGENTS.md "Slider map" rules and CONTEXT.md's control

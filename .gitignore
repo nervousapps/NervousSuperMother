@@ -9,3 +9,5 @@ agent
 skills-lock.json
 .DS*
 *launch.json
+.codegraph
+.reports

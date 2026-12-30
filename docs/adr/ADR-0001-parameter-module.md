@@ -41,6 +41,9 @@ Rules:
 - **Ids are frozen** (0-24). The control map persists them in EEPROM at addr
   512 and the LCDML menu tree uses the same numbers. Names come from
   `enum ParamId`; no renumbering, no EEPROM version bump.
+  (2026-12-14 update: the frozen block grew to 0-144 and new parameters take
+  *fresh* ids past it — the auto-pan pair is 146-148 — so persisted blobs
+  stay valid without ever renumbering inside the frozen block.)
 - Every value is **normalized 0..1** across its real range. The encoder domain
   (e.g. volume 0..100, reverb time 100..5000 ms) converts linearly, and both
   conversions are shared pure functions.

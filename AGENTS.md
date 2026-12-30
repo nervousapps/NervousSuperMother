@@ -30,6 +30,7 @@ authoritative domain language and system rules.
 │   ├── Parameters.h            # pure parameter model: ParamId, ParamDef, page-map descriptors
 │   ├── ParametersFormat.cpp    # pure: kParams table, formatters, conversions, page-map generator
 │   ├── Parameters.cpp          # target wiring: per-param read/write, paramApply, clipForPlayer
+│   ├── GainSmoother.h          # anti-zipper gain ramps (one shared table; overflow prints)
 │   ├── UiContext.h             # pure: Screen identity + control-contract derivation (ui())
 │   ├── UiContext.cpp           # wiring: LCDML callbacks, encoder contract, button wiring
 │   ├── AppState.h              # appState() singleton (raw data: playerIndex, enc0Val, patch loading)
@@ -37,6 +38,7 @@ authoritative domain language and system rules.
 │   ├── Settings.h/.cpp         # AppSettings EEPROM block (addr 0) + typed accessors
 │   ├── BankManager.h           # banks() singleton: SD bank listing + editableBank paths
 │   ├── SamplePlayer.h          # clip loading, patch apply, MIDI, setupSampleplayer()
+│   ├── PanAnimator.h           # global auto-pan (speed/mode) over all 8 players
 │   ├── clip_spinner.h          # clip-load spinner animation (drawing only)
 │   ├── display_covenant.h      # pure: layout covenant, GlyphSlot registry, glyph helpers
 │   ├── display_utils.h         # LcdWriter target adapter (lcdOut()) + no-arg wrappers
@@ -46,7 +48,8 @@ authoritative domain language and system rules.
 │   ├── EffectProcessorAudioConnections.h
 │   ├── main_utils.h            # MIDI_CHANNEL, chipSelect, DEBUG cpu monitor
 │   ├── menu/                   # LCDMenuLib2 layer
-│   │   ├── MenuDefinition.h    # LCDML tree: Players = the 10 parameter pages (ids 4-13); P1-P8 (57-64) + legacy page ids 65-144 hidden
+│   │   ├── MenuDefinition.h    # LCDML tree: Players = the 10 parameter pages (ids 4-13); Effects carries the FX pages + Auto Pan submenu (146) with Speed/Mode (147-148); P1-P8 (57-64) + legacy page ids 65-144 hidden; ids run 0..148
+│   │   ├── MenuEditorEncoder.h # encoder-driven value editor used by the parameter pages
 │   │   ├── MenuInit.h/.cpp     # LCDML object + display callbacks + handler registration
 │   │   └── MenuCallbacks.h/.cpp# shared parameter page, patch + control-map editors
 │   └── custom-objects/         # play_clip.h, record_clip.h, wav_clip_loader.h,
@@ -55,6 +58,7 @@ authoritative domain language and system rules.
 │   ├── NervousSuperMother.h    # singleton facade (~289 lines): input clock + reader/display forwarding
 │   ├── library.json            # library manifest; deps: ResponsiveAnalogRead, Bounce, Encoder, LiquidCrystal
 │   ├── display/Display.h       # only declares the global LiquidCrystal lcd
+│   ├── display/LcdWriter.h     # pure output seam (writeChar/printAt/createChar) behind the covenant + host tests
 │   ├── display/DisplayDriver.h # real driver: line diffing, scrolling, CGRAM batching
 │   └── hardware/               # pin map + per-input-type readers (all wired in)
 ├── docs/adr/                   # architecture decision records (see README.md)
@@ -94,6 +98,7 @@ authoritative domain language and system rules.
 | load_sd_sample | fn | src/SamplePlayer.h | starts a non-blocking `WavClipLoader` load into EXTMEM |
 | loadPlayerPatchSamples | fn | src/SamplePlayer.h | applies a patch's per-player parameters + queues clip loads |
 | updateLoadingAnimation | fn | src/SamplePlayer.h | drives the loader, applies patch params on completion |
+| updatePanAnimation | fn | src/PanAnimator.h | advances the global auto-pan once per loop() (no-op at speed 0) |
 | initLCDMenu / lcdml_menu_control | fn | src/menu/MenuInit.cpp | LCDML setup + encoder/button callbacks |
 | UI_func_* | fn | src/menu/MenuCallbacks.cpp | per-page FUNC_setup/loop/close callbacks |
 | renderDisplayOverlay | fn | src/main.cpp | display refresh callback: peak meter + hardware-parameter overlay (every screen) |
@@ -163,12 +168,18 @@ authoritative domain language and system rules.
   bar + value label.
 - **Host tests exist for the pure modules**: `pio test -e native` runs Unity
   tests for the parameter table, formatters, conversions and page maps
-  (`test/test_parameters/`). Target-only wiring (audio/settings/LCD) is not
-  host-testable; `test/*/param_wiring_stubs.cpp` satisfies the table's fn
-  pointers on the host.
+  (`test/test_parameters/`), the UI-context contract (`test/test_ui_context`),
+  the display covenant (`test/test_display_covenant`), the master-volume taper
+  (`test/test_master_volume`) and the menu editor encoder
+  (`test/test_menu_editor_encoder`). Target-only wiring (audio/settings/LCD)
+  is not host-testable; `test/support/param_wiring_stubs.h` satisfies the
+  table's fn pointers on the host.
 - **EEPROM layout is load-bearing**: `AppSettings` (addr 0) and `ControlMap`
   (addr 512) are persisted verbatim. Do not reorder/resize fields; the
   `reservedPanLegacy` bytes in `AppSettings` exist to keep the layout stable.
+  New fields are APPENDED with a `load()` migration bumping the version
+  (settings is at v6 — the auto-pan `panSpeed`/`panMode` pair; the control
+  map is at v3 — POT1 -> auto-pan speed, SW1 -> auto-pan mode).
 
 ## UNIQUE STYLES
 - **One unified handler set**: there is no mode toggle; mux/switch/trigger/CV
@@ -178,6 +189,15 @@ authoritative domain language and system rules.
   the player number everywhere it is selectable (the Samples menu, the Players
   pages, the Players list): turn picks, press locks/inverts. The firmware
   boots straight into the Players menu (`openMenu(3)` in `setup()`).
+- **Auto-pan is one global animation**: `PanAnimator.h::updatePanAnimation()`
+  runs once per `loop()` (main.cpp) and writes pan mixer gains through
+  `setPlayerPanGains()` only — the stored per-player `Pan` setting stays the
+  animation's center and is restored when Speed returns to 0 (off). Spatial
+  mode sweeps a shared sine with a per-player phase offset (i * PI/4);
+  random mode re-picks per player on an interval mapped from the speed
+  (4 s .. 150 ms). Two pages, Effects > Auto Pan (ids 146-148, the page ids
+  ARE PARAM_PAN_SPEED/PARAM_PAN_MODE), each carrying the other on its next
+  slider; POT1 (speed) and SW1 (mode) are factory-mapped (control map v3).
 - **Type-tag dispatch**: inputs reach `NervousSuperMother::init()` as a
   `controls[]` array of tags (0=switch … 6=volume); the scanner iterates and
   dispatches by tag to the per-type readers.

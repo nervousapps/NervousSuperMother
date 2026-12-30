@@ -94,6 +94,9 @@ I made the panel here : https://www.john-steel.com/
 ## TODO SAMPLEPLAYER
 - add input audio recording
 - add waveform UI
-- add filter, envelope and effects
-- settings menu per sample (volume, ...)
+- add filter and envelope
 - routing input to usb OR to output
+
+Done: effects chain (reverb, sends, input/i2s2/usb gains), per-player
+parameter pages (volume, pan, speed, loops, ...) and the auto-pan animation
+(Effects > Auto Pan).

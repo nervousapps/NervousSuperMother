@@ -1,29 +1,37 @@
 #ifndef SHARED_TYPES_H
 #define SHARED_TYPES_H
 
-#include <Arduino.h>
+// Platform-neutral shared types (ported for the Daisy Seed3 migration:
+// no Arduino.h — fixed-size buffers instead of String, plain millis()
+// counters instead of elapsedMillis).
+
+#include <stdint.h>
 
 // Forward declaration for NB_PLAYERS (avoid including AudioConnections.h)
 #ifndef NB_PLAYERS
 #define NB_PLAYERS 8
 #endif
 
+// SD bank directory listing. Fixed buffers keep the struct POD and
+// platform-neutral; 32 chars covers the FAT long-file names the /SAMPLES/
+// banks use (longer names are truncated on listing). On the Seed3 the
+// banks() table belongs in SDRAM (see BankManager.h).
 struct Directories {
-  String directory;
-  String files[150];
+  char directory[24];
+  char files[150][32];
   int numberFile;
 };
 
 /** Non-blocking loading animation state */
 struct LoadingAnimation {
-  elapsedMillis lastUpdate;
+  uint32_t lastUpdateMs; // millis() of the last animation step
   int charIndex;
   bool active;
 };
 
 // Patch player data: the per-player parameters stored in a patch file.
-// Shared by the patch file parser (menu/MenuCallbacks.cpp) and the patch
-// applier (SamplePlayer.h) — one definition, no void* layout matching.
+// Shared by the patch file parser and the patch applier — one definition,
+// no void* layout matching.
 struct PatchPlayerData {
   char samplePath[100] = {};
   int volume = 50;          // 0-100
@@ -39,9 +47,11 @@ struct PatchPlayerData {
   int sampleEnd = 100;      // 0-100 (%)
 };
 
+// Hardware-parameter overlay echo (label + formatted value, 2 s window).
+// Defined by the display layer; declared here so dispatchers can call it.
 void notifyHardwareParameter(int menuFunctionId, const char *label, const char *value,
-                             long encoderValue, int hardwarePlayer = -1);
+                             int32_t encoderValue, int hardwarePlayer = -1);
 void loadPlayerPatchSamples(const char *const samplePaths[8],
                             const PatchPlayerData *playerData = nullptr);
 
-#endif
+#endif // SHARED_TYPES_H

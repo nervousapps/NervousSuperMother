@@ -37,6 +37,19 @@ from the schematic review (`~/Downloads/NervousSuperGirl/daisy_version/`).
   (Seed3 detect, 48 kHz loopback, SDMMC mount + /SAMPLES listing, OLED hello
   on I2C1 PB8/PB9, DIN MIDI on D14, QSPI store round-trip). It has not been
   run on hardware yet — the module is the next gate.
+- **Phase 1 (pure-module ports) — done, 86/86 native tests green**:
+  `SharedTypes.h`/`AppState.h` off Arduino (fixed buffers, stdint, no Teensy
+  clip loader); `Settings.h/.cpp` v7 (`cvMode[4]` + `cvThresholdMv[4]`,
+  pure `settingsMigrate()` chain, QSPI backend); `GainSmoother.h` pure float
+  ramps keyed by id; `PanAnimator.h` pure state (injectable time/RNG; the
+  `updatePanAnimation()` wrapper moves to the Phase 2 engine);
+  `BankManager.h` on libDaisy FatFS; `ControlMap.h/.cpp` 14-entry Seed3
+  inventory v4 (pure model + QSPI persistence; dispatchers land with the
+  Phase 3 hardware layer). New suites: test_settings, test_gain_smoother,
+  test_pan_animator, test_control_map.
+  **Intentional behavior change**: the Teensy original mapped the random
+  auto-pan re-pick interval inverted (higher speed = slower re-picks); the
+  port maps speed 0 → 4 s, speed 1 → 150 ms as documented.
 - The rest of this file describes the Teensy firmware as the migration
   baseline; sections are updated as phases land.
 
@@ -223,6 +236,11 @@ _Avoid_: LFO (there is no user-facing LFO control), auto-panner
 
 ## CODE MAP
 
+Teensy baseline entries (this branch); the ported pure modules
+(`Parameters*`, `MasterVolume`, `UiContext`, `Settings`, `ControlMap`,
+`PanAnimator`, `GainSmoother`, `SharedTypes`, `AppState`, `BankManager`)
+keep their locations — see BRANCH STATUS for the Daisy-side status of each.
+
 | Symbol | Type | Location | Role |
 |--------|------|----------|------|
 | setup | fn | src/main.cpp | Arduino entry: codec, SD, settings, control map, audio, LCDML, dispatchers |
@@ -232,7 +250,7 @@ _Avoid_: LFO (there is no user-facing LFO control), auto-panner
 | load_sd_sample | fn | src/SamplePlayer.h | starts a non-blocking `WavClipLoader` load into EXTMEM |
 | loadPlayerPatchSamples | fn | src/SamplePlayer.h | applies a patch's per-player parameters + queues clip loads |
 | updateLoadingAnimation | fn | src/SamplePlayer.h | drives the loader, applies patch params on completion |
-| updatePanAnimation | fn | src/PanAnimator.h | advances the global auto-pan once per loop() (no-op at speed 0) |
+| updatePanAnimation | fn | src/PanAnimator.h | advances the global auto-pan once per loop() (no-op at speed 0). Ported: the pure `PanAnimator` class (injectable time/RNG) replaces it; the target wrapper lands with the Phase 2 engine |
 | initLCDMenu / lcdml_menu_control | fn | src/menu/MenuInit.cpp | LCDML setup + encoder/button callbacks |
 | UI_func_* | fn | src/menu/MenuCallbacks.cpp | per-page FUNC_setup/loop/close callbacks |
 | renderDisplayOverlay | fn | src/main.cpp | display refresh callback: peak meter + hardware-parameter overlay (every screen) |

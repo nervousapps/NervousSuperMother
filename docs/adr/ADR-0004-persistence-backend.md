@@ -38,12 +38,12 @@ Verified libDaisy v9.0.0 facts that decide it:
 - **Firmware build type: `APP_TYPE = BOOT_SRAM`** (Daisy bootloader, program
   in SRAM, image on QSPI at 0x90040000). This is the only configuration in
   which libDaisy's `QSPIHandle` will write at runtime.
-- **Persistence backend: one 64 kB QSPI sector at offset `0x00100000`
-  (1 MiB)** — `src/PersistentStore.h` (pure framing) +
-  `src/PersistentStoreQspi.h` (backend). The offset is 64 kB-aligned, beyond
-  the bootloader-reserved first four sectors, and beyond any possible program
-  image (BOOT_SRAM caps the image at 480 kB starting at 256 kB → ends by
-  736 kB < 1 MiB).
+- **Persistence backend: one 64 kB QSPI sector per blob** — AppSettings at
+  offset `0x00100000` (1 MiB), ControlMap at `0x00110000` — via
+  `src/PersistentStore.h` (pure framing) + `src/PersistentStoreQspi.h`
+  (backend). Both offsets are 64 kB-aligned, beyond the bootloader-reserved
+  first four sectors, and beyond any possible program image (BOOT_SRAM caps
+  the image at 480 kB starting at 256 kB → ends by 736 kB < 1 MiB).
 - **Layout inside the sector: two 4 kB slots** (the IS25LP064A erase
   granularity). A save erases the older/invalid slot, writes the payload,
   then commits a 16-byte header (magic `NSG1`, format version, sequence
@@ -74,10 +74,10 @@ Verified libDaisy v9.0.0 facts that decide it:
 
 ## Consequences
 
-- The firmware image must stay under ~768 kB (1 MiB sector − 256 kB image
-  base); the BOOT_SRAM 480 kB cap binds first in practice. A future switch to
-  `BOOT_QSPI` (bigger program, no runtime persistence) would have to move the
-  store or add a RAM-resident flash driver.
+- The firmware image must stay under ~1 MiB (first data sector − 256 kB
+  image base); the BOOT_SRAM 480 kB cap binds first in practice. A future
+  switch to `BOOT_QSPI` (bigger program, no runtime persistence) would have
+  to move the store or add a RAM-resident flash driver.
 - Saves are asynchronous-safe but not free: keep them debounced (the T41
   pattern), never call from the audio ISR.
 - The bring-up program (`src/bringup/main.cpp`) round-trips a test blob

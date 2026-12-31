@@ -1,73 +1,128 @@
 #ifndef BANK_MANAGER_H
 #define BANK_MANAGER_H
 
+// ============================================================
+// BANK MANAGER — /SAMPLES/ bank listing
+//
+// Daisy port (Phase 1): libDaisy FatFS instead of Arduino SD. Mounting is
+// owned by the engine (SdmmcHandler + FatFSInterface — see
+// src/bringup/main.cpp for the pattern); BankManager scans the mounted
+// /SAMPLES/ tree into the bank table. Same layout as the Teensy build:
+// one subdirectory per bank, WAV files inside (T41 SD cards stay
+// interchangeable).
+//
+// Memory note: the 20-bank table is ~96 KB. On the Seed3 (BOOT_SRAM) the
+// banks() singleton should live in SDRAM — Phase 3 wiring places the
+// instance there; until then it sits in .bss.
+// ============================================================
+
 #include "SharedTypes.h"
-#include <Arduino.h>
-#include <SD.h>
+
+#include <ctype.h>
+#include <string.h>
+
+#include "fatfs.h"
 
 class BankManager {
 public:
-  Directories directoriesList[20];
+  static const int MAX_BANKS = 20;
+  static const int MAX_FILES = 150;
+
+  Directories directoriesList[MAX_BANKS];
   int totalDirectories = 0;
   char editableBank[NB_PLAYERS][100] = {};
-  boolean hasSD = false;
+  bool hasSD = false;
   const char *sampleplayerBaseDir = "/SAMPLES/";
 
-  void openSDCard() {
-    if (!SD.begin(BUILTIN_SDCARD)) {
+  /**
+   * Scan the mounted filesystem's /SAMPLES/ tree. Each subdirectory is a
+   * bank; its WAV files are listed (case-insensitive .wav extension).
+   * Call from the control loop after the filesystem is mounted — not from
+   * the audio ISR (FatFS is single-threaded here; _USE_LFN uses a static
+   * buffer).
+   */
+  void scan(FATFS &fs) {
+    (void)fs; // the FATFS volume is mounted at "/" by the engine
+    totalDirectories = 0;
+
+    DIR dir;
+    FILINFO fno;
+    if (f_opendir(&dir, sampleplayerBaseDir) != FR_OK) {
       hasSD = false;
       return;
     }
     hasSD = true;
-    listDirectories(SD.open("/SAMPLES/"));
-  }
 
-  void init_sd_card() {
-    openSDCard();
-  }
-
-  void listDirectories(File dir) {
-    if (!dir) return;
-    totalDirectories = 0;
-    
-    while (true) {
-      File entry = dir.openNextFile();
-      if (!entry) break;
-      
-      if (entry.isDirectory()) {
-        directoriesList[totalDirectories].directory = String(entry.name());
-        directoriesList[totalDirectories].numberFile = 0;
-        
-        // Build full path for subdirectory
-        char fullPath[100];
-        snprintf(fullPath, sizeof(fullPath), "%s/%s", sampleplayerBaseDir, directoriesList[totalDirectories].directory.c_str());
-        
-        // Open subdirectory to count WAV files (no nested dirs)
-        File subDir = SD.open(fullPath);
-        if (subDir) {
-          int fileCount = 0;
-          while (true) {
-            File fileEntry = subDir.openNextFile();
-            if (!fileEntry) break;
-            if (!fileEntry.isDirectory()) {
-              String fileName = fileEntry.name();
-              if (fileName.endsWith(".WAV") || fileName.endsWith(".wav")) {
-                directoriesList[totalDirectories].files[fileCount] = fileName;
-                fileCount++;
-              }
-            }
-            fileEntry.close();
-          }
-          directoriesList[totalDirectories].numberFile = fileCount;
-          subDir.close();
-        }
-        
-        totalDirectories++;
-        if (totalDirectories >= 20) break;
+    for (;;) {
+      FRESULT r = f_readdir(&dir, &fno);
+      if (r != FR_OK || fno.fname[0] == 0) {
+        break;
       }
-      entry.close();
+      if (!(fno.fattrib & AM_DIR)) {
+        continue;
+      }
+      if (strcmp(fno.fname, ".") == 0 || strcmp(fno.fname, "..") == 0) {
+        continue;
+      }
+      if (totalDirectories >= MAX_BANKS) {
+        break;
+      }
+
+      Directories &bank = directoriesList[totalDirectories];
+      strncpy(bank.directory, fno.fname, sizeof(bank.directory) - 1);
+      bank.directory[sizeof(bank.directory) - 1] = '\0';
+      bank.numberFile = 0;
+
+      // Count the WAV files inside the bank (no nested directories).
+      char fullPath[160];
+      snprintf(fullPath, sizeof(fullPath), "%s%s", sampleplayerBaseDir,
+               bank.directory);
+      DIR subDir;
+      if (f_opendir(&subDir, fullPath) == FR_OK) {
+        for (;;) {
+          FRESULT r2 = f_readdir(&subDir, &fno);
+          if (r2 != FR_OK || fno.fname[0] == 0) {
+            break;
+          }
+          if (fno.fattrib & AM_DIR) {
+            continue;
+          }
+          if (!endsWithWav(fno.fname)) {
+            continue;
+          }
+          if (bank.numberFile < MAX_FILES) {
+            strncpy(bank.files[bank.numberFile], fno.fname,
+                    sizeof(bank.files[0]) - 1);
+            bank.files[bank.numberFile][sizeof(bank.files[0]) - 1] = '\0';
+            bank.numberFile++;
+          }
+        }
+        f_closedir(&subDir);
+      }
+
+      totalDirectories++;
     }
-    dir.close();
+    f_closedir(&dir);
+  }
+
+  // Teensy-build compatibility alias (mounting happens engine-side now).
+  void init_sd_card(FATFS &fs) { scan(fs); }
+
+private:
+  // Case-insensitive ".wav" extension check. (The Teensy original matched
+  // only the exact ".wav"/".WAV" suffixes.)
+  static bool endsWithWav(const char *name) {
+    size_t len = strlen(name);
+    if (len < 4) {
+      return false;
+    }
+    const char *ext = name + len - 4;
+    if (ext[0] != '.') {
+      return false;
+    }
+    return tolower((unsigned char)ext[1]) == 'w'
+           && tolower((unsigned char)ext[2]) == 'a'
+           && tolower((unsigned char)ext[3]) == 'v';
   }
 };
 

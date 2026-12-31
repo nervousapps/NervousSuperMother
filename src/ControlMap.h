@@ -4,57 +4,50 @@
 // ============================================================
 // CONTROL MAP — persisted hardware-control -> parameter mapping
 //
-// Every hardware control (15 mux channels, 3 switches, 2 triggers,
-// 4 CVs = 24 entries) is assigned a target parameter (menu function
-// id) plus an optional player. The map lives in its own EEPROM block
-// (AppSettings keeps address 0) and is applied live on every event.
+// Daisy Seed3 inventory (14 entries, plan §3):
+//   0..3   = POT1-4        (CD4052B YCOM -> ADC5/PC1)
+//   4..7   = SLIDE1-4      (CD4052B XCOM -> ADC4/PA6)
+//   8..11  = CV1-4         (ADC0-3; role per settings cvMode — continuous
+//                           CV or trigger edges, plan §3)
+//   12..13 = ENC1_SW, ENC2_SW (the encoder switches take over the SW1-3
+//                           boolean/action roles)
+// The T41 trigger jacks are gone (CVs in trigger role cover them) and VOL
+// stays dedicated to master volume (not map-able).
 //
-// While a menu page with a slider map is open, SLIDE1-10 follow the
-// page map; all other controls always follow the user map.
+// The map is persisted in its own QSPI sector (ADR-0004, version 4 — the
+// T41 persisted map cannot carry over: different hardware) and is applied
+// live on every event. While a menu page with a slider map is open,
+// SLIDE1-4 follow the page map; everything else follows the user map.
+//
+// This header is PURE (host-tested): inventory, labels, validity rules,
+// defaults and active-entry resolution. Persistence lives in
+// ControlMap.cpp (target); the dispatchers land with the Phase 3 hardware
+// layer (they need the audio engine's play/stop hooks).
 // ============================================================
 
-#include <Arduino.h>
-#include <Audio.h>
-#include <EEPROM.h>
+#include <stdint.h>
+#include <stdio.h>
 
 #include "AppState.h"
-#include "BankManager.h"
 #include "Parameters.h"
-#include "Settings.h"
-#include "SharedTypes.h"
+#include "Settings.h" // CV_ROLE_* (pure)
 #include "UiContext.h"
-#include "custom-objects/play_clip.h"
 
-// ============================================================
-// EEPROM PERSISTENCE — separate block from AppSettings (addr 0)
-// ============================================================
-
-#define EEPROM_CONTROL_MAP_ADDR 512
 #define CONTROL_MAP_MAGIC 0x4E4D // "NM"
-// v3: POT1 -> auto-pan speed and SW1 -> auto-pan mode (v2 had POT1 and all
-// switches unmapped)
-#define CONTROL_MAP_VERSION 3
+// v4: Daisy Seed3 inventory (14 entries) with fresh factory defaults.
+#define CONTROL_MAP_VERSION 4
 
-// AppSettings must not grow into the control map block
-static_assert(sizeof(AppSettings) <= EEPROM_CONTROL_MAP_ADDR,
-              "AppSettings overlaps the control map EEPROM block");
-
-// ============================================================
-// CONTROL INVENTORY (24 entries)
-//
-// Control index layout:
-//   0..14  = mux channels 0..14 (SLIDE1-8 = {0,1,2,3,8,9,10,11},
-//            SLIDE9 = 4, SLIDE10 = 5, POT1-5 = {6,7,12,13,14})
-//   15..17 = switches SW1-SW3 (reader indices 0-2)
-//   18..19 = triggers TRIG1-2
-//   20..23 = CV1-CV4
-// ============================================================
-
-#define NB_CONTROLS 24
-#define NB_MUX_CHANNELS 15
-#define NB_SWITCHES 3
-#define NB_TRIGGERS 2
+#define NB_CONTROLS 14
+#define NB_POTS 4
+#define NB_SLIDERS 4
 #define NB_CVS 4
+#define NB_ENC_SWITCHES 2
+
+// Inventory layout
+#define CTRL_POT_FIRST 0
+#define CTRL_SLIDE_FIRST 4
+#define CTRL_CV_FIRST 8
+#define CTRL_ENC_SW_FIRST 12
 
 // Target ids: 0 = none, 1 = action play, 2 = action stop/clear,
 // 4-13 = player-scoped params, 16-24 = global params (menu ids, do not renumber)
@@ -78,32 +71,8 @@ inline ControlMap &controlMap() {
   return map;
 }
 
-// Mux channel of slider s (SLIDE1-10 -> channel)
-static const uint8_t SLIDER_MUX_CHANNEL[10] = {0, 1, 2, 3, 8, 9, 10, 11, 4, 5};
-// Mux channels of POT1-5
-static const uint8_t POT_MUX_CHANNEL[5] = {6, 7, 12, 13, 14};
-
-// Display order of the 24 controls in the customization submenu
-// (S1-S10, P1-P5, SW1-3, T1-2, CV1-4) -> control index
-static const uint8_t CONTROL_ORDER[NB_CONTROLS] = {0,  1,  2,  3,  8,  9,  10, 11, 4,  5,  6,  7,
-                                                   12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23};
-
-inline int sliderIndexForChannel(uint8_t ch) {
-  for (int s = 0; s < 10; s++)
-    if (SLIDER_MUX_CHANNEL[s] == ch)
-      return s;
-  return -1;
-}
-
-inline int potIndexForChannel(uint8_t ch) {
-  for (int p = 0; p < 5; p++)
-    if (POT_MUX_CHANNEL[p] == ch)
-      return p;
-  return -1;
-}
-
 // ============================================================
-// TARGET HELPERS
+// TARGET HELPERS (the parameter table owns the flags)
 // ============================================================
 
 inline bool targetIsAction(uint8_t t) {
@@ -124,62 +93,74 @@ inline const char *paramLabel3(uint8_t target) {
   return def ? def->label3 : "---";
 }
 
-// Short control name: S1-S10, P1-P5, SW1-3, T1-2, CV1-4 (buf >= 4 bytes)
-inline void controlLabel(uint8_t controlIndex, char *buf) {
-  if (controlIndex < NB_MUX_CHANNELS) {
-    int s = sliderIndexForChannel(controlIndex);
-    if (s >= 0) {
-      snprintf(buf, 4, "S%u", (unsigned)(s + 1));
-      return;
-    }
-    int p = potIndexForChannel(controlIndex);
-    buf[0] = 'P';
-    buf[1] = (char)('1' + p);
-    buf[2] = '\0';
-    return;
-  }
-  if (controlIndex < NB_MUX_CHANNELS + NB_SWITCHES) {
-    buf[0] = 'S';
-    buf[1] = 'W';
-    buf[2] = (char)('1' + controlIndex - NB_MUX_CHANNELS);
-    buf[3] = '\0';
-    return;
-  }
-  if (controlIndex < NB_MUX_CHANNELS + NB_SWITCHES + NB_TRIGGERS) {
-    buf[0] = 'T';
-    buf[1] = (char)('1' + controlIndex - NB_MUX_CHANNELS - NB_SWITCHES);
-    buf[2] = '\0';
-    return;
-  }
-  buf[0] = 'C';
-  buf[1] = 'V';
-  buf[2] = (char)('1' + controlIndex - NB_MUX_CHANNELS - NB_SWITCHES - NB_TRIGGERS);
-  buf[3] = '\0';
-}
-
-// Selectable targets in the customization menu = the parameter table, in row
-// order (none, actions, player params, global params). See kParams.
-#define CONTROL_TARGET_COUNT PARAM_COUNT
-
-// Which targets can actually be mapped to a control (dispatchers ignore the
-// rest): sliders/pots = continuous + boolean params (no actions);
-// switches/triggers = none + actions + boolean params; CVs = everything.
-inline bool targetValidForControl(uint8_t controlIndex, uint8_t target) {
-  if (controlIndex < NB_MUX_CHANNELS)
-    return !targetIsAction(target);
-  if (controlIndex < NB_MUX_CHANNELS + NB_SWITCHES + NB_TRIGGERS)
-    return target == TARGET_NONE || targetIsAction(target) || targetIsBoolean(target);
-  return true;
-}
-
 // Full parameter names for the mapping list (owned by the parameter table)
 inline const char *paramName(uint8_t target) {
   const ParamDef *def = paramDef((ParamId)target);
   return def ? def->name : "---";
 }
 
+// Short control name: P1-4, S1-4, CV1-4, E1-2 (buf >= 4 bytes)
+inline void controlLabel(uint8_t controlIndex, char *buf) {
+  if (controlIndex < CTRL_SLIDE_FIRST) {
+    buf[0] = 'P';
+    buf[1] = (char)('1' + controlIndex - CTRL_POT_FIRST);
+    buf[2] = '\0';
+    return;
+  }
+  if (controlIndex < CTRL_CV_FIRST) {
+    buf[0] = 'S';
+    buf[1] = (char)('1' + controlIndex - CTRL_SLIDE_FIRST);
+    buf[2] = '\0';
+    return;
+  }
+  if (controlIndex < CTRL_ENC_SW_FIRST) {
+    buf[0] = 'C';
+    buf[1] = 'V';
+    buf[2] = (char)('1' + controlIndex - CTRL_CV_FIRST);
+    buf[3] = '\0';
+    return;
+  }
+  buf[0] = 'E';
+  buf[1] = (char)('1' + controlIndex - CTRL_ENC_SW_FIRST);
+  buf[2] = '\0';
+}
+
+// Display order of the controls in the customization list: inventory order
+// (P1-4, S1-4, CV1-4, E1-2).
+static const uint8_t CONTROL_ORDER[NB_CONTROLS] = {
+    0,  1,  2,  3,  4,  5,  6,  7,
+    8,  9,  10, 11, 12, 13};
+
+// Selectable targets in the customization menu = the parameter table, in
+// row order (none, actions, player params, global params). See kParams.
+#define CONTROL_TARGET_COUNT PARAM_COUNT
+
+// Which targets can actually be mapped to a control (dispatchers ignore the
+// rest): pots/sliders = continuous + boolean params (no actions);
+// CVs = everything (the role suggestion below steers the editor);
+// encoder switches = none + actions + boolean params.
+inline bool targetValidForControl(uint8_t controlIndex, uint8_t target) {
+  if (controlIndex < CTRL_CV_FIRST)
+    return !targetIsAction(target);
+  if (controlIndex < CTRL_ENC_SW_FIRST)
+    return true; // CVs take any target
+  return target == TARGET_NONE || targetIsAction(target)
+         || targetIsBoolean(target);
+}
+
+// Plan §3: when the control-map editor picks a target for a CV jack, the
+// suggested role follows the target kind — play/stop/boolean suggest the
+// trigger role, continuous targets suggest CV. The explicit setting wins.
+inline uint8_t cvRoleSuggestionForTarget(uint8_t target) {
+  if (target == TARGET_NONE)
+    return CV_ROLE_CV;
+  if (targetIsAction(target) || targetIsBoolean(target))
+    return CV_ROLE_TRIGGER;
+  return CV_ROLE_CV;
+}
+
 // ============================================================
-// DEFAULTS (fresh EEPROM) = previous hardcoded behavior + locked decisions
+// DEFAULTS (fresh store) — plan-locked + active-parameter choices
 // ============================================================
 
 inline void defaultsControlMap(ControlMap &m) {
@@ -188,57 +169,54 @@ inline void defaultsControlMap(ControlMap &m) {
   for (int i = 0; i < NB_CONTROLS; i++)
     m.controls[i] = {TARGET_NONE, -1};
 
-  // SLIDE1-4 -> P1: STA, END, SPD, VOL ; SLIDE5-8 -> P2 (mux ch 8-11)
-  m.controls[0] = {11, 0};
-  m.controls[1] = {12, 0};
-  m.controls[2] = {6, 0};
-  m.controls[3] = {4, 0};
-  m.controls[8] = {11, 1};
-  m.controls[9] = {12, 1};
-  m.controls[10] = {6, 1};
-  m.controls[11] = {4, 1};
-  // SLIDE9 (ch 4) = reverb damping, SLIDE10 (ch 5) = reverb time
-  m.controls[4] = {18, -1};
-  m.controls[5] = {16, -1};
-  // POT1 = auto-pan speed, POT2 = USB FX send, POT3 = I2S2 FX send,
-  // POT4 = player->FX send, POT5 = reverb level
-  m.controls[6] = {PARAM_PAN_SPEED, -1};
-  m.controls[7] = {24, -1};
-  m.controls[12] = {22, -1};
-  m.controls[13] = {19, -1};
-  m.controls[14] = {17, -1};
-  // TRIG1 -> play P1 (rising edge = stop), TRIG2 -> play P5
-  m.controls[18] = {TARGET_PLAY, 0};
-  m.controls[19] = {TARGET_PLAY, 4};
-  // SW1 -> auto-pan mode (off = spatial phase sweep, on = random re-picks)
-  m.controls[15] = {PARAM_PAN_MODE, -1};
-  // CV1-4 -> speed P1-P4
-  m.controls[20] = {6, 0};
-  m.controls[21] = {6, 1};
-  m.controls[22] = {6, 2};
-  m.controls[23] = {6, 3};
-}
-
-inline void loadControlMap() {
-  ControlMap &m = controlMap();
-  EEPROM.get(EEPROM_CONTROL_MAP_ADDR, m);
-  if (m.magic != CONTROL_MAP_MAGIC || m.version != CONTROL_MAP_VERSION) {
-    defaultsControlMap(m);
-    EEPROM.put(EEPROM_CONTROL_MAP_ADDR, m);
-  }
-}
-
-inline void saveControlMap() {
-  EEPROM.put(EEPROM_CONTROL_MAP_ADDR, controlMap());
+  // POT1 = auto-pan speed (locked by the plan: POT1/SW1 factory pair).
+  m.controls[0] = {PARAM_PAN_SPEED, -1};
+  // POT2-4 = the active FX/bus levels. The T41 POT5 (reverb level) moves
+  // here; the T41 POT2 (USB FX send) waits for the Phase 6 USB bus instead
+  // of being a dead knob.
+  m.controls[1] = {PARAM_I2S2_FX_SEND, -1};
+  m.controls[2] = {PARAM_FX_SEND, -1};
+  m.controls[3] = {PARAM_REVERB_LEVEL, -1};
+  // SLIDE1-4 -> P1: STA, END, SPD, VOL (T41 parity).
+  m.controls[4] = {11, 0};
+  m.controls[5] = {12, 0};
+  m.controls[6] = {PARAM_SPEED, 0};
+  m.controls[7] = {PARAM_VOLUME, 0};
+  // CV1-4 -> speed P1-P4 (T41 parity; continuous role by default).
+  m.controls[8] = {PARAM_SPEED, 0};
+  m.controls[9] = {PARAM_SPEED, 1};
+  m.controls[10] = {PARAM_SPEED, 2};
+  m.controls[11] = {PARAM_SPEED, 3};
+  // ENC1_SW takes over SW1's factory role (auto-pan mode); ENC2_SW starts
+  // unmapped. (Phase 4 settles how the encoder-switch UI-contract roles —
+  // lock/back/home — coexist with mapped targets.)
+  m.controls[12] = {PARAM_PAN_MODE, -1};
 }
 
 // ============================================================
-// PAGE SLIDER MAPS — a mapping page overrides all 10 sliders while open
+// PERSISTENCE (target-only; implemented in ControlMap.cpp)
+// ============================================================
+
+namespace daisy {
+class QSPIHandle;
+}
+
+/** Bind the QSPI backend (call once at boot, before loadControlMap()). */
+void controlMapInitBackend(daisy::QSPIHandle &qspi);
+
+/** Load the persisted map; invalid/missing blobs get the factory defaults. */
+void loadControlMap();
+
+/** Persist the current map. */
+void saveControlMap();
+
+// ============================================================
+// PAGE SLIDER MAPS — a mapping page overrides the sliders while open
 // ============================================================
 
 // Effective page slider map, generated from the descriptors in
-// src/ParametersFormat.cpp. The 11 hand-written arrays that used to live here
-// are the oracle in test/test_parameters (byte-identical, proven on host).
+// src/ParametersFormat.cpp. The page descriptors are 10-wide (the frozen
+// parameter table); the Seed3 panel has 4 sliders — entries 0..3 apply.
 inline const ControlMapEntry *pageSliderMapFor(uint8_t functionId) {
   static ControlMapEntry entries[10];
   ParamTarget targets[10];
@@ -250,175 +228,42 @@ inline const ControlMapEntry *pageSliderMapFor(uint8_t functionId) {
 }
 
 // Effective entry for slider s: page map while a mapping page is open,
-// otherwise the user map. The open page id comes from the UI context (stored
-// at menu transitions), not from polling the menu framework.
+// otherwise the user map. The open page id comes from the UI context
+// (stored at menu transitions), not from polling the menu framework.
 inline ControlMapEntry activeSliderEntry(uint8_t sliderIdx) {
+  if (sliderIdx >= NB_SLIDERS)
+    return {TARGET_NONE, -1};
   if (ui().inMenu() && ui().activePageId() != 0) {
     const ControlMapEntry *pm = pageSliderMapFor(ui().activePageId());
     if (pm)
       return pm[sliderIdx];
   }
-  return controlMap().controls[SLIDER_MUX_CHANNEL[sliderIdx]];
+  return controlMap().controls[CTRL_SLIDE_FIRST + sliderIdx];
 }
 
-// Effective entry for mux channel ch (page map applies to sliders only)
-inline ControlMapEntry activeMuxEntry(uint8_t ch) {
-  int s = sliderIndexForChannel(ch);
-  if (s >= 0)
-    return activeSliderEntry(s);
-  return controlMap().controls[ch];
+// Effective entry for pot p (page maps never override pots).
+inline ControlMapEntry activePotEntry(uint8_t potIdx) {
+  if (potIdx >= NB_POTS)
+    return {TARGET_NONE, -1};
+  return controlMap().controls[CTRL_POT_FIRST + potIdx];
 }
 
 // ============================================================
 // PARAMETER APPLICATION — one entry point over the parameter table
-// (src/Parameters.h). Reads/writes/formatting/ranges live there.
 // ============================================================
-
-extern AudioPlaySdWav *playsdwavs;
 
 inline int mapPlayerOf(ControlMapEntry e) {
   return (e.player >= 0) ? e.player : (int)appState().playerIndex;
 }
-// Apply a parameter target. normalized = 0..1 (mux: value/127, CV: value/1023).
-// All scaling, owner access, formatting and persistence live in the parameter
-// table (src/Parameters.h); this wrapper only resolves the selected player.
-inline void applyMenuParameter(uint8_t functionId, int player, float normalized) {
+
+// Apply a parameter target. normalized = 0..1. All scaling, owner access,
+// formatting and persistence live in the parameter table
+// (src/Parameters.h); this wrapper only resolves the selected player.
+inline void applyMenuParameter(uint8_t functionId, int player,
+                               float normalized) {
   if (player < 0)
     player = (int)appState().playerIndex;
   paramApply((ParamId)functionId, (uint8_t)player, normalized);
-}
-
-// ============================================================
-// ACTIONS (play / stop) for trigger, switch and CV mappings
-// ============================================================
-
-inline void controlActionPlay(int player) {
-  if (player < 0)
-    player = (int)appState().playerIndex;
-  if (player < 4) {
-    AudioPlayClip *clip = clipForPlayer(player);
-    if (clip)
-      clip->play();
-  } else if (banks().editableBank[player][0] != '\0') {
-    playsdwavs[player - 4].play(banks().editableBank[player]);
-  }
-}
-
-inline void controlActionStop(int player) {
-  if (player < 0)
-    player = (int)appState().playerIndex;
-  if (player < 4) {
-    AudioPlayClip *clip = clipForPlayer(player);
-    if (clip)
-      clip->stop();
-  } else {
-    playsdwavs[player - 4].stop();
-  }
-}
-
-// ============================================================
-// DISPATCHERS — registered once, read the active map at call time
-// ============================================================
-
-// Mux channels (sliders + pots). Actions are ignored on sliders/pots.
-inline void muxDispatch(byte ch, unsigned int value, int diffToPrevious) {
-  (void)diffToPrevious;
-  ControlMapEntry e = activeMuxEntry(ch);
-  if (e.target == TARGET_NONE || targetIsAction(e.target))
-    return;
-  applyMenuParameter(e.target, mapPlayerOf(e), value / 127.0f);
-}
-
-// Switches: boolean targets get the state, actions fire on rising edge
-inline void switchDispatch(byte i, bool state) {
-  ControlMapEntry e = controlMap().controls[NB_MUX_CHANNELS + i];
-  if (e.target == TARGET_NONE)
-    return;
-  int player = mapPlayerOf(e);
-  if (targetIsBoolean(e.target)) {
-    applyMenuParameter(e.target, player, state ? 1.0f : 0.0f);
-    return;
-  }
-  if (targetIsAction(e.target) && state) {
-    if (e.target == TARGET_PLAY)
-      controlActionPlay(player);
-    else
-      controlActionStop(player);
-  }
-}
-
-// Triggers: falling edge fires the mapped action (play as today),
-// rising edge fires the complementary action (stop/clear as today)
-inline void triggerDispatchFalling(byte i) {
-  ControlMapEntry e = controlMap().controls[NB_MUX_CHANNELS + NB_SWITCHES + i];
-  if (e.target == TARGET_NONE)
-    return;
-  int player = mapPlayerOf(e);
-  if (targetIsAction(e.target)) {
-    if (e.target == TARGET_PLAY)
-      controlActionPlay(player);
-    else
-      controlActionStop(player);
-  } else if (targetIsBoolean(e.target)) {
-    applyMenuParameter(e.target, player, 0.0f);
-  }
-}
-
-inline void triggerDispatchRising(byte i) {
-  ControlMapEntry e = controlMap().controls[NB_MUX_CHANNELS + NB_SWITCHES + i];
-  if (e.target == TARGET_NONE)
-    return;
-  int player = mapPlayerOf(e);
-  if (targetIsAction(e.target)) {
-    if (e.target == TARGET_PLAY)
-      controlActionStop(player);
-    else
-      controlActionPlay(player);
-  } else if (targetIsBoolean(e.target)) {
-    applyMenuParameter(e.target, player, 1.0f);
-  }
-}
-
-// CVs: continuous targets get value/1023 (full 10-bit), boolean targets a
-// threshold, actions fire on the rising threshold crossing
-inline void cvDispatch(byte i, unsigned int value, int diffToPrevious) {
-  (void)diffToPrevious;
-  ControlMapEntry e = controlMap().controls[NB_MUX_CHANNELS + NB_SWITCHES + NB_TRIGGERS + i];
-  if (e.target == TARGET_NONE)
-    return;
-  int player = mapPlayerOf(e);
-  float normalized = value / 1023.0f;
-  if (targetIsBoolean(e.target)) {
-    applyMenuParameter(e.target, player, normalized >= 0.5f ? 1.0f : 0.0f);
-    return;
-  }
-  if (targetIsAction(e.target)) {
-    static bool prevHigh[NB_CVS] = {false, false, false, false};
-    bool high = value >= 512;
-    if (high && !prevHigh[i]) {
-      if (e.target == TARGET_PLAY)
-        controlActionPlay(player);
-      else
-        controlActionStop(player);
-    }
-    prevHigh[i] = high;
-    return;
-  }
-  applyMenuParameter(e.target, player, normalized);
-}
-
-// ============================================================
-// LIVE APPLY
-// ============================================================
-
-// Write one entry from the customization UI, persist, apply live.
-// Dispatchers read the active map at call time (page id from the UI context),
-// so no re-derivation is needed here.
-inline void commitControlMapEntry(uint8_t controlIndex, uint8_t target, int8_t player) {
-  if (controlIndex >= NB_CONTROLS)
-    return;
-  controlMap().controls[controlIndex] = {target, player};
-  saveControlMap();
 }
 
 #endif // CONTROL_MAP_H

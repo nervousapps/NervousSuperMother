@@ -23,10 +23,15 @@ namespace nsg {
 constexpr uint32_t kPersistentStoreMagic   = 0x4E534731u; // "NSG1"
 constexpr uint16_t kPersistentStoreFormat  = 1;
 
-/** QSPI offset of the settings sector (ADR-0004): 64 KiB-aligned, beyond
- *  the bootloader's reserved first four sectors (0x000000-0x3FFFF) and the
- *  program image (starts at 0x40000, capped at 480 kB by BOOT_SRAM). */
-constexpr uint32_t kPersistentStoreSectorOffset = 0x00100000u;
+/** Sector assignments (ADR-0004): one 64 KiB sector per blob, all
+ *  64 KiB-aligned, beyond the bootloader's reserved first four sectors
+ *  (0x000000-0x3FFFF) and the program image (starts at 0x40000, capped at
+ *  480 kB by BOOT_SRAM). */
+constexpr uint32_t kSettingsSectorOffset  = 0x00100000u; // AppSettings
+constexpr uint32_t kControlMapSectorOffset = 0x00110000u; // ControlMap
+
+/** Default sector (AppSettings). */
+constexpr uint32_t kPersistentStoreSectorOffset = kSettingsSectorOffset;
 
 /** Each slot gets a whole 4 KiB QSPI sector (the erase granularity). */
 constexpr uint32_t kPersistentStoreSlotSize = 4096u;

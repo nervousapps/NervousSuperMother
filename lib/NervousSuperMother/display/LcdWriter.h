@@ -7,7 +7,7 @@
 // Everything the firmware draws (meter, scrollbars, value bars, player
 // number) goes through this interface, never straight to a global lcd. The
 // target adapter forwards to NervousSuperMother / DisplayDriver; host tests
-// use a fake that records calls, which makes the CONTEXT.md layout covenant
+// use a fake that records calls, which makes the AGENTS.md layout covenant
 // executable instead of a comment.
 //
 // Pure: no Arduino/LiquidCrystal includes.

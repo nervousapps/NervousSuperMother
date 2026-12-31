@@ -4,7 +4,7 @@ Status: accepted (2026-12-08)
 
 ## Context
 
-The layout rules in CONTEXT.md (peak meter always at columns 18-19, CGRAM
+The layout rules in AGENTS.md (peak meter always at columns 18-19, CGRAM
 slots 4-7; scrollbar at column 0, slots 0-1) were enforced by hand in every
 drawing function. CGRAM slot allocation was documented three times with
 contradictions (DisplayDriver.h said slots 4-7 were icons; display_utils.h
@@ -56,7 +56,7 @@ covenant, instead of two (driver + menu helper).
 
 - Adding a glyph means choosing a named slot from `GlyphSlot`; a collision is
   visible in one registry instead of three comments.
-- The CONTEXT.md reserved-column rules are tested on the host, not reviewed
+- The AGENTS.md reserved-column rules are tested on the host, not reviewed
   by eye on the device.
 - The bar helpers have one implementation (value/pan share the same code),
   and all drawing goes through one seam — a future frame buffer only has to
@@ -68,4 +68,4 @@ covenant, instead of two (driver + menu helper).
   both at cols 14-16, drawn through `LcdWriter`, re-armed by every hardware
   move for 2 s (`HW_PARAM_OVERLAY_MS`) and blanked after — while the "!"
   indicator stays deleted. The current column/CGRAM rules live in
-  CONTEXT.md and `src/display_covenant.h`.)
+  `AGENTS.md` and `src/display_covenant.h`.)

@@ -1,5 +1,5 @@
 // Host tests for the display covenant (src/display_covenant.h).
-// The fake LcdWriter records every call, which makes the CONTEXT.md layout
+// The fake LcdWriter records every call, which makes the AGENTS.md layout
 // rules executable: cols 18-19 are only ever the peak meter, CGRAM slots 4-7
 // are only ever the meter, the scrollbar only writes col 0, and bars only use
 // slots 2-3.

@@ -54,8 +54,8 @@ Both rules are user requirements; neither is implemented yet.
   list: it is the Auto Pan submenu, not a parameter page).
 - Menu display: the Overview labels read the same map
   (`overviewLabel` -> `activeSliderEntry`), so they follow automatically.
-- Docs: update the AGENTS.md "Slider map" rules and CONTEXT.md's control
-  rules when the behaviour lands.
+- Docs: update the AGENTS.md "Slider map" rules and control rules when
+  the behaviour lands.
 
 ## Open questions
 

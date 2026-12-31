@@ -2,7 +2,7 @@
 #define DISPLAY_COVENANT_H
 
 // ============================================================
-// DISPLAY COVENANT — the CONTEXT.md layout rules, in code.
+// DISPLAY COVENANT — the AGENTS.md layout rules, in code.
 //
 //   columns 18-19 : the dual peak meter, always (every screen), CGRAM 4-7
 //   column 0      : the left scrollbar (lists), CGRAM 0-1

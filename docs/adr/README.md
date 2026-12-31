@@ -12,3 +12,5 @@ Records:
 | 0001 | Parameter module: one table owns every user-controllable value | accepted |
 | 0002 | UI context: one owner for screen identity and its control contract | accepted |
 | 0003 | Display covenant: CGRAM/column ownership in code, not comments | accepted |
+| 0004 | Persistence backend: QSPI settings sector, SRAM-exec firmware | accepted |
+| 0005 | Engine sample rate: 48 kHz (libDaisy v9 exposes no 44.1 kHz) | accepted |

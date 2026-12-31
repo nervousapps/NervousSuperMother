@@ -4,6 +4,42 @@
 > agent instruction file: it holds the domain language, system rules, structure,
 > entry points, conventions, and gotchas for NervousSuperMother.
 
+## BRANCH STATUS — NervousSuperGirl (Daisy Seed3 migration, in progress)
+
+This branch (`NervousSuperGirl`, based on `NervousSuperSamplerRemastered`
+@ `7b25724`) migrates the firmware from Teensy 4.1 to the **Daisy Seed3**
+hardware of the NervousSuperGirl Eurorack module. Plan:
+`~/.opencode/plan/nervoussupergirl-daisy-plan.md`; hardware facts verified
+from the schematic review (`~/Downloads/NervousSuperGirl/daisy_version/`).
+
+- **Build**: the firmware builds with the **Daisy toolchain** — root
+  `Makefile` + `lib/libDaisy` (v9.0.0) + `lib/DaisySP` (V1.0.0) submodules,
+  `APP_TYPE = BOOT_SRAM`. First checkout:
+  `git submodule update --init --recursive` (libDaisy carries CMSIS/HAL/USB
+  as nested submodules). PlatformIO is **host-tests-only** now
+  (`pio test -e native`); the Teensy build lives on
+  `NervousSuperSamplerRemastered`.
+- **Toolchain**: a system `arm-none-eabi-gcc` is used when on PATH; the
+  Makefile falls back to the PlatformIO-bundled one
+  (`~/.platformio/packages/toolchain-gccarmnoneeabi-teensy/bin`).
+- **Hardware layer**: `lib/NervousSuperMother/` (Teensy) is being replaced by
+  `lib/NervousSuperGirl/` (Seed3); the old tree stays as the porting
+  reference until each module is ported. The old `src/` Teensy sources stay
+  in place likewise (the Daisy Makefile lists its sources explicitly).
+- **Settled decisions**: ADR-0004 (persistence = one 64 KiB QSPI sector at
+  offset 0x100000, two 4 KiB slots, magic+version+seq+CRC32, via
+  `src/PersistentStore.h` / `src/PersistentStoreQspi.h`), ADR-0005 (engine
+  runs **48 kHz** — libDaisy v9 exposes no 44.1 kHz; SD stream players get
+  the plan's resampler fallback). The plan's "DaisySP Freeverb" is also
+  dead: DaisySP V1.0.0 has no Freeverb — Phase 2 ports the project's own
+  `effect_freeverbf` DSP core instead (keeps audio parity).
+- **Bring-up**: `src/bringup/main.cpp` is the Phase 0 acceptance program
+  (Seed3 detect, 48 kHz loopback, SDMMC mount + /SAMPLES listing, OLED hello
+  on I2C1 PB8/PB9, DIN MIDI on D14, QSPI store round-trip). It has not been
+  run on hardware yet — the module is the next gate.
+- The rest of this file describes the Teensy firmware as the migration
+  baseline; sections are updated as phases land.
+
 ## OVERVIEW
 
 NervousSuperMother is Teensy 4.1 Eurorack firmware built with Arduino and
@@ -112,8 +148,12 @@ _Avoid_: LFO (there is no user-facing LFO control), auto-panner
 
 ```
 {root}/
-├── platformio.ini              # build: env:teensy41, ArduinoJson, LCDMenuLib2, USB_MIDI_AUDIO_SERIAL
+├── Makefile                    # Daisy Seed3 firmware build (BOOT_SRAM; libDaisy+DaisySP)
+├── platformio.ini              # host tests only ([env:native]; Teensy env lives on the old branch)
 ├── src/                        # firmware: entry, sample player, effects, audio wiring
+│   ├── bringup/main.cpp        # Phase 0 acceptance program (Seed3/codec/SD/OLED/MIDI/QSPI checks)
+│   ├── PersistentStore.h       # pure: QSPI store framing (magic+version+seq+CRC32 slots; ADR-0004)
+│   ├── PersistentStoreQspi.h   # target-only: PersistentStore over daisy::QSPIHandle
 │   ├── main.cpp                # setup()/loop(), control-map dispatcher registration
 │   ├── MasterVolume.h          # pure: master-volume audio taper (pot position -> dacVolume)
 │   ├── ControlMap.h            # persisted control map + dispatchers (reads ui().activePageId())
@@ -144,14 +184,17 @@ _Avoid_: LFO (there is no user-facing LFO control), auto-panner
 │   │   └── MenuCallbacks.h/.cpp# shared parameter page, patch + control-map editors
 │   └── custom-objects/         # play_clip.h, record_clip.h, wav_clip_loader.h,
 │                               # effect_freeverbf.*, AudioUtility.h, CustomAudioObjects.h
-├── lib/NervousSuperMother/     # private PlatformIO library (deep+ LDF)
+├── lib/libDaisy/               # submodule, pinned v9.0.0 (Seed3 auto-detect; nested CMSIS/HAL/USB submodules)
+├── lib/DaisySP/                # submodule, pinned V1.0.0 (DSP; no Freeverb — see BRANCH STATUS)
+├── lib/NervousSuperGirl/       # (Phase 3) new Seed3 hardware layer, same facade shape as below
+├── lib/NervousSuperMother/     # Teensy hardware library — porting reference until replaced
 │   ├── NervousSuperMother.h    # singleton facade (~289 lines): input clock + reader/display forwarding
 │   ├── library.json            # library manifest; deps: ResponsiveAnalogRead, Bounce, Encoder, LiquidCrystal
 │   ├── display/Display.h       # only declares the global LiquidCrystal lcd
 │   ├── display/LcdWriter.h     # pure output seam (writeChar/printAt/createChar) behind the covenant + host tests
 │   ├── display/DisplayDriver.h # real driver: line diffing, scrolling, CGRAM batching
 │   └── hardware/               # pin map + per-input-type readers (all wired in)
-├── docs/adr/                   # architecture decision records (see README.md)
+├── docs/adr/                   # architecture decision records (see README.md; 0004/0005 = Seed3 decisions)
 ├── test/                       # host Unity tests (env:native) + support/ wiring stubs
 ├── .codegraph/                 # generated codegraph index (not source)
 ├── .omo/                       # session scaffolding (not source)
@@ -382,14 +425,34 @@ _Avoid_: LFO (there is no user-facing LFO control), auto-panner
 ## COMMANDS
 
 ```bash
-pio run                  # build (teensy41 only; default_envs) — always OK to run
-pio run -t upload        # flash — ASK THE USER first; never upload automatically, only build unless explicitly told to flash
+# Daisy Seed3 firmware (this branch)
+git submodule update --init --recursive  # first checkout only (nested submodules!)
+make                     # build (libDaisy/DaisySP compiled on first run) — always OK
+make program-dfu         # flash app via Daisy bootloader — ASK THE USER first
+make program-boot        # flash the Daisy bootloader itself — ASK THE USER first
+make clean / clean-all   # remove build artifacts (app / app+libs)
+
+# Host tests + formatting (both branches)
 pio test -e native       # host unit tests for the pure modules
 clang-format -i src/ lib/  # format
+
+# Teensy firmware: NOT on this branch — use NervousSuperSamplerRemastered
+# (pio run / pio run -t upload there; never upload automatically).
 ```
 
 ## NOTES
 
+- **Seed3 bring-up facts** (verified from libDaisy v9.0.0 source + schematic
+  review): `DaisySeed::Init()` auto-detects the Seed3 (`BoardVersion::
+  DAISY_SEED_3`, TAC5242 codec); audio defaults to 48 kHz / 48-sample blocks
+  and libDaisy exposes **no 44.1 kHz** (ADR-0005); SDMMC uses libDaisy's
+  fixed pins (matches the module); the SSD130x I²C driver defaults to I2C1
+  PB8/PB9 @ 0x3C — exactly the module's OLED wiring; `MidiUartHandler`
+  defaults to D14/USART1 RX — the module's DIN IN. The QSPI driver refuses
+  writes while executing from QSPI, hence `BOOT_SRAM` (ADR-0004).
+- **Bring-up program** `src/bringup/main.cpp` is destructive to the QSPI
+  settings sector (round-trip test) — bring-up only, replace with the real
+  engine main in Phase 2.
 - The per-type readers in `lib/NervousSuperMother/hardware/` are the actual
   input implementation (wired into `NervousSuperMother::readCurrentInput()`);
   there is no second inline dispatch to keep in sync. They own their arrays

@@ -2,12 +2,45 @@
 
 Current version: 0.4.0 beta
 
+> **Branch `NervousSuperGirl` — Daisy Seed3 migration in progress.** This
+> branch is porting the firmware to the **NervousSuperGirl** Eurorack module
+> built around the [Daisy Seed3](https://tech.daisy.audio) (STM32H750 @480MHz,
+> 64MB SDRAM, 8MB QSPI flash, onboard stereo codec, USB-C, 128x64 I²C OLED).
+> The plan lives at `~/.opencode/plan/nervoussupergirl-daisy-plan.md`; settled
+> decisions are in `docs/adr/` (0004: QSPI persistence, 0005: 48 kHz engine).
+> The firmware builds with the Daisy toolchain (`make`, libDaisy v9.0.0 +
+> DaisySP V1.0.0 submodules); PlatformIO is host-tests-only
+> (`pio test -e native`). The Teensy build is untouched on branch
+> `NervousSuperSamplerRemastered`. Everything below describes the Teensy
+> firmware as the migration baseline and is updated as phases land.
+
 A Eurorack sample-player firmware for the Teensy 4.1, with an optional
 SuperDaddyBoard addon. Provides analog switches, muxed sliders/pots, digital
 push-buttons, rotary encoders, trigger/gate inputs, CV inputs, a master volume
 pot, an SGTL5000 codec, a PT8211 stereo DAC, and a 20x2 character LCD.
 
 Inspired by https://github.com/ghostintranslation work on his motherboards.
+
+## NervousSuperGirl hardware (Daisy Seed3)
+
+Verified from the schematic review (`report.md`) and netlist facts
+(`work/facts.md`, 40/40 Seed3 pins checked against the datasheet):
+
+- **MCU**: Daisy Seed3, STM32H750 @480MHz, 64MB SDRAM, 8MB QSPI flash
+- **Audio**: onboard stereo codec (TAC5242); AUDIOIN/AUDIOOUT jacks wired
+  direct to codec pins; engine runs 48 kHz (ADR-0005)
+- **Controls**: 4 pots + 4 sliders (CD4052B mux: A=D27/PG9, B=A11/PA2,
+  YCOM→ADC5/PC1, XCOM→ADC4/PA6), 4 CV inputs (ADC0-3, ±5V conditioned to
+  0-3.3V with 2.2V offset — CV jacks double as trigger inputs, role
+  configurable per jack), VOL pot (ADC6/PC4), 2 encoders with switches
+  (ENC1: D7/D8/D9, ENC2: D10/D0/D26)
+- **MIDI**: DIN IN → USART1_RX D14/PB7 (5V-tolerant, HC14 Schmitt — polarity
+  identical to the original) + hardware MIDI THRU + USB-C
+- **Display**: 128x64 I²C OLED (Tayda A-7007, SSD1306 family, I²C1
+  PB8=SCL/PB9=SDA)
+- **Storage**: microSD (SDMMC1, libDaisy fixed pins) + QSPI flash (settings,
+  ADR-0004); same `/SAMPLES/<bank>/` WAV layout — T41 SD cards and JSON
+  patches stay interchangeable
 
 ## Platform
 
@@ -83,15 +116,21 @@ Do not reorder/resize persisted fields.
 
 ## Build & test
 
+On this branch (`NervousSuperGirl`) the firmware builds with the Daisy
+toolchain; PlatformIO runs only the host-side unit tests:
+
 ```bash
-pio run                  # build (teensy41; default_envs) — always OK to run
-pio run -t upload        # flash — ask the user first; never upload automatically
-pio test -e native       # host Unity tests (parameters, UI context, display
-                         # covenant, master volume, menu editor encoder)
-clang-format -i src/ lib/  # format (LLVM-based, C++11, 100 col)
+git submodule update --init --recursive   # first checkout only
+make                                      # build (libDaisy/DaisySP on first run)
+make program-dfu                          # flash via the Daisy bootloader
+pio test -e native                        # host Unity tests (parameters, UI
+                                          # context, display covenant, master
+                                          # volume, persistent store, ...)
+clang-format -i src/ lib/                 # format (LLVM-based, 100 col)
 ```
 
-PlatformIO deps: `bblanchon/ArduinoJson@^6.21.2`,
+The Teensy build (branch `NervousSuperSamplerRemastered`) uses
+`pio run` / `pio run -t upload` with deps `bblanchon/ArduinoJson@^6.21.2`,
 `jomelo/LCDMenuLib2@^2.2.8`, `build_flags = -DUSB_MIDI_AUDIO_SERIAL
 -DTEENSY_OPT_FASTEST`.
 

@@ -12,3 +12,7 @@ skills-lock.json
 .codegraph
 .reports
 .scratch
+
+
+# Daisy firmware + PlatformIO build artifacts
+build/

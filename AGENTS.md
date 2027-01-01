@@ -100,6 +100,25 @@ from the schematic review (`~/Downloads/NervousSuperGirl/daisy_version/`).
   test_menu_engine; test_display_covenant rewritten for pixels. Memory:
   DTCMRAM 71 %, SDRAM 12 % (8 MB), RAM_D2_DMA 63 %. **Hardware verify is
   Phase 5** (I2C address/pull-ups, DMA batching, init sequence, layout).
+- **Phase 5 (integration + calibration) — software side done, 150/150 native
+  tests green**: the two host-testable Phase 5 items landed; the rest needs
+  the physical module. Patch cross-compatibility: the pure parse/format core
+  was extracted to `src/ui/PatchStoreCore.h` (`parsePatchLine`,
+  `patchFieldInt`, `patchTrimLine`, `resetPatchPlayerDefaults`,
+  `formatPatchLine`) and `PatchStore.cpp` now calls it; the new suite
+  `test_patch_store` pins the exact T41 byte stream (snprintf save format,
+  `Print::println` CRLF terminators, legacy path-only lines, `String::trim`
+  + `String::toInt` semantics, truncated/missing fields falling back to the
+  T41 defaults, 99-char path truncation, format→parse round-trip).
+  Behavioral fix: the T41 legacy branch resets the non-path fields
+  explicitly — the port relied on the caller's fresh array; `parsePatchLine`
+  now resets per line. Settings/control-map migration round-trip:
+  `test_persistent_store` extended with the REAL `AppSettings`/`ControlMap`
+  payloads through the slot framing (v1→v7 migrate→save→load path,
+  single-bit corruption rejection, static asserts pinning both structs to
+  the 4 KiB slot). Remaining (hardware): CV calibration, mux linearity/
+  settling, encoder detents, master-taper feel, SDMMC tuning, OLED
+  pin-order/pull-up verify, CPU/latency budget.
 - The rest of this file describes the Teensy firmware as the migration
   baseline; sections are updated as phases land.
 

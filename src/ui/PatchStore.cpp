@@ -1,12 +1,15 @@
 // Patch store implementation (target-only — see PatchStore.h). The T41
 // reference is src/menu/MenuCallbacks.cpp (readPatchPlayerData + the save
-// body of UI_func_patch_save); the line format is unchanged.
+// body of UI_func_patch_save); the line format is unchanged. The pure
+// parse/format core is PatchStoreCore.h (host-tested in test_patch_store —
+// the Phase 5 T41 cross-compatibility suite).
 
 // The bank table lives in SDRAM (main.cpp owns the instance) — the macro
 // must be set before BankManager.h.
 #define NSG_BANKS_SDRAM_STORAGE 1
 
 #include "PatchStore.h"
+#include "PatchStoreCore.h"
 
 #include "audio/AudioPlayClip.h" // clip point getters (complete type)
 
@@ -41,115 +44,11 @@ bool patchSlotExists(uint8_t slot) {
 }
 
 // ---- parsing ----
-
-// Trim + parse a patch field as an integer (the Arduino String::toInt
-// semantics the T41 parser had: leading whitespace skipped, optional sign,
-// digits; 0 when no digits).
-static int fieldInt(const char *s, size_t len) {
-  while (len > 0 && (*s == ' ' || *s == '\t')) {
-    s++;
-    len--;
-  }
-  int sign = 1;
-  if (len > 0 && (*s == '-' || *s == '+')) {
-    if (*s == '-')
-      sign = -1;
-    s++;
-    len--;
-  }
-  int value = 0;
-  bool any = false;
-  while (len > 0 && *s >= '0' && *s <= '9') {
-    value = value * 10 + (*s - '0');
-    s++;
-    len--;
-    any = true;
-  }
-  return any ? sign * value : 0;
-}
-
-// Strip trailing whitespace (\r\n from the line reader) in place; returns
-// the trimmed length.
-static size_t trimLine(char *s) {
-  size_t len = strlen(s);
-  while (len > 0 && (s[len - 1] == ' ' || s[len - 1] == '\t' ||
-                     s[len - 1] == '\r' || s[len - 1] == '\n'))
-    len--;
-  s[len] = '\0';
-  return len;
-}
-
-// One pipe-delimited line -> PatchPlayerData (the T41 field order).
-static void parsePatchLine(char *line, PatchPlayerData &out) {
-  trimLine(line);
-  if (!strchr(line, '|')) {
-    // Legacy format: the whole line is the sample path; the other fields
-    // keep their PatchPlayerData defaults.
-    snprintf(out.samplePath, sizeof(out.samplePath), "%s", line);
-    return;
-  }
-
-  char pathBuf[100] = {};
-  const char *p = line;
-  int field = 0;
-  while (field <= 11) {
-    char *pipe = strchr(p, '|');
-    size_t len = pipe ? (size_t)(pipe - p) : strlen(p);
-    // Trim the field (trailing whitespace first, then leading).
-    while (len > 0 && (p[len - 1] == ' ' || p[len - 1] == '\t' ||
-                       p[len - 1] == '\r'))
-      len--;
-    while (len > 0 && (*p == ' ' || *p == '\t')) {
-      p++;
-      len--;
-    }
-    switch (field) {
-    case 0:
-      snprintf(pathBuf, sizeof(pathBuf), "%.*s", (int)len, p);
-      break;
-    case 1:
-      out.volume = fieldInt(p, len);
-      break;
-    case 2:
-      out.pan = fieldInt(p, len);
-      break;
-    case 3:
-      out.speed = fieldInt(p, len);
-      break;
-    case 4:
-      out.loopStart = fieldInt(p, len);
-      break;
-    case 5:
-      out.loopEnd = fieldInt(p, len);
-      break;
-    case 6:
-      out.loopXFade = fieldInt(p, len);
-      break;
-    case 7:
-      out.loopEnabled = (fieldInt(p, len) != 0);
-      break;
-    case 8:
-      out.cvEnabled = (fieldInt(p, len) != 0);
-      break;
-    case 9:
-      out.fxSend = fieldInt(p, len);
-      break;
-    case 10:
-      out.sampleStart = fieldInt(p, len);
-      break;
-    case 11:
-      out.sampleEnd = fieldInt(p, len);
-      break;
-    default:
-      break;
-    }
-    field++;
-    if (!pipe)
-      break;
-    p = pipe + 1;
-  }
-  snprintf(out.samplePath, sizeof(out.samplePath), "%s", pathBuf);
-}
+//
+// The line parser lives in PatchStoreCore.h (pure, host-tested): the
+// T41 cross-compatibility semantics (CRLF trimming, String::trim,
+// String::toInt, the legacy path-only format, per-line defaults) are
+// pinned by test/test_patch_store.
 
 bool readPatchPlayerData(const char *path, PatchPlayerData playerData[8]) {
   FIL f;
@@ -240,11 +139,14 @@ bool patchSave(uint8_t slot, char *status, size_t statusSize) {
     // FX Send is global, but saved per-player for T41 compatibility.
     int fxSend = (int)(settings.getPlayerToFxSend() * 255.0f);
 
-    snprintf(line, sizeof(line),
-             "%s|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d",
-             banks().editableBank[player], volume, pan, speedInt, loopStart,
-             loopEnd, loopXFade, loopEnabled, cvEnabled, fxSend, sampleStart,
-             sampleEnd);
+    // The T41 save format (byte-identical, pinned by test_patch_store);
+    // the line terminator stays "\n" (the T41 println wrote "\r\n" — the
+    // parser trims both).
+    PatchLineValues values = {banks().editableBank[player], volume, pan,
+                              speedInt, loopStart, loopEnd, loopXFade,
+                              loopEnabled, cvEnabled, fxSend, sampleStart,
+                              sampleEnd};
+    formatPatchLine(line, sizeof(line), values);
     f_puts(line, &f);
     f_puts("\n", &f);
   }

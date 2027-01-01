@@ -29,7 +29,10 @@ APP_TYPE = BOOT_SRAM
 
 # Sources
 CPP_SOURCES = \
-	src/bringup/main.cpp
+	src/main.cpp \
+	src/audio/AudioEngine.cpp \
+	src/Settings.cpp \
+	src/Parameters.cpp
 
 LIBDAISY_DIR = lib/libDaisy
 DAISYSP_DIR  = lib/DaisySP
@@ -52,6 +55,11 @@ SYSTEM_FILES_DIR = $(LIBDAISY_DIR)/core
 BOOT_BIN = $(SYSTEM_FILES_DIR)/dsy_bootloader_v6_4-extdfu-2000ms.bin
 
 include $(SYSTEM_FILES_DIR)/Makefile
+
+# Project include paths (src/ for the ported pure modules, src/audio for
+# the Phase 2 engine). Appended after the core Makefile so they extend
+# CPPFLAGS, which is what the .cpp compile rule uses.
+CPPFLAGS += -Isrc -Isrc/audio
 
 # ---------------------------------------------------------------------------
 # Convenience: build the pinned libraries on demand (first `make` run).

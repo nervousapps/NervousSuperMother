@@ -104,8 +104,12 @@ void paramFormat(ParamId id, float normalized, char *buf, uint8_t size);
 
 // THE player -> clip resolver (players 0-3 only; nullptr for SD players 4-7).
 // Every caller uses this one; there is no fallback-to-player-0 variant.
+namespace nsg {
+namespace audio {
 class AudioPlayClip;
-AudioPlayClip *clipForPlayer(uint8_t player);
+}
+} // namespace nsg
+nsg::audio::AudioPlayClip *clipForPlayer(uint8_t player);
 
 // ---- per-player parameter pages ----
 // Menu structure: Players -> the 10 parameter pages directly (one level, no

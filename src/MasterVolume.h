@@ -17,7 +17,14 @@
 // Pure float math (no Arduino/Audio includes) so it host-tests: the
 // test/test_master_volume suite pins the endpoints, the mute floor,
 // monotonicity and the dB spot checks.
+//
+// Phase 2 (Daisy): the Seed3 has no SGTL5000 dacVolume register, so the
+// same taper is also exposed as a plain linear-domain gain
+// (masterVolumeLinearGain) that the audio callback applies to the master
+// output. Same perceptual curve, float domain.
 // ============================================================
+
+#include <math.h>
 
 // Taper depth in dB: attenuation at pot zero (before the mute floor).
 #define MASTER_TAPER_DB 40.0f
@@ -57,6 +64,33 @@ inline float masterVolumeDacArgument(float potNormalized) {
   else if (dacArgument > 1.0f)
     dacArgument = 1.0f;
   return dacArgument;
+}
+
+// ------------------------------------------------------------
+// Daisy Seed3 (Phase 2): the same 40 dB audio taper, but as a plain
+// linear-domain gain — the Seed3 codec (TAC5242) has no dacVolume-style
+// register in libDaisy, so the engine multiplies the master output by
+// this gain in the audio callback (GAIN_MASTER_VOLUME, smoothed like
+// every other parameter gain).
+//
+//   gain = 10^(attenuationDb / 20)
+//
+// Endpoints match the T41 perceptual curve: pot 1.0 -> 1.0 (0 dB),
+// pot 0.5 -> ~0.1 (-20 dB), pot <= MASTER_MUTE_BELOW -> 0 (hard mute).
+// ------------------------------------------------------------
+inline float masterVolumeLinearGain(float potNormalized) {
+  if (potNormalized <= MASTER_MUTE_BELOW)
+    return 0.0f; // hard mute at CCW
+  if (potNormalized > 1.0f)
+    potNormalized = 1.0f;
+  float attenuationDb = -MASTER_TAPER_DB * (1.0f - potNormalized);
+  // 10^(dB/20): -40 dB .. 0 dB maps to ~0.01 .. 1.0.
+  float gain = powf(10.0f, attenuationDb / 20.0f);
+  if (gain < 0.0f)
+    gain = 0.0f;
+  else if (gain > 1.0f)
+    gain = 1.0f;
+  return gain;
 }
 
 #endif // MASTER_VOLUME_H

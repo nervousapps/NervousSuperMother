@@ -19,6 +19,7 @@
 #include "SharedTypes.h"
 
 #include <ctype.h>
+#include <stdio.h> // snprintf (self-contained: the scan builds paths)
 #include <string.h>
 
 #include "fatfs.h"

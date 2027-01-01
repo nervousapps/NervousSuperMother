@@ -39,6 +39,8 @@ CPP_SOURCES = \
 	src/ui/MenuEngine.cpp \
 	src/ui/OledTarget.cpp \
 	src/ui/MenuScreens.cpp \
+	src/ui/ClipLoadController.cpp \
+	src/ui/PatchStore.cpp \
 	lib/NervousSuperGirl/NervousSuperGirl.cpp
 
 LIBDAISY_DIR = lib/libDaisy

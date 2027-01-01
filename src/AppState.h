@@ -6,7 +6,7 @@
 // AppState only carries the load state the UI polls).
 
 #include "SharedTypes.h"
-#include "display_covenant.h" // OkFlashState (the covenant rewrite is Phase 4)
+#include "OledCovenant.h" // nsg::ui::OkFlashState (the Phase 4 covenant rewrite)
 
 class AppState {
 public:
@@ -45,8 +45,8 @@ public:
 
   // "Sample loaded" confirmation: flashes the OK tick twice at the
   // player-number spot. Started by the loader, ticked from the control
-  // loop, read by the renderers (see display_covenant.h).
-  OkFlashState okFlash;
+  // loop, read by the renderers (see ui/OledCovenant.h).
+  nsg::ui::OkFlashState okFlash;
 };
 
 /**

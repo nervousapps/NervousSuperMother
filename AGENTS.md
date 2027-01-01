@@ -71,6 +71,35 @@ from the schematic review (`~/Downloads/NervousSuperGirl/daisy_version/`).
   in main.cpp — the OLED render is Phase 4). The bank table lives in SDRAM
   (`.sdram_bss`, ~97 KB — DTCMRAM cannot hold it; explicit init via
   `banksInitSdram()` because startup does not zero `.sdram_bss`).
+- **Phase 4 (UI on the OLED) — done, 133/133 native tests green**:
+  `src/ui/` replaces LCDMenuLib2. Pure + host-tested: `OledCanvas.h`
+  (128×64 framebuffer in the SSD1306 GDRAM layout — the target blit is a
+  memcpy; libDaisy `FontDef` text), `OledCovenant.h` (the pixel rewrite of
+  the layout covenant: meter zone x118..127, player box x100..117 y0..9
+  where spinner/OK/X-flash/number take turns, scrollbar x0..3 with a
+  bracketed selection cell, 2 s hardware overlay, value/pan bars, boot
+  reveal), `MenuTree.{h,cpp}` (the T41 menu structure with fresh ids —
+  structural ≥ 150, parameter pages keep the frozen ParamIds; LCDML ids are
+  dead), `MenuEngine.{h,cpp}` (pure navigation state machine: screen stack,
+  cursor + scroll window, the ONE encoder-contract derivation, player lock
+  via `ui()`, action delegation). Target-only: `OledTarget.{h,cpp}` (libDaisy
+  `I2CHandle` I2C1 PB8/PB9 @ 0x3C, SSD1306 init, frame-diff → dirty-page
+  **DMA** flush so the 1 kHz loop never blocks), `MenuScreens.{h,cpp}`
+  (engine hooks + every screen: lists, parameter pages, Patch Load/Save,
+  Samples browser, Control Map overview + editor, CV Mode, MIDI Channel,
+  Save Settings), `ClipLoadController.{h,cpp}` (SD→SDRAM loads + the patch
+  chain; four SDRAM buffers at the Teensy parity cap, ~7.8 MB),
+  `PatchStore.{h,cpp}` (`/PATCHES/PATCHnn.patch` on FatFS, T41 line format
+  unchanged → T41 cards stay interchangeable). **Encoder-switch routing**:
+  the menu owns the presses; a mapped target fires only when the menu does
+  not consume (ENC1_SW on a non-player screen → e.g. auto-pan mode; player
+  screens → player lock) — the Phase 3 `setHandleSwitchChange` wiring is
+  gone. `main.cpp` wires the 33 ms display hook + 1 kHz tick/pump;
+  `notifyHardwareParameter` arms the covenant overlay; `AppState.okFlash`
+  moved to `nsg::ui::OkFlashState`. New suites test_oled_canvas,
+  test_menu_engine; test_display_covenant rewritten for pixels. Memory:
+  DTCMRAM 71 %, SDRAM 12 % (8 MB), RAM_D2_DMA 63 %. **Hardware verify is
+  Phase 5** (I2C address/pull-ups, DMA batching, init sequence, layout).
 - The rest of this file describes the Teensy firmware as the migration
   baseline; sections are updated as phases land.
 

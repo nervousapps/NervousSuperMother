@@ -1,15 +1,15 @@
 // ============================================================
 // main.cpp — NervousSuperGirl firmware main (Daisy Seed3).
 //
-// Phase 3: wires the audio engine, settings + control-map persistence,
-// the panel hardware (CD4052B pots/sliders, CVs, master volume, encoders)
-// and MIDI together. The OLED menu engine is Phase 4 — until then the
-// display refresh hook stays unregistered and the engine runs with the
-// restored settings; MIDI notes 0-7 trigger players 0-7.
+// Phase 4: wires the audio engine, settings + control-map persistence, the
+// panel hardware (CD4052B pots/sliders, CVs, master volume, encoders), MIDI
+// and the OLED menu engine together. The menu (MenuScreens + MenuEngine)
+// renders at ~33 ms through the SSD1306 I2C target; encoder rotary + switch
+// events route to the menu, and a mapped encoder-switch target fires only
+// when the menu does not consume the press. MIDI notes 0-7 trigger players
+// 0-7.
 //
-// Build target: src/main.cpp + src/audio/AudioEngine.cpp +
-// lib/NervousSuperGirl/NervousSuperGirl.cpp + src/Settings.cpp +
-// src/Parameters.cpp (see Makefile).
+// Build target: see the Makefile CPP_SOURCES (app sources + the ui/ layer).
 // ============================================================
 
 #include "daisy_seed.h"
@@ -25,6 +25,9 @@
 #include "ControlMapDispatch.h"
 #include "GainSmoother.h"
 #include "MasterVolume.h"
+#include "MenuScreens.h"
+#include "OledCovenant.h"
+#include "OledTarget.h"
 #include "Settings.h"
 #include "SharedTypes.h"
 #include "UiContext.h"
@@ -82,27 +85,20 @@ void requestSettingsSave() {
 // ---- hardware-parameter overlay (the T41 main.cpp hook) ------------------
 //
 // Latched on EVERY screen by notifyHardwareParameter (called from
-// paramApply); the OLED rendering of the label/value block + the 2 s blank
-// lands with the display covenant in Phase 4. The page-sync half (an open
-// parameter page follows the hardware move) is live already.
-
-char hardwareParameterLabel[4] = {};
-char hardwareParameterValue[4] = {};
-bool hardwareParameterActive = false;
-uint32_t hardwareParameterChangedAt = 0;
+// paramApply). The covenant's HwOverlayState holds the label/value + the 2 s
+// window; the OLED renderer (menuScreensRender) draws it footer-right. The
+// page-sync half (an open parameter page follows the hardware move) is live.
 
 void notifyHardwareParameter(int menuFunctionId, const char *label,
                              const char *value, int32_t encoderValue,
                              int hardwarePlayer) {
-  // Latch the overlay text (the Phase 4 renderer reads these).
-  snprintf(hardwareParameterLabel, sizeof(hardwareParameterLabel), "%.3s", label);
-  snprintf(hardwareParameterValue, sizeof(hardwareParameterValue), "%.3s", value);
-  hardwareParameterActive = true;
-  hardwareParameterChangedAt = System::GetNow();
+  // Latch the overlay text (the renderer reads uiHwOverlayState()).
+  nsg::ui::hwOverlayArm(nsg::ui::uiHwOverlayState(), label, value,
+                        System::GetNow());
 
   // Page sync: only when the hardware event targets the parameter the open
   // page displays (page id -> ParamId via the table).
-  uint8_t pageId = ui().activePageId();
+  uint8_t pageId = ::ui().activePageId();
   if (menuFunctionId < 0 || paramIdForPage(pageId) != menuFunctionId) {
     return;
   }
@@ -113,10 +109,11 @@ void notifyHardwareParameter(int menuFunctionId, const char *label,
   appState().enc0Val = encoderValue;
   // Keep the editing encoder in sync so the next turn does not jump back to
   // a stale position (ENC2 edits parameter page values).
-  if (ui().contract().enc1 == ENC_ROLE_PAGE_VALUE) {
+  if (::ui().contract().enc1 == ENC_ROLE_PAGE_VALUE) {
     NervousSuperGirl::getInstance()->updateEncodeursValue(1, encoderValue);
   }
-  // UI_menuRefreshHardwareParameter(pageId) lands with the Phase 4 menu.
+  // The open page redraws on the next display refresh (33 ms) — it reads the
+  // parameter table, so no explicit refresh hook is needed.
 }
 
 // ---- master volume (the VOL pot + boot restore) ---------------------------
@@ -145,6 +142,17 @@ void HandleMidiEvents() {
       AudioEngine::instance().midiNoteOff(ev.channel, ev.data[0], ev.data[1]);
     }
   }
+}
+
+// ---- display refresh (the T41 33 ms cadence hook) ------------------------
+//
+// Renders the current menu screen into the canvas and hands it to the OLED
+// target (frame diff -> dirty pages). The facade calls this every ~33 ms
+// from update(); the DMA flush is pumped separately from the control loop.
+static void displayRefresh() {
+  static nsg::ui::OledCanvas canvas;
+  nsg::ui::menuScreensRender(canvas, System::GetNow());
+  nsg::ui::OledTarget::instance().render(canvas);
 }
 
 // ---- entry ---------------------------------------------------------------
@@ -178,11 +186,17 @@ int main(void) {
   for (uint8_t i = 0; i < NB_CVS; i++)
     io->setHandleCVChange(i, cvDispatch);
   io->setHandleCVGate(cvGateDispatch);
-  for (uint8_t i = 0; i < NB_ENC_SWITCHES; i++)
-    io->setHandleSwitchChange(i, encSwitchDispatch);
   io->setHandleVolChange(handleVolChange);
-  // Encoder + switch press callbacks for the menu layer land in Phase 4
-  // (initLCDMenu equivalent).
+  // Encoder rotary + switch presses belong to the menu layer (Phase 4):
+  // menuScreensInit() registers them. A mapped encoder-switch target fires
+  // only when the menu does not consume the press (uiEncoderPress), so the
+  // Phase 3 setHandleSwitchChange -> encSwitchDispatch wiring is gone.
+
+  // OLED panel + menu engine (Phase 4). The menu boots at the Players screen
+  // behind the boot animation; the display hook renders at ~33 ms.
+  nsg::ui::OledTarget::instance().init(hw);
+  nsg::ui::menuScreensInit();
+  io->setCustomDisplayRefresh(displayRefresh);
 
   // Start the audio callback.
   hw.StartAudio(AudioEngine::AudioCallback);
@@ -224,6 +238,11 @@ int main(void) {
     // Disk I/O for stream players + smoothed-gain ramps.
     AudioEngine::instance().ControlTick();
     GainSmoother::tick();
+
+    // Menu state machines + the non-blocking clip-load controller (Phase 4).
+    nsg::ui::menuScreensTick(System::GetNow());
+    // Flush any dirty OLED pages (non-blocking DMA; no-op when clean).
+    nsg::ui::OledTarget::instance().pump();
 
     // Debounced settings save (wears QSPI; only on pending changes).
     if (settingsSavePending

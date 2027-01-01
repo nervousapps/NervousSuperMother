@@ -7,7 +7,8 @@
 
 #include <stdint.h>
 
-// Forward declaration for NB_PLAYERS (avoid including AudioConnections.h)
+// NB_PLAYERS fallback — the pure modules (PanAnimator, BankManager,
+// AppState, ui/) use it without pulling in the audio-engine headers.
 #ifndef NB_PLAYERS
 #define NB_PLAYERS 8
 #endif

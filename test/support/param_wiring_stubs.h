@@ -54,9 +54,3 @@ WRITE_STUB(writeUsbVolume)
 WRITE_STUB(writeUsbFxSend)
 WRITE_STUB(writePanSpeed)
 WRITE_STUB(writePanMode)
-
-// Host-test stub for uiFunctionId() (defined in target-only UiContext.cpp).
-// Returns 0 = no LCDML function active (root menu page).
-uint8_t uiFunctionId() {
-  return 0;
-}

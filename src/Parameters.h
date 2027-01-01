@@ -6,7 +6,7 @@
 //
 // A Parameter is a value with exactly one owner, one range and one
 // formatting, reachable from three places:
-//   - menu pages (LCDML function ids == ParamId values)
+//   - menu pages (page ids == ParamId values, src/ui/MenuTree.h)
 //   - hardware controls, via the persisted control map (ControlMap.h)
 //   - patches (loadPlayerPatchSamples)
 //
@@ -22,8 +22,8 @@
 
 #include <stdint.h>
 
-// Ids are FROZEN: the persisted control map (EEPROM addr 512) stores them.
-// Menu page ids (MenuDefinition.h) use the same numbers by design.
+// Ids are FROZEN: the persisted control map (QSPI, ControlMap.h) stores them.
+// Menu page ids (src/ui/MenuTree.h) use the same numbers by design.
 enum ParamId : uint8_t {
   PARAM_NONE = 0,
   PARAM_PLAY = 1,
@@ -48,7 +48,7 @@ enum ParamId : uint8_t {
   PARAM_USB_VOLUME = 23,
   PARAM_USB_FX_SEND = 24,
   // Auto-pan (ids 146-148; the submenu 146 + its two pages live in
-  // MenuDefinition.h). Fresh ids: the frozen numbering ends at 144 and the
+  // src/ui/MenuTree.h). Fresh ids: the frozen numbering ends at 144 and the
   // classic globals at 24, so the animation parameters start past 145.
   PARAM_PAN_SPEED = 147,
   PARAM_PAN_MODE = 148,
@@ -115,9 +115,10 @@ nsg::audio::AudioPlayClip *clipForPlayer(uint8_t player);
 // Menu structure: Players -> the 10 parameter pages directly (one level, no
 // P1..P8 submenus). The player parameter page ids are the ParamIds
 // 4-13 (PARAM_VOLUME..PARAM_CV_ENABLE); the effects/inputs pages keep their
-// classic ids 16-24. P1..P8 and the old per-player page ids (65-144) stay
-// registered but hidden in MenuDefinition.h (ids frozen by the persisted
-// control map).
+// classic ids 16-24. Structural entries (lists, submenus) carry fresh ids
+// >= 150 in src/ui/MenuTree.h; the old LCDML ids (P1..P8, the hidden
+// per-player pages 65-144) are dead — only the parameter-page ids are
+// frozen (the persisted control map + patches reference those).
 inline bool isPlayerParamPage(uint8_t pageId) {
   return pageId >= PARAM_VOLUME && pageId <= PARAM_CV_ENABLE;
 }
@@ -153,7 +154,7 @@ enum PageMapKind : uint8_t {
 };
 
 struct PageMapDef {
-  uint8_t pageId; // LCDML function id (== ParamId for parameter pages)
+  uint8_t pageId; // menu page id (== ParamId for parameter pages)
   PageMapKind kind;
   ParamId a;
   ParamId b;

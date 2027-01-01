@@ -2,23 +2,20 @@
 #define UI_CONTEXT_H
 
 // ============================================================
-// UI CONTEXT — the Screen the device is currently showing, and the control
-// contract that goes with it.
+// UI CONTEXT — the Screen the device is currently showing, and the
+// control contract that goes with it.
 //
-// A Screen is a menu page (submenu, list or open parameter page); the main
-// menu list IS the home screen (there is no separate no-menu screen). Each
-// screen has ONE control contract: what each encoder does, and which slider
-// map applies. The context owns the screen identity and derives the contract;
-// transitions apply it exactly once (applyEncoderContract).
+// A Screen is a menu page (submenu, list or open parameter page); the menu
+// tree itself is the UI and carries the home screen (there is no separate
+// no-menu screen). Each screen has ONE control contract: what each encoder
+// does, and which slider map applies. The context owns the screen identity
+// and derives the contract.
 //
-// There is no base-screen list: the LCDMenuLib2 tree is the UI (the firmware
-// boots into the Players list), and the home screen carries no navigable
-// content beyond the list itself — just the peak meter, the player number and
-// the hardware-parameter overlay.
-//
-// This header is PURE (identity + contract derivation): no Arduino/LCDML/SD
-// includes. The wiring (LCDML callbacks, encoder programming, nav machine)
-// lives in UiContext.cpp.
+// This header is PURE (identity + contract derivation): no hardware, menu or
+// SD includes. In the Daisy firmware the menu engine (src/ui/MenuEngine +
+// MenuScreens) owns screen identity and the encoder presses; this module
+// provides the frozen contract derivation used by the hardware dispatchers
+// and the host tests.
 // ============================================================
 
 #include <stdint.h>
@@ -29,7 +26,7 @@
 enum EncoderRole : uint8_t {
   ENC_ROLE_NONE = 0,   // not programmed by the context
   ENC_ROLE_PLAYER,     // selects the player (0-7)
-  ENC_ROLE_MENU_NAV,   // navigates inside the LCDML menu
+  ENC_ROLE_MENU_NAV,   // navigates inside the menu
   ENC_ROLE_PAGE_VALUE, // edits the open page's value (the page programs it)
 };
 
@@ -38,12 +35,11 @@ struct UiContract {
   EncoderRole enc1; // ENC2 (reader index 1)
 };
 
-// The ONE derivation of "what do the encoders do on this screen" — previously
-// written out across clip_spinner.h and MenuInit.cpp.
-// `activePageId` is the LCDML id of the open parameter page (0 on a list, no
-// page open); `pageHasPlayer` says it is a player parameter page, on which
-// ENC1 selects the player exactly like the Samples menu.
-// The home screen (no menu open) navigates nothing: it has no list.
+// The ONE derivation of "what do the encoders do on this screen".
+// `activePageId` is the id of the open parameter page (0 on a list, no page
+// open); `pageHasPlayer` says it is a player parameter page, on which ENC1
+// selects the player exactly like the Samples menu. The home screen (menu
+// list with no page open) navigates nothing.
 inline UiContract deriveUiContract(bool inMenu, uint8_t activePageId, bool pageHasPlayer) {
   if (inMenu) {
     if (activePageId == 0)
@@ -57,10 +53,6 @@ inline UiContract deriveUiContract(bool inMenu, uint8_t activePageId, bool pageH
   }
   return {ENC_ROLE_NONE, ENC_ROLE_NONE};
 }
-
-// Forward declared here so the inline UiContext::contract() can call it;
-// defined below the class (polls LCDML).
-uint8_t uiFunctionId();
 
 class UiContext {
 public:
@@ -99,21 +91,11 @@ public:
     return deriveUiContract(inMenu_, activePageId_, activePageHasPlayer());
   }
 
-  // ---- wiring (UiContext.cpp) ----
-  void applyEncoderContract(); // program both encoders from the contract, once
-  void openMenu(uint8_t id,
-                bool keepPlayerLock = false); // enter the menu at a submenu or function id
-  void onBaseEncoder(long value);
-  void onMenuEncoder(long value);
-
 private:
   bool inMenu_ = false;
   uint8_t activePageId_ = 0;  // 0 = no parameter page open (home / submenu)
   bool playerLocked_ = false; // player locked (ENC1 press) in the Players/Samples menus
 };
-
-// Forward declared so UiContext::contract() can call it; defined below the class.
-uint8_t uiFunctionId();
 
 inline UiContext &ui() {
   static UiContext instance;

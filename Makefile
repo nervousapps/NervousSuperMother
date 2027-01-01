@@ -70,7 +70,7 @@ include $(SYSTEM_FILES_DIR)/Makefile
 # lib/NervousSuperGirl for the Phase 3 hardware layer). Appended after the
 # core Makefile so they extend CPPFLAGS, which is what the .cpp compile
 # rule uses.
-CPPFLAGS += -Isrc -Isrc/audio -Isrc/ui -Ilib/NervousSuperGirl -Ilib/NervousSuperMother
+CPPFLAGS += -Isrc -Isrc/audio -Isrc/ui -Ilib/NervousSuperGirl
 
 # ---------------------------------------------------------------------------
 # Convenience: build the pinned libraries on demand (first `make` run).

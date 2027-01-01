@@ -37,12 +37,12 @@ void formatLevel2(float normalized, char *buf, uint8_t size) {
 }
 
 // Auto-pan: sweep rate in Hz (0.05..10.0 cycles/s) and the two modes. The
-// formatters double as the home-screen overlay text, which keeps only the
-// first 3 chars (display_covenant.h), so both stay short.
+// formatters double as the hardware-overlay text, which keeps only the
+// first 3 chars of the label (src/ui/OledCovenant.h), so both stay short.
 void formatPanSpeed(float normalized, char *buf, uint8_t size) {
   float hz = normalized * PARAM_PAN_SPEED_MAX;
-  // 5 chars max: the page value label is a 6-byte buffer at cols 14-17 and
-  // the peak meter owns cols 18-19, so drop the decimal at the top of travel.
+  // 5 chars max: the page value label is a 6-byte buffer, so drop the
+  // decimal at the top of travel.
   if (hz >= 9.95f) {
     snprintf(buf, size, "%.0fHz", hz); // "10Hz"
     return;

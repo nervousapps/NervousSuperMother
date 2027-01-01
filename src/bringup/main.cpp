@@ -19,7 +19,9 @@
  *
  *  Build:  make            (builds libDaisy on first run, then the app)
  *  Flash:  make program-dfu
- *  Serial: USB CDC, any baud (115200 typical).
+ *  Serial: USB CDC over the module's USB-C port (PB14/PB15 = OTG_HS,
+ *          libDaisy FS_EXTERNAL — see the Console alias below), any baud
+ *          (115200 typical).
  */
 #include <stdarg.h>
 #include <stdio.h>
@@ -34,6 +36,12 @@
 #include "../PersistentStoreQspi.h"
 
 using namespace daisy;
+
+// The module's USB-C is wired to PB14/PB15 = USB_OTG_HS (FS PHY) —
+// libDaisy's FS_EXTERNAL. DaisySeed's logger is hardcoded to
+// LOGGER_INTERNAL (OTG_FS, PA11/PA12), which the module does not route
+// (facts.md pin map), so the console must use the external logger.
+using Console = Logger<LOGGER_EXTERNAL>;
 
 DaisySeed       hw;
 SdmmcHandler    sdmmc;
@@ -66,22 +74,22 @@ static void RecordCheck(const char* name, bool ok, const char* fmt, ...)
    va_start(ap, fmt);
    vsnprintf(r.detail, sizeof(r.detail), fmt, ap);
    va_end(ap);
-   hw.PrintLine("[%s] %-12s %s", ok ? "PASS" : "FAIL", name, r.detail);
+   Console::PrintLine("[%s] %-12s %s", ok ? "PASS" : "FAIL", name, r.detail);
 }
 
 static void PrintSummary()
 {
    int pass = 0;
-   hw.PrintLine("----------------------------------------------------");
+   Console::PrintLine("----------------------------------------------------");
    for(int i = 0; i < numResults; i++)
    {
-      hw.PrintLine("  %-4s %s", results[i].ok ? "ok" : "FAIL",
-                   results[i].name);
+      Console::PrintLine("  %-4s %s", results[i].ok ? "ok" : "FAIL",
+                         results[i].name);
       pass += results[i].ok ? 1 : 0;
    }
-   hw.PrintLine("  %d/%d checks passed — see detail lines above", pass,
-                numResults);
-   hw.PrintLine("----------------------------------------------------");
+   Console::PrintLine("  %d/%d checks passed — see detail lines above", pass,
+                      numResults);
+   Console::PrintLine("----------------------------------------------------");
 }
 
 // ---------------------------------------------------------------------------
@@ -109,10 +117,10 @@ static void ListDir(const char* path)
    FILINFO fno;
    if(f_opendir(&dir, path) != FR_OK)
    {
-      hw.PrintLine("SD: cannot open %s", path);
+      Console::PrintLine("SD: cannot open %s", path);
       return;
    }
-   hw.PrintLine("SD: %s contains:", path);
+   Console::PrintLine("SD: %s contains:", path);
    for(;;)
    {
       FRESULT r = f_readdir(&dir, &fno);
@@ -120,8 +128,8 @@ static void ListDir(const char* path)
       {
          break;
       }
-      hw.PrintLine("    %s%s", fno.fname,
-                   (fno.fattrib & AM_DIR) ? "/" : "");
+      Console::PrintLine("    %s%s", fno.fname,
+                         (fno.fattrib & AM_DIR) ? "/" : "");
    }
    f_closedir(&dir);
 }
@@ -142,10 +150,10 @@ struct TestBlob
 int main(void)
 {
    hw.Init();
-   hw.StartLog(false);
+   Console::StartLog(false);
 
-   hw.PrintLine("");
-   hw.PrintLine("=== NervousSuperGirl Phase 0 bring-up ===");
+   Console::PrintLine("");
+   Console::PrintLine("=== NervousSuperGirl Phase 0 bring-up ===");
 
    // -- 1. board detection ------------------------------------------------
    DaisySeed::BoardVersion board = hw.CheckBoardVersion();
@@ -234,9 +242,9 @@ int main(void)
       while(midi.HasEvents())
       {
          MidiEvent msg = midi.PopEvent();
-         hw.PrintLine("MIDI: type=%d data=%02X %02X",
-                      static_cast<int>(msg.type), msg.data[0],
-                      msg.data[1]);
+         Console::PrintLine("MIDI: type=%d data=%02X %02X",
+                            static_cast<int>(msg.type), msg.data[0],
+                            msg.data[1]);
       }
 
       System::Delay(1);

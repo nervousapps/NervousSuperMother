@@ -119,6 +119,18 @@ from the schematic review (`~/Downloads/NervousSuperGirl/daisy_version/`).
   the 4 KiB slot). Remaining (hardware): CV calibration, mux linearity/
   settling, encoder detents, master-taper feel, SDMMC tuning, OLED
   pin-order/pull-up verify, CPU/latency budget.
+- **USB console port fix (2027-01-01)**: the module's USB-C is PB14/PB15 =
+  USB_OTG_HS (libDaisy `FS_EXTERNAL`), but `DaisySeed`'s logger is hardcoded
+  to LOGGER_INTERNAL (OTG_FS PA11/PA12 — **not routed on the module**), so
+  boot logs went to dead pins. `src/main.cpp` + `src/bringup/main.cpp` now log
+  through `Logger<LOGGER_EXTERNAL>` (OTG_HS IRQ handlers already exist in
+  libDaisy `sys/system.cpp`). Also verified: libDaisy's ST USB stack is
+  single-class (`usbd_mode` = CDC *xor* USB-MIDI — the MIDI config descriptor
+  carries no CDC interface), so v1 USB = CDC console only + DIN MIDI; USB MIDI
+  + UAC ride the Phase 6 TinyUSB composite (gated on module bring-up). The
+  plan file was corrected accordingly (44.1 kHz → ADR-0005's 48 kHz, duplicate
+  Phase 3 section removed, Phase 6 scope + risks updated). 150/150 host tests
+  green; both binaries build.
 - The rest of this file describes the Teensy firmware as the migration
   baseline; sections are updated as phases land.
 

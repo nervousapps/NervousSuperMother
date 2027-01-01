@@ -40,6 +40,13 @@ using namespace daisy;
 using namespace nsg;
 using namespace nsg::audio;
 
+// Console logging goes to the module's USB-C port, which on the Seed3 is
+// wired to PB14/PB15 = USB_OTG_HS (FS PHY) — libDaisy's FS_EXTERNAL.
+// DaisySeed's own logger is hardcoded to LOGGER_INTERNAL (OTG_FS, PA11/
+// PA12), and the module does not route those pins at all (facts.md pin map:
+// USB = D29/D30 only), so hw.StartLog/PrintLine would talk to dead pins.
+using Console = Logger<LOGGER_EXTERNAL>;
+
 // ---- globals -----------------------------------------------------------
 
 DaisySeed hw;
@@ -159,8 +166,8 @@ static void displayRefresh() {
 
 int main(void) {
   hw.Init();
-  hw.StartLog(false);
-  hw.PrintLine("=== NervousSuperGirl ===");
+  Console::StartLog(false);
+  Console::PrintLine("=== NervousSuperGirl ===");
 
   // Settings persistence (QSPI, ADR-0004) + control map (its own sector).
   settings.initBackend(hw.qspi);
@@ -215,17 +222,17 @@ int main(void) {
   fsi.Init(fsi_cfg);
   FATFS &fs = fsi.GetSDFileSystem();
   if (f_mount(&fs, "/", 0) == FR_OK) {
-    hw.PrintLine("SD mounted");
+    Console::PrintLine("SD mounted");
     // Bank table (SDRAM): construct + scan /SAMPLES/ once at boot (the T41
     // scanned in setup too; re-scans land with the Samples browser, Phase 4).
     banksInitSdram();
     banks().scan(fs);
-    hw.PrintLine("banks: %d", banks().totalDirectories);
+    Console::PrintLine("banks: %d", banks().totalDirectories);
   } else {
-    hw.PrintLine("SD mount failed");
+    Console::PrintLine("SD mount failed");
   }
 
-  hw.PrintLine("engine running — 48 kHz, 48-sample blocks");
+  Console::PrintLine("engine running — 48 kHz, 48-sample blocks");
 
   // ---- control loop (~1 kHz; the input scanner cadence) ----
   while (1)

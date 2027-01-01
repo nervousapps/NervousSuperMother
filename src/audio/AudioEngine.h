@@ -123,6 +123,16 @@ public:
   void playStream(uint8_t player, const char* path, bool looping);
   void stopStream(uint8_t player);
 
+  // ---- whole-inventory actions (control-map dispatch + MIDI) ----
+  // playPlayer/stopPlayer take the global player index 0-7; 0-3 are clip
+  // players, 4-7 stream players (stop only needs the index; play on a
+  // stream player needs a path — playStreamFile below).
+  void playPlayer(uint8_t player);
+  void stopPlayer(uint8_t player);
+  // Open + play `path` on stream player `player` (4-7). Returns false when
+  // the open failed (missing file / bad WAV).
+  bool playStreamFile(uint8_t player, const char* path);
+
   // ---- peak meter ----
   float peakLeft() const;
   float peakRight() const;

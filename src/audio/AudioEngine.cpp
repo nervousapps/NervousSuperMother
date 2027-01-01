@@ -443,6 +443,32 @@ void AudioEngine::playStream(uint8_t player, const char* path, bool looping) {
     streamPlayers_[player].Play(looping);
 }
 
+// ---- whole-inventory actions (control-map dispatch + MIDI) ----
+
+void AudioEngine::playPlayer(uint8_t player) {
+  if (player < 4) {
+    playClip(player);
+  }
+  // Stream players (4-7) need a path — playStreamFile; a bare play on an
+  // unopened stream player is a no-op (the T41 checked editableBank first).
+}
+
+void AudioEngine::stopPlayer(uint8_t player) {
+  if (player < 4)
+    stopClip(player);
+  else
+    stopStream((uint8_t)(player - 4));
+}
+
+bool AudioEngine::playStreamFile(uint8_t player, const char* path) {
+  if (player < 4 || path == nullptr || path[0] == '\0')
+    return false;
+  if (!streamPlayer((uint8_t)(player - 4)).Open(path))
+    return false;
+  streamPlayer((uint8_t)(player - 4)).Play(false);
+  return true;
+}
+
 void AudioEngine::stopStream(uint8_t player) {
   if (player < 4)
     streamPlayers_[player].Stop();

@@ -50,6 +50,27 @@ from the schematic review (`~/Downloads/NervousSuperGirl/daisy_version/`).
   **Intentional behavior change**: the Teensy original mapped the random
   auto-pan re-pick interval inverted (higher speed = slower re-picks); the
   port maps speed 0 → 4 s, speed 1 → 150 ms as documented.
+- **Phase 2 (audio engine) — done**: `src/audio/` (`AudioEngine`,
+  `SdramClipPlayer`-equivalent `AudioPlayClip` + `ClipPlayerCore`,
+  `SdStreamPlayer`, `ClipLoader`, `FreeverbStereo`, peak meter, DC blocker);
+  `main.cpp` is the real engine main (QSPI settings + control map, MIDI DIN,
+  SD mount, control loop). Host tests 86/86 green.
+- **Phase 3 (hardware I/O) — done, 105/105 native tests green**:
+  `lib/NervousSuperGirl/` (singleton facade in the NervousSuperMother shape:
+  `init()` + 1 kHz `update()` scanner + `setHandle*` registration +
+  `updateEncodeursMaxValue/Value` contract). Readers: `MuxReader` (CD4052B
+  A/B select driven from the loop with a 1 ms settle — libDaisy's built-in
+  mux cycling has no settle time and crosstalks on the 10 nF wiper RCs),
+  `CVReader` (role per settings: continuous hysteresis or trigger edges via
+  the pure `CvTriggerCore`), `VolumeReader` (EMA), `EncoderReader` (GPIO
+  quadrature + the T41 4-detent logic in the pure `EncoderCore`; switches
+  carry the ButtonReader press/long-press/double-press timing). Pure cores:
+  `src/EncoderCore.h`, `src/CvTriggerCore.h` (new suites test_encoder_core,
+  test_cv_trigger). Dispatchers: `src/ControlMapDispatch.h` (T41 semantics
+  on the 14-entry inventory; overlay hook `notifyHardwareParameter` defined
+  in main.cpp — the OLED render is Phase 4). The bank table lives in SDRAM
+  (`.sdram_bss`, ~97 KB — DTCMRAM cannot hold it; explicit init via
+  `banksInitSdram()` because startup does not zero `.sdram_bss`).
 - The rest of this file describes the Teensy firmware as the migration
   baseline; sections are updated as phases land.
 

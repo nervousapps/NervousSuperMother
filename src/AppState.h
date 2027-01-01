@@ -6,7 +6,7 @@
 // AppState only carries the load state the UI polls).
 
 #include "SharedTypes.h"
-#include "display_covenant.h"
+#include "display_covenant.h" // OkFlashState (the covenant rewrite is Phase 4)
 
 class AppState {
 public:

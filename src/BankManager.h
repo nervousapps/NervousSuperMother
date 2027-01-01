@@ -126,9 +126,17 @@ private:
   }
 };
 
+// The bank table is ~97 KB (20 banks x 150 file names). On the Seed3 the
+// target wiring (main.cpp) places the instance in SDRAM — the T41 EXTMEM
+// equivalent — because DTCMRAM cannot hold it (link overflow). Host builds
+// keep the plain static-local.
+#ifdef NSG_BANKS_SDRAM_STORAGE
+BankManager &banks(); // defined by the target wiring
+#else
 inline BankManager &banks() {
   static BankManager instance;
   return instance;
 }
+#endif
 
 #endif // BANK_MANAGER_H
